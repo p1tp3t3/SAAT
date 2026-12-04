@@ -1,0 +1,192 @@
+import BrandLogo from '@/Components/Others/BrandLogo';
+import FullscreenToggle from '@/Components/Others/FullscreenToggle';
+import Icon from '@/Components/Others/Icon';
+import NotificationMenu from '@/Components/Others/NotificationMenu';
+import { usePageMetaHost } from '@/Components/Others/PageMeta';
+import SidebarNav, { RAIL_WIDTH, SIDEBAR_WIDTH } from '@/Components/Others/SidebarNav';
+import ThemeToggle from '@/Components/Others/ThemeToggle';
+import UserMenu from '@/Components/Others/UserMenu';
+import { Link, router, usePage } from '@inertiajs/react';
+import Box from '@mui/material/Box';
+import Drawer from '@mui/material/Drawer';
+import IconButton from '@mui/material/IconButton';
+import Paper from '@mui/material/Paper';
+import Typography from '@mui/material/Typography';
+import { useEffect, useState } from 'react';
+
+function navFor(user) {
+    // administrators run the system (accounts, programs, security, maintenance and logs) and the activities
+    if (user.is_admin) {
+        return [
+            { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
+            { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
+            { key: 'programs', label: 'Programs', icon: 'program', href: route('admin.programs.index'), active: route().current('admin.programs.*') },
+            {
+                key: 'accounts',
+                label: 'Accounts',
+                icon: 'users',
+                children: [
+                    { key: 'users', label: 'Users', href: route('admin.users.index'), active: route().current('admin.users.*') },
+                    { key: 'sessions', label: 'Sessions', href: route('admin.sessions.index'), active: route().current('admin.sessions.*') },
+                ],
+            },
+            {
+                key: 'system',
+                label: 'System',
+                icon: 'cog',
+                children: [
+                    { key: 'settings', label: 'Settings', href: route('admin.settings.index'), active: route().current('admin.settings.*') },
+                    { key: 'school-years', label: 'School Years', href: route('admin.school-years.index'), active: route().current('admin.school-years.*') },
+                    { key: 'activity-logs', label: 'Activity Logs', href: route('admin.activity-logs.index'), active: route().current('admin.activity-logs.*') },
+                ],
+            },
+        ];
+    }
+
+    // activity managers run the activities, attendance and its analytics
+    if (user.is_manager) {
+        return [
+            { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
+            { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
+            { key: 'participants', label: 'Participants', icon: 'users', href: route('admin.participants.index'), active: route().current('admin.participants.*') },
+            { key: 'analytics', label: 'Analytics', icon: 'chart', href: route('admin.analytics'), active: route().current('admin.analytics') },
+            {
+                key: 'reports',
+                label: 'Reports',
+                icon: 'document',
+                children: [
+                    { key: 'summary', label: 'Summary', href: route('admin.reports.summary'), active: route().current('admin.reports.summary') },
+                    { key: 'attendance', label: 'Attendance', href: route('admin.reports.attendance'), active: route().current('admin.reports.attendance') },
+                    { key: 'activity-reports', label: 'Activities', href: route('admin.reports.activities'), active: route().current('admin.reports.activities') },
+                    { key: 'participation', label: 'Participation', href: route('admin.reports.participation'), active: route().current('admin.reports.participation') },
+                ],
+            },
+        ];
+    }
+
+    if (user.is_program_head) {
+        return [
+            { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
+            {
+                key: 'attendance',
+                label: 'Attendance',
+                icon: 'clipboard',
+                href: route('program-head.attendance'),
+                active: route().current('program-head.attendance') || route().current('program-head.activity'),
+            },
+            // the activities they create for their programs
+            { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
+            { key: 'students', label: 'Students', icon: 'users', href: route('program-head.students'), active: route().current('program-head.students*') },
+            { key: 'analytics', label: 'Analytics', icon: 'chart', href: route('program-head.analytics'), active: route().current('program-head.analytics') },
+        ];
+    }
+
+    return [
+        { key: 'home', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
+        {
+            key: 'activities',
+            label: 'Activities',
+            icon: 'calendar',
+            href: route('participant.activities.index'),
+            active: route().current('participant.activities.*'),
+        },
+        { key: 'scanner', label: 'Scanner', icon: 'qr', href: route('participant.scanner'), active: route().current('participant.scanner') },
+        { key: 'history', label: 'Attendance History', icon: 'clock', href: route('participant.history'), active: route().current('participant.history') },
+    ];
+}
+
+/**
+ * The one layout for every signed-in page and every role (given to pages in Layouts/index.jsx):
+ * - sidebar with the role's menu: an icon rail that widens on hover (a slide-out drawer below the lg breakpoint)
+ * - top bar: fullscreen, dark mode, notifications, then the account block (picture, name, role)
+ * - title bar: the page heading and subtitle on the left, the page's action buttons on the right
+ *   (from the page's <PageMeta /> and <PageHeader />)
+ */
+export default function AuthenticatedLayout({ children }) {
+    const user = usePage().props.auth.user;
+    const [meta, setMeta, MetaProvider] = usePageMetaHost();
+    const [drawerOpen, setDrawerOpen] = useState(false);
+
+    useEffect(() => router.on('navigate', () => setDrawerOpen(false)), []);
+
+    const home = { label: 'Dashboard', url: route('dashboard') };
+    const heading = meta.heading ?? meta.title ?? '';
+
+    const sidebar = { items: navFor(user), home, caption: user.is_admin ? 'Admin' : user.is_manager ? 'Activity Manager' : user.is_program_head ? 'Program Head' : 'Participant' };
+
+    return (
+        <MetaProvider value={setMeta}>
+            <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
+                {/* Desktop: a 72px icon rail that widens over the page on hover */}
+                <Box
+                    component="aside"
+                    sx={{ width: RAIL_WIDTH, flexShrink: 0, position: 'relative', zIndex: (theme) => theme.zIndex.appBar + 1, display: { xs: 'none', lg: 'block' } }}
+                >
+                    <Box sx={{ position: 'absolute', top: 0, bottom: 0, left: 0 }}>
+                        <SidebarNav {...sidebar} hoverExpand />
+                    </Box>
+                </Box>
+                <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} sx={{ display: { lg: 'none' } }} slotProps={{ paper: { sx: { width: SIDEBAR_WIDTH } } }}>
+                    <SidebarNav {...sidebar} />
+                </Drawer>
+
+                <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                    {/* Top bar */}
+                    <Paper
+                        square
+                        elevation={0}
+                        component="header"
+                        sx={{ height: 64, flexShrink: 0, display: 'flex', alignItems: 'stretch', borderBottom: 1, borderColor: 'divider' }}
+                    >
+                        <Box sx={{ display: { xs: 'flex', lg: 'none' }, alignItems: 'center', gap: 0.5, pl: 1 }}>
+                            <IconButton onClick={() => setDrawerOpen(true)} aria-label="Open menu" sx={{ color: 'text.secondary' }}>
+                                <Icon name="menu" className="h-6 w-6" />
+                            </IconButton>
+                            <Box component={Link} href={home.url} sx={{ display: { xs: 'none', sm: 'block' }, color: 'inherit', textDecoration: 'none' }}>
+                                <BrandLogo size={32} compact />
+                            </Box>
+                        </Box>
+                        <Box sx={{ flex: 1 }} />
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0, sm: 1 }, px: { xs: 0.5, sm: 2 } }}>
+                            <FullscreenToggle sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />
+                            <ThemeToggle />
+                            <NotificationMenu />
+                        </Box>
+                        <UserMenu user={user} variant="block" />
+                    </Paper>
+
+                    {/* Title bar */}
+                    <Paper
+                        square
+                        elevation={1}
+                        sx={{
+                            position: 'relative',
+                            zIndex: 1,
+                            flexShrink: 0,
+                            px: { xs: 2, md: 4 },
+                            py: 1.5,
+                            minHeight: 52,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 2,
+                            flexWrap: 'wrap',
+                        }}
+                    >
+                        <Box sx={{ minWidth: 0 }}>
+                            <Typography component="h1" noWrap sx={{ fontWeight: 700, fontSize: '1.05rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                {heading}
+                            </Typography>
+                        </Box>
+                        {/* The page's <PageHeader action /> buttons */}
+                        {meta.action && <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>{meta.action}</Box>}
+                    </Paper>
+
+                    <Box component="main" sx={{ flex: 1, overflow: 'auto' }}>
+                        {meta.fullBleed ? children : <Box sx={{ px: { xs: 2, md: 4 }, py: 3 }}>{children}</Box>}
+                    </Box>
+                </Box>
+            </Box>
+        </MetaProvider>
+    );
+}

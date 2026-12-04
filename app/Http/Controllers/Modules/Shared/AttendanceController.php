@@ -1,0 +1,329 @@
+<?php
+
+namespace App\Http\Controllers\Modules\Shared;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Modules\Shared\ScanAttendanceRequest;
+use App\Http\Resources\Modules\Shared\AttendanceLogResource;
+use App\Http\Resources\Modules\Shared\ParticipantCardResource;
+use App\Models\Activity;
+use App\Models\Attendance;
+use App\Models\User;
+use App\Services\GeofenceService;
+use App\Support\Present;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+
+class AttendanceController extends Controller
+{
+    use ManagesActivities;
+
+    public function __construct(protected GeofenceService $geofenceService) {}
+
+    /**
+     * Live feed for the attendance log on the activity details page.
+     */
+    public function updates(Activity $activity): JsonResponse
+    {
+        $this->authorizeManagerAccess($activity);
+
+        $attendances = Attendance::query()
+            ->where('activity_id', $activity->id)
+            ->with('user:id,name,email')
+            ->latest('check_in_time')
+            ->latest('id')
+            ->limit(15)
+            ->get();
+
+        return response()->json([
+            'attendances' => AttendanceLogResource::many($attendances),
+            'count' => Attendance::where('activity_id', $activity->id)->count(),
+        ]);
+    }
+
+    public function photo(Activity $activity, Attendance $attendance, string $type = 'in')
+    {
+        $this->authorizeManagerAccess($activity);
+        abort_unless((int) $attendance->activity_id === (int) $activity->id, 404);
+
+        return $this->attendancePhoto($attendance, $type);
+    }
+
+    /**
+     * Record a Time In (before the activity ends) or Time Out (after it ends). Always answers JSON.
+     */
+    public function scan(ScanAttendanceRequest $request, Activity $activity): JsonResponse
+    {
+
+        if ($activity->isArchived()) {
+            return response()->json(['message' => 'This activity is archived and no longer takes attendance.'], 422);
+        }
+
+        $activity = $this->syncStatusBySchedule($activity);
+        $authenticatedUser = $request->user();
+        $now = now()->timezone(config('app.timezone'));
+        $userId = (int) $authenticatedUser->id;
+
+        if ($request->filled('user_id') && (int) $request->input('user_id') !== $userId) {
+            if (! $authenticatedUser->hasRole(['Administrator', 'Activity Manager'])) {
+                return response()->json(['message' => 'You are not authorized to mark attendance for this user.'], 403);
+            }
+
+            if ($authenticatedUser->hasRole('Administrator')) {
+                $userId = (int) $request->input('user_id');
+            }
+        }
+
+        // Students check in only by scanning the activity's QR code (the code comes with the scan);
+        // administrators may still mark attendance by hand.
+        $needsQr = $request->input('source') === 'qr' || ! $authenticatedUser->hasRole('Administrator');
+        if ($needsQr && ! $request->filled('qr_code')) {
+            return response()->json(['message' => "Scan the activity's QR code to check in."], 422);
+        }
+        // each day has its own QR code: the day the scanned code belongs to
+        $scannedDay = $needsQr
+            ? $activity->days()->first(fn ($day) => filled($day->qr_code) && hash_equals((string) $day->qr_code, (string) $request->input('qr_code')))
+            : null;
+        if ($needsQr && ! $scannedDay) {
+            return response()->json(['message' => 'The activity QR code is invalid.'], 422);
+        }
+
+        $attendanceUser = User::with('userProgram')->find($userId);
+
+        if (! $attendanceUser || ! $activity->isEligibleFor($attendanceUser)) {
+            return response()->json(['message' => 'You are not eligible for this activity because your program is not included.'], 403);
+        }
+
+        // attendance is per day: the day this check-in is for (an activity of several days has one per day)
+        $day = $activity->dayAt($now);
+
+        if (! $day) {
+            $firstDay = $activity->days()->first();
+            $attendanceOpensAt = $firstDay?->opensAt()->timezone(config('app.timezone'));
+
+            return response()->json([
+                'message' => 'Attendance is not currently available for this activity.',
+                'action_message' => $attendanceOpensAt
+                    ? 'Time In is not yet available. Attendance opens at '.$attendanceOpensAt->format(
+                        $attendanceOpensAt->isSameDay($now) ? 'g:i A' : 'M d, g:i A'
+                    ).'.'
+                    : 'This activity has no schedule yet.',
+                'attendance_opens_at' => $attendanceOpensAt?->toIso8601String(),
+            ], 422);
+        }
+
+        $dayLabel = $activity->dayLabel($day);
+        $attendanceDate = $day->dateString();
+
+        // a day's QR code only checks students in on that day
+        if ($scannedDay && $scannedDay->dateString() !== $attendanceDate) {
+            return response()->json([
+                'message' => 'This QR code is for '.($activity->dayLabel($scannedDay) ?? 'another day').'. Scan the QR code of '.($dayLabel ?? 'today').'.',
+            ], 422);
+        }
+        $activityEnd = $day->ends_at->copy()->timezone(config('app.timezone'));
+
+        $attendance = Attendance::where('activity_id', $activity->id)
+            ->where('user_id', $userId)
+            ->whereDate('attendance_date', $attendanceDate)
+            ->first();
+
+        $isTimeOutPhase = $activityEnd && $now->gte($activityEnd);
+        $mode = $isTimeOutPhase ? 'time-out' : 'time-in';
+
+        if ($mode === 'time-in' && $attendance && ! empty($attendance->check_in_time)) {
+            return response()->json([
+                'success' => false,
+                'mode' => 'time-in',
+                'status' => $attendance->status,
+                'message' => $dayLabel
+                    ? "You have already marked your attendance for {$dayLabel}."
+                    : 'You have already marked your attendance for this activity.',
+                'remark' => $attendance->remarks ?? 'Checked in already.',
+            ], 409);
+        }
+
+        // a cancelled day takes no attendance
+        if ($mode === 'time-in' && $day->status === 'cancelled') {
+            return response()->json(['message' => 'Attendance is not currently available for this activity.'], 422);
+        }
+
+        // The location is always verified, against the day's own place (each day can be held somewhere else);
+        // not when an administrator marks someone else's attendance by hand (there is no location of theirs).
+        $geofenceResult = null;
+        $checksLocation = $userId === (int) $authenticatedUser->id;
+
+        if ($checksLocation && ! $day->hasPin()) {
+            return response()->json(['message' => 'This activity geofence is not configured correctly. Please contact the activity manager.'], 422);
+        }
+
+        if ($checksLocation) {
+            if (! $request->filled('latitude') || ! $request->filled('longitude') || ! $request->filled('accuracy')) {
+                return response()->json(['message' => 'Location data is required to mark attendance.'], 422);
+            }
+
+            $accuracy = (float) $request->input('accuracy');
+            if (! is_finite($accuracy)) {
+                return response()->json(['message' => 'Your location accuracy is too low. Please enable location services and try again.'], 422);
+            }
+
+            $participantLatitude = (float) $request->input('latitude');
+            $participantLongitude = (float) $request->input('longitude');
+            $radius = (float) $day->radius();
+
+            $geofenceResult = $this->geofenceService->check(
+                (float) $day->latitude,
+                (float) $day->longitude,
+                $participantLatitude,
+                $participantLongitude,
+                $radius,
+                $accuracy
+            );
+
+            Log::info('Attendance geofence verification', [
+                'activity_id' => $activity->id,
+                'participant_accuracy' => $accuracy,
+                'configured_radius' => $radius,
+                'distance' => $geofenceResult['distance'],
+                'effective_radius' => $geofenceResult['effective_radius'],
+                'verification_status' => $geofenceResult['verification_status'],
+                'inside' => $geofenceResult['inside'],
+            ]);
+
+            // A rough reading still counts when even its worst case is inside the area
+            // (resources/js/utils/geo.js locationVerdict); it is refused only when it could fall on either side.
+            $certainlyInside = $radius >= $geofenceResult['distance'] + $accuracy;
+            if ($accuracy > (float) config('geofence.max_accuracy_meters', 100) && ! $certainlyInside) {
+                return response()->json(['message' => 'Your location accuracy is too low to confirm you are at the activity. Move to an area with a clearer signal and try again.'], 422);
+            }
+
+            if (! $geofenceResult['inside']) {
+                $distance = $geofenceResult['distance'];
+
+                return response()->json([
+                    'message' => 'You are outside the attendance area. Please move closer to the activity location and try again.',
+                    'distance_message' => "You are approximately {$distance} meters away from the activity venue. Attendance can only be marked within the allowed area.",
+                    'distance' => $distance,
+                    'accuracy' => $accuracy,
+                ], 422);
+            }
+        }
+
+        if ($isTimeOutPhase && (! $attendance || empty($attendance->check_in_time))) {
+            return response()->json([
+                'message' => 'Attendance is not currently available for this activity.',
+                'action_message' => $dayLabel
+                    ? "{$dayLabel} has already ended and no Time In record was found for it."
+                    : 'The activity has already ended and no Time In record was found.',
+            ], 422);
+        }
+
+        if ($mode === 'time-out' && ! empty($attendance?->check_out_time)) {
+            return response()->json(['message' => $dayLabel
+                ? "You have already marked your Time Out for {$dayLabel}."
+                : 'You have already marked your Time Out for this activity.'], 409);
+        }
+
+        if ($request->boolean('preflight')) {
+            return response()->json([
+                'success' => true,
+                'preflight' => true,
+                'mode' => $mode,
+                'message' => 'Attendance checks passed. Capture your face photo to continue.',
+            ]);
+        }
+
+        $isSelf = $userId === (int) $authenticatedUser->id;
+
+        if ($isSelf && $authenticatedUser->hasRole('Participant') && ! $request->hasFile('face_photo')) {
+            return response()->json(['message' => 'A face photo is required before attendance can be recorded.'], 422);
+        }
+
+        $facePhotoPath = null;
+        if ($request->hasFile('face_photo') && $isSelf) {
+            // the file goes in attendance-photos/; only its name is saved
+            $facePhotoPath = $request->file('face_photo')->store(Attendance::PHOTO_DIRECTORY, 'local');
+            if (! $facePhotoPath) {
+                return response()->json(['message' => 'The face photo could not be stored. Please try again.'], 500);
+            }
+        }
+
+        $attendance ??= new Attendance(['activity_id' => $activity->id, 'user_id' => $userId, 'attendance_date' => $attendanceDate]);
+
+        if ($mode === 'time-in') {
+            $attendance->fill([
+                'check_in_time' => $now,
+                // everyone who times in is present (there is no late status)
+                'status' => 'present',
+                'remarks' => 'Time In recorded.',
+                'latitude' => $request->input('latitude'),
+                'longitude' => $request->input('longitude'),
+                'accuracy' => $request->input('accuracy'),
+                'distance_from_event' => $geofenceResult ? $this->geofenceService->distanceInMeters(
+                    (float) $day->latitude,
+                    (float) $day->longitude,
+                    (float) $request->input('latitude'),
+                    (float) $request->input('longitude')
+                ) : null,
+                'verification_method' => $geofenceResult ? 'geofence' : 'manual',
+                'marked_at' => $now,
+            ]);
+
+            if ($facePhotoPath) {
+                $attendance->face_photo = basename($facePhotoPath);
+            }
+        } else {
+            $attendance->fill([
+                'check_out_time' => $now,
+                'status' => 'present',
+                'remarks' => $dayLabel ? 'Time out recorded after the day ended.' : 'Time out recorded after the activity ended.',
+            ]);
+
+            if ($facePhotoPath) {
+                $attendance->face_photo_out = basename($facePhotoPath);
+            }
+        }
+
+        try {
+            $attendance->save();
+        } catch (\Throwable $exception) {
+            if ($facePhotoPath) {
+                Storage::disk('local')->delete($facePhotoPath);
+            }
+
+            throw $exception;
+        }
+
+        $attendance->load('user:id,name,email');
+
+        $response = [
+            'success' => true,
+            'mode' => $mode,
+            'status' => $attendance->status,
+            'remark' => $attendance->remarks,
+            'participant' => ParticipantCardResource::card($attendance->user),
+            'day' => $dayLabel,
+        ];
+
+        if ($mode === 'time-in') {
+            $response['message'] = ($dayLabel ? "{$dayLabel}: " : '').'Attendance recorded successfully.';
+            $response['attendance_time'] = Present::date($attendance->check_in_time, 'g:i A');
+        } else {
+            $minutes = (int) $attendance->check_in_time->diffInMinutes($attendance->check_out_time);
+            $response['message'] = ($dayLabel ? "{$dayLabel}: " : '').'Time out recorded successfully.';
+            $response['attendance_time'] = Present::date($attendance->check_out_time, 'g:i A');
+            $response['time_in'] = Present::date($attendance->check_in_time, 'g:i A');
+            $response['time_out'] = Present::date($attendance->check_out_time, 'g:i A');
+            $response['duration'] = intdiv($minutes, 60).'h '.($minutes % 60).'m';
+        }
+
+        if ($geofenceResult) {
+            $response['distance'] = $geofenceResult['distance'];
+            $response['accuracy'] = $geofenceResult['accuracy'];
+            $response['verification_status'] = $geofenceResult['verification_status'];
+        }
+
+        return response()->json($response);
+    }
+}

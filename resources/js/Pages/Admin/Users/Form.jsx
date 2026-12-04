@@ -1,0 +1,65 @@
+import BackButton from '@/Components/Buttons/BackButton';
+import PageMeta from '@/Components/Others/PageMeta';
+import { confirmCreate, confirmUpdate, useConfirm } from '@/Components/Modals/ConfirmProvider';
+import PrimaryButton from '@/Components/Buttons/PrimaryButton';
+import SecondaryButton from '@/Components/Buttons/SecondaryButton';
+import UserFields, { fullName, nameData, userRules } from '@/Components/Forms/UserFields';
+import ContentCard from '@/Components/Others/ContentCard';
+import PageHeader from '@/Components/Others/PageHeader';
+import { useForm } from '@inertiajs/react';
+import Stack from '@mui/material/Stack';
+import { checkForm } from '@/utils/validation';
+
+/**
+ * Standalone create / edit user page (the users index also offers a modal).
+ */
+export default function Form({ user, roles, programs }) {
+    const isEdit = !!user;
+    const form = useForm({
+        ...nameData(user),
+        email: user?.email ?? '',
+        password: '',
+        role: user?.roles?.[0]?.name ?? '',
+        program_id: user?.program_id ?? '',
+        program_ids: user?.program_ids ?? [],
+        year_level: user?.year_level ?? '',
+    });
+
+    const confirm = useConfirm();
+
+    const submit = async (event) => {
+        event.preventDefault();
+        if (!checkForm(form, userRules(form.data, { isEdit }))) {
+            return;
+        }
+        if (!(await confirm(isEdit ? confirmUpdate('user', fullName(form.data)) : confirmCreate('user', fullName(form.data))))) {
+            return;
+        }
+        isEdit ? form.put(route('admin.users.update', user.id)) : form.post(route('admin.users.store'));
+    };
+
+    return (
+        <>
+            <PageMeta title={isEdit ? `${user.name} - Edit` : 'Create User'} />
+            <PageHeader
+                title={isEdit ? `${user.name} - Edit` : 'Create New User'}
+                subtitle={isEdit ? user.email : 'Add a new user to the system'}
+                action={<BackButton href={isEdit ? route('admin.users.show', user.id) : route('admin.users.index')} />}
+            />
+
+            <ContentCard maxWidth={672} component="form" onSubmit={submit} noValidate busy={form.processing}>
+                <Stack spacing={3}>
+                    <UserFields form={form} roles={roles} programs={programs} isEdit={isEdit} />
+                    <Stack direction="row" spacing={2}>
+                        <PrimaryButton type="submit" size="large" loading={form.processing} loadingText={isEdit ? 'Updating...' : 'Creating...'}>
+                            {isEdit ? 'Update User' : 'Create User'}
+                        </PrimaryButton>
+                        <SecondaryButton size="large" href={isEdit ? route('admin.users.show', user.id) : route('admin.users.index')} disabled={form.processing}>
+                            Cancel
+                        </SecondaryButton>
+                    </Stack>
+                </Stack>
+            </ContentCard>
+        </>
+    );
+}

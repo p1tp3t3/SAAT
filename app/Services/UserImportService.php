@@ -1,0 +1,334 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Enrollment;
+use App\Models\Program;
+use App\Models\Role;
+use App\Models\User;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
+use InvalidArgumentException;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
+use Throwable;
+
+class UserImportService
+{
+    private const DEFAULT_PASSWORD = 'campustrack123!';
+
+    /**
+     * The file's header row: the name in parts (middle name and suffix may be left blank), then each user's own
+     * program (its abbreviation) and year level (1-4).
+     */
+    public const HEADERS = ['Firstname', 'Middlename', 'Lastname', 'Suffix', 'email', 'Program', 'Year Level'];
+
+    /**
+     * Step 1: read the file and check every row without saving anything.
+     * Each row comes back with a status: ready, invalid or duplicate (and the reasons).
+     *
+     * @return array<int, array{row: int, first_name: string, middle_name: string, last_name: string, suffix: string, email: string, program: string, program_id: ?int, year_level: int|string, status: string, reason: ?string}>
+     */
+    public function preview(UploadedFile $file): array
+    {
+        return $this->check(array_map(fn (array $row): array => [
+            'row' => $row['row'],
+            'first_name' => $row['Firstname'],
+            'middle_name' => $row['Middlename'],
+            'last_name' => $row['Lastname'],
+            'suffix' => $row['Suffix'],
+            'email' => $row['email'],
+            'program' => $row['Program'],
+            'year_level' => $row['Year Level'],
+        ], $this->readRows($file)));
+    }
+
+    /**
+     * Change one previewed row (fixed during review) and check every row again,
+     * since an edited email can create or clear a duplicate elsewhere in the file.
+     *
+     * @param  array{first_name: string, middle_name: ?string, last_name: string, suffix: ?string, email: string, program: string, year_level: int|string}  $values
+     */
+    public function updateRow(array $previewRows, int $rowNumber, array $values): array
+    {
+        return $this->check(array_map(fn (array $row): array => (int) $row['row'] === $rowNumber
+            ? [
+                'row' => $row['row'],
+                'first_name' => $values['first_name'],
+                'middle_name' => $values['middle_name'] ?? '',
+                'last_name' => $values['last_name'],
+                'suffix' => $values['suffix'] ?? '',
+                'email' => $values['email'],
+                'program' => $values['program'],
+                'year_level' => $values['year_level'],
+            ]
+            : $row, $previewRows));
+    }
+
+    /** "1", "1st", "1st Year", 2 ... as 1-4, or the value as given when it is not a year level. */
+    public static function yearLevel(mixed $value): int|string
+    {
+        $text = trim((string) $value);
+
+        return preg_match('/^([1-4])(st|nd|rd|th)?(\s*year)?$/i', $text, $match) ? (int) $match[1] : $text;
+    }
+
+    /**
+     * Gives every row a status (ready, invalid, duplicate) and the reasons, without saving anything.
+     */
+    private function check(array $rows): array
+    {
+        // each row's own program (by abbreviation) and year level
+        $programs = Program::query()->notArchived()->pluck('id', 'abbreviation')->mapWithKeys(fn ($id, $abbreviation) => [strtoupper($abbreviation) => (int) $id]);
+
+        $normalised = array_map(function (array $row) use ($programs): array {
+            $program = strtoupper(trim((string) ($row['program'] ?? '')));
+
+            return [
+                'row' => (int) $row['row'],
+                'first_name' => trim((string) ($row['first_name'] ?? '')),
+                'middle_name' => trim((string) ($row['middle_name'] ?? '')),
+                'last_name' => trim((string) ($row['last_name'] ?? '')),
+                'suffix' => trim((string) ($row['suffix'] ?? '')),
+                'email' => strtolower(trim((string) ($row['email'] ?? ''))),
+                'program' => $program,
+                'program_id' => $programs[$program] ?? null,
+                'year_level' => self::yearLevel($row['year_level'] ?? ''),
+            ];
+        }, $rows);
+
+        $emailCounts = array_count_values(array_filter(array_column($normalised, 'email'), fn (string $email) => $email !== ''));
+
+        $existing = User::query()
+            ->whereIn(DB::raw('LOWER(email)'), array_keys($emailCounts))
+            ->pluck('email')
+            ->map(fn (string $email) => strtolower($email))
+            ->flip();
+
+        return array_map(function (array $row) use ($emailCounts, $existing): array {
+            $messages = Validator::make($row, [
+                'first_name' => ['required', 'string', 'max:100'],
+                'middle_name' => ['nullable', 'string', 'max:100'],
+                'last_name' => ['required', 'string', 'max:100'],
+                'suffix' => ['nullable', 'string', 'max:20'],
+                'email' => ['required', 'string', 'email', 'max:255'],
+            ], [], ['first_name' => 'first name', 'middle_name' => 'middle name', 'last_name' => 'last name'])->errors()->all();
+
+            if ($row['program'] === '') {
+                $messages[] = 'The program is required.';
+            } elseif ($row['program_id'] === null) {
+                $messages[] = "Program \"{$row['program']}\" does not exist.";
+            }
+            if (! is_int($row['year_level']) || ! array_key_exists($row['year_level'], Enrollment::YEAR_LEVELS)) {
+                $messages[] = $row['year_level'] === '' ? 'The year level is required.' : 'The year level must be 1, 2, 3 or 4.';
+            }
+
+            $status = $messages === [] ? 'ready' : 'invalid';
+
+            if ($row['email'] !== '' && ($emailCounts[$row['email']] ?? 0) > 1) {
+                $messages[] = 'Email is duplicated in the uploaded file.';
+                $status = 'duplicate';
+            } elseif ($row['email'] !== '' && $existing->has($row['email'])) {
+                $messages[] = 'Email is already registered.';
+                $status = 'duplicate';
+            }
+
+            return [
+                ...$row,
+                'status' => $status,
+                'reason' => $messages === [] ? null : implode(' ', array_unique($messages)),
+            ];
+        }, $normalised);
+    }
+
+    /**
+     * Step 2 (all at once): create Participant accounts for the previewed rows the administrator kept.
+     * Rows that were not ready are reported as failed; emails registered since the preview are skipped.
+     * The queued import does the same one account per job (see UserAccountGenerationJob).
+     *
+     * @param  array<int, array>  $previewRows  output of preview()
+     * @param  array<int, int>|null  $selectedRows  spreadsheet row numbers to import (null = every ready row)
+     */
+    public function commit(array $previewRows, Role $participantRole, ?array $selectedRows = null): array
+    {
+        $plan = $this->plan($previewRows, $selectedRows);
+        $failures = [];
+
+        foreach ($plan['create'] as $row) {
+            $failure = $this->createAccount($row, $participantRole);
+            if ($failure !== null) {
+                $failures[] = $failure;
+            }
+        }
+
+        return $this->summary($plan, count($previewRows), $failures);
+    }
+
+    /**
+     * Sorts previewed rows: `create` = rows to make accounts for; rows that were not ready become errors;
+     * ready rows the administrator left out are counted as skipped.
+     *
+     * @return array{create: array<int, array>, skipped: int, errors: array<int, array>, duplicates: int}
+     */
+    public function plan(array $previewRows, ?array $selectedRows = null): array
+    {
+        $selected = $selectedRows === null ? null : array_flip(array_map('intval', $selectedRows));
+        $plan = ['create' => [], 'skipped' => 0, 'errors' => [], 'duplicates' => 0];
+
+        foreach ($previewRows as $row) {
+            if ($row['status'] !== 'ready') {
+                $plan['errors'][] = $this->formatError($row, $row['email'], [$row['reason']]);
+                $plan['duplicates'] += $row['status'] === 'duplicate' ? 1 : 0;
+            } elseif ($selected !== null && ! isset($selected[(int) $row['row']])) {
+                $plan['skipped']++;
+            } else {
+                $plan['create'][] = $row;
+            }
+        }
+
+        return $plan;
+    }
+
+    /**
+     * Creates one Participant account (user, profile, program, role, and their enrollment in the current semester, in the
+     * row's own program and year level) in a transaction.
+     * Returns null when it was created, otherwise ['error' => report row, 'duplicate' => bool].
+     */
+    public function createAccount(array $row, Role $participantRole): ?array
+    {
+        $programId = (int) $row['program_id'];
+        $yearLevel = (int) $row['year_level'];
+
+        try {
+            DB::transaction(function () use ($row, $programId, $participantRole, $yearLevel): void {
+                $user = User::create([
+                    'name' => User::fullName($row['first_name'], $row['middle_name'] ?? null, $row['last_name'], $row['suffix'] ?? null),
+                    'email' => $row['email'],
+                    'password' => Hash::make(self::DEFAULT_PASSWORD),
+                ]);
+
+                $user->saveName($row);
+                $user->setProgram($programId);
+                $user->addRole($participantRole);
+                app(EnrollmentService::class)->enrollCurrent($user, $programId, $yearLevel);
+            });
+
+            return null;
+        } catch (QueryException $exception) {
+            if (User::whereRaw('LOWER(email) = ?', [$row['email']])->exists()) {
+                return ['error' => $this->formatError($row, $row['email'], ['Email is already registered.']), 'duplicate' => true];
+            }
+
+            Log::error('Bulk user import failed while saving a row.', [
+                'row' => $row['row'],
+                'exception' => $exception::class,
+            ]);
+
+            return ['error' => $this->formatError($row, $row['email'], ['The row could not be saved due to a database error.']), 'duplicate' => false];
+        }
+    }
+
+    /**
+     * The import result the users page shows.
+     *
+     * @param  array  $plan  output of plan()
+     * @param  array<int, array{error: array, duplicate: bool}>  $failures  createAccount() results that were not null
+     */
+    public function summary(array $plan, int $processed, array $failures): array
+    {
+        $errors = [...$plan['errors'], ...array_column($failures, 'error')];
+
+        return [
+            'processed' => $processed,
+            'imported' => count($plan['create']) - count($failures),
+            'skipped' => $plan['skipped'],
+            'failed' => count($errors),
+            'duplicates' => $plan['duplicates'] + count(array_filter($failures, fn (array $failure) => $failure['duplicate'])),
+            'errors' => $errors,
+        ];
+    }
+
+    /** The password new imported accounts start with. */
+    public function defaultPassword(): string
+    {
+        return self::DEFAULT_PASSWORD;
+    }
+
+    private function readRows(UploadedFile $file): array
+    {
+        try {
+            $reader = IOFactory::createReaderForFile($file->getRealPath());
+            $reader->setReadDataOnly(true);
+
+            $sheets = $reader->listWorksheetInfo($file->getRealPath());
+            if ($sheets === []) {
+                throw new InvalidArgumentException('The uploaded file does not contain a worksheet.');
+            }
+
+            $sheet = $sheets[0];
+            if (($sheet['totalColumns'] ?? 0) !== count(self::HEADERS)) {
+                throw new InvalidArgumentException('The file must contain exactly seven columns: '.implode(', ', self::HEADERS).'.');
+            }
+
+            $reader->setLoadSheetsOnly($sheet['worksheetName']);
+            // only the seven columns are read; there is no row limit
+            $reader->setReadFilter(new class implements IReadFilter
+            {
+                public function readCell(string $columnAddress, int $row, string $worksheetName = ''): bool
+                {
+                    return in_array($columnAddress, ['A', 'B', 'C', 'D', 'E', 'F', 'G'], true);
+                }
+            });
+
+            $spreadsheet = $reader->load($file->getRealPath());
+            $worksheet = $spreadsheet->getActiveSheet();
+            $headers = $worksheet->rangeToArray('A1:G1', null, true, false)[0] ?? [];
+            $headers = array_map(static function ($header): string {
+                $value = trim((string) $header);
+
+                return ltrim($value, "\xEF\xBB\xBF");
+            }, $headers);
+
+            if ($headers !== self::HEADERS) {
+                throw new InvalidArgumentException('The header row must be exactly: '.implode(', ', self::HEADERS).'.');
+            }
+
+            $rows = [];
+            for ($rowNumber = 2; $rowNumber <= $worksheet->getHighestDataRow(); $rowNumber++) {
+                $values = $worksheet->rangeToArray("A{$rowNumber}:G{$rowNumber}", null, true, false)[0] ?? [];
+                $values = array_pad($values, count(self::HEADERS), null);
+
+                if (count(array_filter($values, static fn ($value): bool => trim((string) $value) !== '')) === 0) {
+                    continue;
+                }
+
+                $rows[] = ['row' => $rowNumber, ...array_combine(self::HEADERS, array_map(fn ($value) => (string) ($value ?? ''), $values))];
+            }
+
+            $spreadsheet->disconnectWorksheets();
+
+            return $rows;
+        } catch (InvalidArgumentException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            Log::warning('Bulk user import could not read the uploaded spreadsheet.', [
+                'exception' => $exception::class,
+            ]);
+
+            throw new InvalidArgumentException('The uploaded file could not be read. Check that it is a valid CSV, XLS, or XLSX file.');
+        }
+    }
+
+    private function formatError(array $row, string $email, array $messages): array
+    {
+        return [
+            'row' => $row['row'],
+            'email' => $email,
+            'reason' => implode(' ', array_unique($messages)),
+        ];
+    }
+}

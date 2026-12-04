@@ -1,0 +1,46 @@
+@import 'leaflet/dist/leaflet.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Native date/time pickers, scrollbars and form controls follow the theme. */
+.dark {
+    color-scheme: dark;
+}
+
+@keyframes blob {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    33% { transform: translate(30px, -50px) scale(1.1); }
+    66% { transform: translate(-20px, 20px) scale(0.9); }
+}
+
+.animate-blob {
+    animation: blob 7s infinite;
+}
+
+.animation-delay-2000 {
+    animation-delay: 2s;
+}
+
+/* SAAT logo text (participant pages) */
+.ct-logo {
+    font-size: 1.5rem;
+    font-weight: 700;
+    background: linear-gradient(135deg, #3b82f6 0%, #a855f7 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+}
+
+.leaflet-container {
+    z-index: 0;
+}
+
+/* The Tailwind forms plugin styles every <input>; MUI inputs draw their own border and focus ring. */
+.MuiInputBase-input,
+.MuiInputBase-input:focus {
+    border: 0;
+    box-shadow: none !important;
+    outline: none;
+}

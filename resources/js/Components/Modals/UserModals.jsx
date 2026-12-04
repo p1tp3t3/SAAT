@@ -1,0 +1,97 @@
+import { confirmCreate, confirmUpdate, useConfirm } from '@/Components/Modals/ConfirmProvider';
+import PrimaryButton from '@/Components/Buttons/PrimaryButton';
+import UserFields, { fullName, nameData, userRules } from '@/Components/Forms/UserFields';
+import ConfirmDialog from '@/Components/Modals/ConfirmDialog';
+import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
+import { router, useForm } from '@inertiajs/react';
+import Stack from '@mui/material/Stack';
+import { useEffect, useState } from 'react';
+import { checkForm } from '@/utils/validation';
+
+/**
+ * Create / edit user modal.
+ * user: null to create; otherwise the user being edited.
+ * showProgram: whether the Program select is visible (the details page hides it and keeps the current program).
+ */
+export function UserFormModal({ show, onClose, user = null, roles, programs = [], showProgram = true }) {
+    const isEdit = !!user;
+    const form = useForm({ ...nameData(null), email: '', password: '', role: '', program_id: '', program_ids: [], year_level: '' });
+
+    useEffect(() => {
+        if (!show) {
+            return;
+        }
+
+        form.clearErrors();
+        form.setData({
+            ...nameData(user),
+            email: user?.email ?? '',
+            password: '',
+            role: user?.roles?.[0]?.name ?? '',
+            program_id: user?.program_id ?? '',
+            program_ids: user?.program_ids ?? [],
+            year_level: user?.year_level ?? '',
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [show, user]);
+
+    const confirm = useConfirm();
+
+    const submit = async (event) => {
+        event.preventDefault();
+        if (!checkForm(form, userRules(form.data, { isEdit, showProgram }))) {
+            return;
+        }
+        const ok = await confirm(isEdit ? confirmUpdate('user', fullName(form.data) || user.name) : confirmCreate('user', fullName(form.data)));
+        if (!ok) {
+            return;
+        }
+
+        const options = { preserveScroll: true, onSuccess: onClose };
+
+        if (isEdit) {
+            form.put(route('admin.users.update', user.id), options);
+        } else {
+            form.post(route('admin.users.store'), options);
+        }
+    };
+
+    return (
+        <DialogShell show={show} onClose={form.processing ? undefined : onClose} maxWidth="sm" labelledBy="userModalTitle">
+            <ModalHeader id="userModalTitle" title={isEdit ? 'Edit User' : 'Create User'} onClose={onClose} />
+
+            <ModalForm onSubmit={submit} noValidate busy={form.processing}>
+                <ModalBody>
+                    <Stack spacing={2.5} sx={{ pt: 1 }}>
+                        <UserFields form={form} roles={roles} programs={programs} isEdit={isEdit} showProgram={showProgram} />
+                    </Stack>
+                </ModalBody>
+
+                <ModalFooter>
+                    <PrimaryButton type="submit" loading={form.processing} loadingText={isEdit ? 'Updating...' : 'Creating...'}>
+                        {isEdit ? 'Update User' : 'Create User'}
+                    </PrimaryButton>
+                </ModalFooter>
+            </ModalForm>
+        </DialogShell>
+    );
+}
+
+export function DeleteUserModal({ user, onClose }) {
+    const [busy, setBusy] = useState(false);
+
+    const confirm = () =>
+        router.delete(route('admin.users.destroy', user.id), {
+            onStart: () => setBusy(true),
+            onFinish: () => {
+                setBusy(false);
+                onClose();
+            },
+        });
+
+    return (
+        <ConfirmDialog open={!!user} title="Delete user" confirmLabel="Delete User" onConfirm={confirm} onClose={onClose} busy={busy}>
+            Are you sure you want to delete <strong>{user?.name ?? 'this user'}</strong>? This action cannot be undone.
+        </ConfirmDialog>
+    );
+}

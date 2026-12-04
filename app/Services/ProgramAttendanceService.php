@@ -1,0 +1,245 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Activity;
+use App\Models\Attendance;
+use App\Models\Enrollment;
+use App\Models\User;
+use App\Support\Present;
+use Illuminate\Support\Collection;
+
+/**
+ * Attendance of a group of students at a group of activities: the students of a Program Head's programs,
+ * or the students an Activity Manager's activities are open to.
+ * An activity counts once it has ended; every student it is open to is expected at it.
+ */
+class ProgramAttendanceService
+{
+    public function __construct(private AttendancePredictionService $predictions) {}
+
+    /**
+     * The programs' participants (every participant when null), with their attendance records.
+     *
+     * @param  array<int, int>|null  $programIds
+     */
+    public function students(?array $programIds): Collection
+    {
+        return User::query()
+            ->withRole('Participant')
+            ->when($programIds !== null, fn ($query) => $query->inPrograms($programIds))
+            ->with(['roles', 'userProgram', 'program', 'currentEnrollment', 'attendances.activity.schedules'])
+            ->orderBy('name')
+            ->get();
+    }
+
+    /**
+     * Activities open to any of the programs (cancelled ones left out), newest first.
+     *
+     * @param  array<int, int>  $programIds
+     */
+    public function activities(array $programIds): Collection
+    {
+        return Activity::query()
+            ->forPrograms($programIds)
+            ->status(['pending', 'active', 'completed'])
+            ->with(['manager', 'schedules'])
+            ->orderByStart('desc')
+            ->get();
+    }
+
+    public function hasEnded(Activity $activity): bool
+    {
+        return ($activity->end_date ?? $activity->start_date)->lte(now());
+    }
+
+    /** Days of the activity that have ended: each one expects its students (attendance is per day). */
+    public function endedDays(Activity $activity): int
+    {
+        return $activity->endedDays()->count();
+    }
+
+    /** Records for days of this activity that have ended, at most one per day. */
+    private function heldRecords(Activity $activity, Collection $records): Collection
+    {
+        $dates = $activity->endedDays()->map->dateString()->all();
+
+        return $records->filter(fn (Attendance $record) => in_array($record->dayDate(), $dates, true));
+    }
+
+    /**
+     * Expected / attended per activity, counting only the given students.
+     *
+     * @return Collection<int, array{activity: Activity, expected: int, present: int, absent: ?int, attendance_rate: ?float}>
+     */
+    public function activityStats(Collection $activities, Collection $students): Collection
+    {
+        $records = $students->flatMap(fn (User $student) => $student->attendances)->groupBy('activity_id');
+
+        return $activities->map(function (Activity $activity) use ($records, $students) {
+            $days = $this->endedDays($activity);
+            // each student it is open to, on each day that has ended
+            $expected = $students->filter(fn (User $student) => $activity->isEligibleFor($student))->count() * max(1, $days);
+            $attended = $this->heldRecords($activity, $records->get($activity->id, collect())->where('status', 'present'));
+            $present = $attended->count();
+            $ended = $this->hasEnded($activity);
+
+            return [
+                'activity' => $activity,
+                'ended' => $ended,
+                'expected' => $expected,
+                'present' => $present,
+                // nobody is absent from an activity that is still running or upcoming
+                'absent' => $ended ? max(0, $expected - $present) : null,
+                'attendance_rate' => $ended && $expected ? round($present / $expected * 100, 2) : null,
+            ];
+        });
+    }
+
+    /**
+     * Each student's eligible (ended) activities, attended, missed and rate.
+     */
+    public function studentStats(Collection $students, Collection $activities): Collection
+    {
+        $ended = $activities->filter(fn (Activity $activity) => $this->hasEnded($activity));
+
+        return $students->map(function (User $student) use ($ended) {
+            $eligibleActivities = $ended->filter(fn (Activity $activity) => $activity->isEligibleFor($student));
+            // one expected attendance per day of each activity
+            $eligible = $eligibleActivities->sum(fn (Activity $activity) => $this->endedDays($activity));
+            $attended = $eligibleActivities->flatMap(fn (Activity $activity) => $this->heldRecords(
+                $activity,
+                $student->attendances->where('activity_id', $activity->id)->where('status', 'present')
+            ));
+            $count = $attended->unique(fn (Attendance $record) => $record->activity_id.'|'.$record->dayDate())->count();
+            $lastSeen = $student->attendances->sortByDesc('check_in_time')->first();
+
+            return [
+                'user' => $student,
+                'eligible' => $eligible,
+                'attended' => $count,
+                'missed' => max(0, $eligible - $count),
+                'attendance_rate' => $eligible ? round($count / $eligible * 100, 2) : null,
+                'last_attended' => $lastSeen?->check_in_time,
+            ];
+        });
+    }
+
+    /** Totals for the dashboard tiles. */
+    public function summary(Collection $activityStats, Collection $students): array
+    {
+        $ended = $activityStats->where('ended', true);
+        $expected = $ended->sum('expected');
+        $attended = $ended->sum('present');
+        $absent = max(0, $expected - $attended);
+
+        return [
+            'students' => $students->count(),
+            'activities' => $activityStats->count(),
+            'completed' => $ended->count(),
+            'upcoming' => $activityStats->where('ended', false)->count(),
+            'attended' => $attended,
+            'absent' => $absent,
+            'attendance_rate' => $expected ? round($attended / $expected * 100, 2) : null,
+            'absence_rate' => $expected ? round($absent / $expected * 100, 2) : null,
+        ];
+    }
+
+    /**
+     * Everything an analytics page shows (Program Head and Activity Manager): the totals, attendance per activity
+     * over time, by year level and by program, each student's prediction (the ML API is asked in the browser)
+     * and the students with the lowest attendance.
+     */
+    public function analytics(Collection $students, Collection $activities): array
+    {
+        $activityStats = $this->activityStats($activities, $students);
+        $studentStats = $this->studentStats($students, $activities);
+
+        // totals of a group of students: attended / eligible
+        $rates = function (Collection $group): array {
+            $eligible = $group->sum('eligible');
+            $attended = $group->sum('attended');
+
+            return [
+                'students' => $group->count(),
+                'eligible' => $eligible,
+                'attended' => $attended,
+                'attendance_rate' => $eligible ? round($attended / $eligible * 100, 2) : null,
+            ];
+        };
+
+        return [
+            'summary' => $this->summary($activityStats, $students),
+            // oldest first, only activities that have taken place
+            'trend' => $activityStats->where('ended', true)->reverse()->map(fn (array $item) => [
+                'id' => $item['activity']->id,
+                'title' => $item['activity']->title,
+                'date' => Present::date($item['activity']->start_date, 'M d'),
+                'expected' => $item['expected'],
+                'attended' => $item['present'],
+                'attendance_rate' => $item['attendance_rate'],
+            ])->filter(fn (array $item) => $item['attendance_rate'] !== null)->values(),
+            'byYearLevel' => collect(Enrollment::YEAR_LEVELS)->map(fn (string $label, int $level) => [
+                'label' => $label,
+                ...$rates($studentStats->filter(fn (array $item) => $item['user']->currentEnrollment?->year_level === $level)),
+            ])->values(),
+            'byProgram' => $studentStats->groupBy(fn (array $item) => $item['user']->program?->abbreviation ?? 'No program')
+                ->map(fn (Collection $group, string $program) => ['label' => $program, ...$rates($group)])
+                ->sortBy('label')
+                ->values(),
+            'needsAttention' => $studentStats
+                ->filter(fn (array $item) => $item['attendance_rate'] !== null)
+                ->sortBy('attendance_rate')
+                ->take(10)
+                ->map(fn (array $item) => [
+                    'id' => $item['user']->id,
+                    'name' => $item['user']->name,
+                    'program' => $item['user']->program?->abbreviation,
+                    'year_level' => Enrollment::yearLevelLabel($item['user']->currentEnrollment?->year_level),
+                    'attendance_rate' => $item['attendance_rate'],
+                    'missed' => $item['missed'],
+                ])->values(),
+            // each student's prediction (PredictionResource): the page works out the average and the risk counts
+            'predictions' => $this->predictions($students),
+        ];
+    }
+
+    /**
+     * Each student's attendance at the given activities (studentStats) with their prediction under 'prediction'
+     * (a students / participants list: StudentAttendanceResource).
+     */
+    public function studentStatsWithPredictions(Collection $students, Collection $activities): Collection
+    {
+        $predictions = $this->predictions($students)->keyBy(fn (array $prediction) => $prediction['user']->id);
+
+        return $this->studentStats($students, $activities)
+            ->map(fn (array $item) => [...$item, 'prediction' => $predictions[$item['user']->id]])
+            ->values();
+    }
+
+    /** The predicted attendance risk of each student (same model as the admin dashboard). */
+    public function predictions(Collection $students): Collection
+    {
+        return $this->predictions->analyzeMany($students);
+    }
+
+    /**
+     * One activity's roster: every given student it is open to, with their attendance.
+     * Status: present, absent (the activity ended without them) or waiting (not ended yet).
+     */
+    public function roster(Activity $activity, Collection $students): Collection
+    {
+        return $students
+            ->filter(fn (User $student) => $activity->isEligibleFor($student))
+            ->map(function (User $student) use ($activity) {
+                /** @var Attendance|null $record */
+                $record = $student->attendances->firstWhere('activity_id', $activity->id);
+                $status = $record && $record->status === 'present'
+                    ? $record->status
+                    : ($this->hasEnded($activity) ? 'absent' : 'waiting');
+
+                return ['user' => $student, 'record' => $record, 'status' => $status];
+            })
+            ->values();
+    }
+}

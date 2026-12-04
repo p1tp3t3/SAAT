@@ -1,0 +1,89 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class Attendance extends Model
+{
+    protected $fillable = [
+        'activity_id',
+        'user_id',
+        'attendance_date',
+        'check_in_time',
+        'check_out_time',
+        'status',
+        'remarks',
+        'latitude',
+        'longitude',
+        'accuracy',
+        'distance_from_event',
+        'verification_method',
+        'face_photo',
+        'face_photo_out',
+        'marked_at',
+    ];
+
+    protected $casts = [
+        'attendance_date' => 'date:Y-m-d',
+        'check_in_time' => 'datetime',
+        'check_out_time' => 'datetime',
+        'latitude' => 'float',
+        'longitude' => 'float',
+        'accuracy' => 'float',
+        'distance_from_event' => 'float',
+        'marked_at' => 'datetime',
+    ];
+
+    protected $hidden = [
+        'face_photo',
+        'face_photo_out',
+    ];
+
+    /** The folder of check-in photos on the "local" disk (the database keeps only the file names). */
+    public const PHOTO_DIRECTORY = 'attendance-photos';
+
+    /** A check-in photo's path on the "local" disk (type: in | out), or null. */
+    public function photoPath(string $type = 'in'): ?string
+    {
+        $filename = $type === 'out' ? $this->face_photo_out : $this->face_photo;
+
+        return $filename ? self::PHOTO_DIRECTORY.'/'.basename($filename) : null;
+    }
+
+    /** A record without a day (one made before days existed, or by hand) belongs to its activity's first day. */
+    protected static function booted(): void
+    {
+        static::creating(function (Attendance $attendance) {
+            if ($attendance->attendance_date === null && $attendance->activity_id) {
+                $first = ActivitySchedule::query()->where('activity_id', $attendance->activity_id)->min('date');
+                $attendance->attendance_date = $first ? substr((string) $first, 0, 10) : now()->toDateString();
+            }
+        });
+    }
+
+    /** The day of the activity this record is for, as 'Y-m-d'. */
+    public function dayDate(): ?string
+    {
+        return $this->attendance_date?->format('Y-m-d') ?? $this->activity?->start_date?->format('Y-m-d');
+    }
+
+    /** Attended (present) on a day of the activity that has ended: it counts in rates and totals. */
+    public function countsAsAttendedDay(): bool
+    {
+        return $this->activity
+            && $this->activity->status !== 'cancelled'
+            && in_array($this->dayDate(), $this->activity->endedDays()->map->dateString()->all(), true);
+    }
+
+    public function activity(): BelongsTo
+    {
+        return $this->belongsTo(Activity::class);
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+}

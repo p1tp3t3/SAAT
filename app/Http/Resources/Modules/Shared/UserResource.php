@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Http\Resources\Modules\Shared;
+
+use App\Http\Resources\Resource;
+use App\Models\Enrollment;
+use App\Models\User;
+use App\Support\Present;
+use Illuminate\Http\Request;
+
+/**
+ * A user account: program, current year level, the programs a Program Head holds, and roles.
+ * Load roles, program, headedPrograms and currentEnrollment beforehand.
+ *
+ * @mixin User
+ */
+class UserResource extends Resource
+{
+    public function __construct(User $user, private bool $withRoles = true)
+    {
+        parent::__construct($user);
+    }
+
+    public function toArray(Request $request): array
+    {
+        $isHead = $this->hasRole('Program Head');
+        $enrollmentLoaded = $this->relationLoaded('currentEnrollment');
+
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            // first_name, middle_name, last_name, suffix (the edit form)
+            ...$this->resource->nameParts(),
+            'email' => $this->email,
+            'avatar_url' => $this->avatarUrl(),
+            'is_active' => (bool) $this->is_active,
+            // only an account with nothing linked to it can be deleted (the list loads the counts)
+            'deletable' => isset($this->attendances_count) ? ! $this->resource->hasLinkedRecords() : null,
+            'program_id' => $this->program_id,
+            'program' => ProgramResource::one($this->program),
+            // a participant's year level in the current semester
+            'year_level' => $enrollmentLoaded ? $this->currentEnrollment?->year_level : null,
+            'year_level_label' => $enrollmentLoaded ? Enrollment::yearLevelLabel($this->currentEnrollment?->year_level) : null,
+            // programs a Program Head holds (empty for everyone else)
+            'program_ids' => $isHead ? $this->headedProgramIds() : [],
+            'headed_programs' => $isHead ? $this->headedPrograms->pluck('abbreviation')->values()->all() : [],
+            'roles' => $this->withRoles ? RoleResource::many($this->roles, false) : [],
+            'created_at' => Present::date($this->created_at),
+            'created_at_long' => Present::date($this->created_at, 'F d, Y'),
+        ];
+    }
+}

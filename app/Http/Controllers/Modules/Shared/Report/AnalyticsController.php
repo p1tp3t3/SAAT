@@ -1,0 +1,200 @@
+<?php
+
+namespace App\Http\Controllers\Modules\Shared\Report;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\Modules\Shared\PredictionResource;
+use App\Http\Resources\Modules\Shared\ProgramResource;
+use App\Http\Resources\Modules\Shared\Report\AnalyticsActivityResource;
+use App\Http\Resources\Modules\Shared\Report\AnalyticsAttendanceResource;
+use App\Models\Activity;
+use App\Models\ActivitySchedule;
+use App\Models\Attendance;
+use App\Models\Program;
+use App\Models\User;
+use App\Services\AttendanceAnalyticsService;
+use App\Services\AttendancePredictionService;
+use Illuminate\Support\Collection;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class AnalyticsController extends Controller
+{
+    public function activity(Activity $activity, AttendanceAnalyticsService $analytics): Response
+    {
+        $this->authorizeActivity($activity);
+        $activity->load('manager');
+
+        $attendances = Attendance::with('user.program', 'user.userProgram', 'user.roles')
+            ->where('activity_id', $activity->id)
+            ->latest('check_in_time')
+            ->get()
+            ->filter(fn (Attendance $attendance) => $attendance->user
+                && $attendance->user->hasRole('Participant')
+                && $activity->isEligibleFor($attendance->user))
+            ->values();
+
+        $expected = $analytics->expectedCountForActivity($activity);
+        $attended = $attendances->where('status', 'present')->count();
+        $absent = max(0, $expected - $attended);
+        $durations = $attendances
+            ->filter(fn (Attendance $item) => $item->check_in_time && $item->check_out_time)
+            ->map(fn (Attendance $item) => $item->check_in_time->diffInMinutes($item->check_out_time));
+        $averageDistance = $attendances->whereNotNull('distance_from_event')->avg('distance_from_event');
+
+        return Inertia::render('Shared/Analytics/Activity', [
+            'activity' => AnalyticsActivityResource::one($activity),
+            'summary' => [
+                'expected' => $expected,
+                'attended' => $attended,
+                'present' => $attended,
+                'absent' => $absent,
+                'attendance_rate' => $expected ? round($attended / $expected * 100, 2) : null,
+                'average_duration' => $durations->isNotEmpty() ? round($durations->avg(), 1) : null,
+                'average_distance' => $averageDistance === null ? null : number_format((float) $averageDistance, 1),
+                'geofence_verified' => $attendances->where('verification_method', 'geofence')->count(),
+            ],
+            'programBreakdown' => $this->activityPrograms($activity, $attendances),
+            'days' => $this->activityDays($activity, $attendances, $expected),
+            'checkInTimes' => $this->checkInTimes($attendances),
+            'attendances' => AnalyticsAttendanceResource::many($attendances),
+        ]);
+    }
+
+    public function participant(User $user, AttendancePredictionService $predictions, AttendanceAnalyticsService $analytics): Response
+    {
+        $this->authorizeParticipant($user);
+        $user->load('program', 'roles');
+
+        $stats = $analytics->participantStats($user);
+        $prediction = $predictions->analyzeUser($user->fresh()->load(['program', 'userProgram', 'currentEnrollment', 'attendances.activity']));
+
+        return Inertia::render('Shared/Analytics/Participant', [
+            'participant' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'program' => ProgramResource::one($user->program),
+            ],
+            'stats' => [
+                'eligible' => $stats['eligible'],
+                'attended' => $stats['attended'],
+                'missed' => $stats['missed'],
+                'attendance_rate' => $stats['attendance_rate'],
+            ],
+            'history' => AnalyticsAttendanceResource::many($stats['history'], true),
+            'prediction' => PredictionResource::one($prediction),
+            // the activities the rolling-average pipeline used, oldest first
+            'predictionWindow' => $prediction['window'],
+        ]);
+    }
+
+    /**
+     * Each day of the activity: who checked in that day out of the students expected (null rate for days not held yet).
+     */
+    protected function activityDays(Activity $activity, Collection $attendances, int $expected): array
+    {
+        $present = $attendances->where('status', 'present');
+
+        return $activity->days()->values()->map(function (ActivitySchedule $day, int $index) use ($present, $expected) {
+            $attended = $present->filter(fn (Attendance $item) => $item->attendance_date?->format('Y-m-d') === $day->dateString())->count();
+            $held = $day->status !== 'cancelled' && $day->starts_at->lte(now());
+
+            return [
+                'day' => $index + 1,
+                'date' => $day->dateString(),
+                'label' => 'Day '.($index + 1),
+                'date_display' => $day->starts_at->format('D, M d'),
+                'status' => $day->status,
+                'attended' => $attended,
+                'expected' => $expected,
+                'attendance_rate' => $held && $expected ? round($attended / $expected * 100, 2) : null,
+            ];
+        })->all();
+    }
+
+    /**
+     * How many check-ins (Time In) fell in each 15 minutes of the day, from the first to the last, gaps included.
+     *
+     * @return array<int, array{time: string, label: string, count: int}>
+     */
+    protected function checkInTimes(Collection $attendances): array
+    {
+        $minutes = $attendances
+            ->where('status', 'present')
+            ->filter(fn (Attendance $item) => $item->check_in_time)
+            ->map(fn (Attendance $item) => intdiv($item->check_in_time->hour * 60 + $item->check_in_time->minute, 15) * 15);
+
+        if ($minutes->isEmpty()) {
+            return [];
+        }
+
+        $counts = $minutes->countBy();
+        $slots = [];
+        for ($slot = $minutes->min(); $slot <= $minutes->max(); $slot += 15) {
+            $time = now()->startOfDay()->addMinutes($slot);
+            $slots[] = ['time' => $time->format('H:i'), 'label' => $time->format('g:i A'), 'count' => $counts[$slot] ?? 0];
+        }
+
+        return $slots;
+    }
+
+    protected function activityPrograms(Activity $activity, Collection $attendances): Collection
+    {
+        $participants = User::query()
+            ->with('program', 'userProgram', 'roles')
+            ->withRole('Participant')
+            ->get()
+            ->filter(fn (User $participant) => $activity->isEligibleFor($participant))
+            ->groupBy(fn (User $participant) => $participant->program_id ?? 0);
+
+        return $participants->map(function (Collection $programParticipants) use ($attendances) {
+            $userIds = $programParticipants->pluck('id');
+            $attendedCount = $attendances->whereIn('user_id', $userIds)->where('status', 'present')->count();
+            $program = $programParticipants->first()->program;
+
+            return [
+                'program' => $program instanceof Program ? $program->abbreviation : null,
+                'participants' => $programParticipants->count(),
+                'attended' => $attendedCount,
+                'attendance_rate' => $programParticipants->count() ? round($attendedCount / $programParticipants->count() * 100, 2) : null,
+            ];
+        })->values();
+    }
+
+    /** An activity's analytics: for the activity manager or program head who runs it (not administrators). */
+    protected function authorizeActivity(Activity $activity): void
+    {
+        $user = auth()->user();
+
+        if ($user->organizesActivities() && (int) $activity->manager_id === (int) $user->id) {
+            return;
+        }
+
+        abort(403);
+    }
+
+    protected function authorizeParticipant(User $participant): void
+    {
+        $user = auth()->user();
+
+        // student analytics are for activity managers (and program heads), not administrators
+        if ($participant->id === $user->id) {
+            return;
+        }
+
+        if ($user->hasRole('Activity Manager')
+            && $participant->hasRole('Participant')
+            && Activity::availableTo($participant)->where('manager_id', $user->id)->exists()) {
+            return;
+        }
+
+        // a Program Head sees the students of the programs they hold
+        if ($user->hasRole('Program Head')
+            && $participant->hasRole('Participant')
+            && in_array((int) $participant->program_id, $user->headedProgramIds(), true)) {
+            return;
+        }
+
+        abort(403);
+    }
+}

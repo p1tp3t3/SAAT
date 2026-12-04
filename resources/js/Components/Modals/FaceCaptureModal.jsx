@@ -1,0 +1,262 @@
+import PrimaryButton from '@/Components/Buttons/PrimaryButton';
+import DialogShell, { ModalBody, ModalFooter, ModalHeader } from '@/Components/Modals/DialogShell';
+import Icon from '@/Components/Others/Icon';
+import Alert from '@mui/material/Alert';
+import AlertTitle from '@mui/material/AlertTitle';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+/** The photo is a half-body portrait (head to waist), at most this tall in pixels. */
+const PORTRAIT = 3 / 4;
+const MAX_HEIGHT = 1280;
+
+const HINTS = {
+    capture: 'Hold the phone at arm’s length so your head and upper body fit the outline, with the venue behind you, then capture.',
+    review: 'Check that your upper body and the venue are both clearly visible. Retake it or confirm to submit your attendance.',
+};
+
+/** The centre of the video cut to a portrait, mirrored like the preview the student saw. */
+function grabPortrait(video) {
+    let sw = video.videoWidth;
+    let sh = video.videoHeight;
+    if (sw / sh > PORTRAIT) {
+        sw = sh * PORTRAIT;
+    } else {
+        sh = sw / PORTRAIT;
+    }
+    const scale = Math.min(1, MAX_HEIGHT / sh);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(sw * scale);
+    canvas.height = Math.round(sh * scale);
+    const context = canvas.getContext('2d');
+    context.translate(canvas.width, 0);
+    context.scale(-1, 1);
+    context.drawImage(video, (video.videoWidth - sw) / 2, (video.videoHeight - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    return canvas;
+}
+
+/** Writes the activity and the time at the bottom of the photo (attendance evidence). */
+function stamp(canvas, label) {
+    const context = canvas.getContext('2d');
+    const text = [label, new Date().toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · ');
+    const fontSize = Math.max(14, Math.round(canvas.width * 0.035));
+    const margin = Math.round(canvas.width * 0.04);
+    const padding = Math.round(fontSize * 0.6);
+    context.font = `600 ${fontSize}px sans-serif`;
+    const width = Math.min(canvas.width - margin * 2, context.measureText(text).width + padding * 2);
+    context.fillStyle = 'rgba(15,23,42,0.6)';
+    context.beginPath();
+    context.roundRect(margin, canvas.height - margin - fontSize - padding * 2, width, fontSize + padding * 2, 5);
+    context.fill();
+    context.fillStyle = '#ffffff';
+    context.textBaseline = 'middle';
+    context.fillText(text, margin + padding, canvas.height - margin - padding - fontSize / 2, width - padding * 2);
+}
+
+/** The half-body outline (head and shoulders) shown over the camera. */
+function HalfBodyGuide() {
+    return (
+        <Box
+            component="svg"
+            viewBox="0 0 300 400"
+            preserveAspectRatio="xMidYMax meet"
+            aria-hidden
+            sx={{ pointerEvents: 'none', position: 'absolute', inset: 0, width: '100%', height: '100%' }}
+        >
+            <g fill="none" stroke="rgba(255,255,255,0.85)" strokeWidth="3" strokeDasharray="10 8">
+                <ellipse cx="150" cy="150" rx="58" ry="72" />
+                <path d="M40 400 C 40 300, 90 255, 150 255 C 210 255, 260 300, 260 400" />
+            </g>
+        </Box>
+    );
+}
+
+/**
+ * The attendance photo: the student's half-body picture from the front camera, stamped with the activity and
+ * the time. onConfirm(blob) must return a promise; reject it with an Error to show the message and allow a retry.
+ * label: the activity's name for the stamp; location: its venue (named in the disclaimer); onCancel() closes without submitting.
+ */
+export default function FaceCaptureModal({ show, label = '', location = '', onConfirm, onCancel }) {
+    const videoRef = useRef(null);
+    const streamRef = useRef(null);
+    const [cameraReady, setCameraReady] = useState(false);
+    const [photo, setPhoto] = useState(null);
+    const [previewUrl, setPreviewUrl] = useState(null);
+    const [submitting, setSubmitting] = useState(false);
+    const [message, setMessage] = useState(HINTS.capture);
+
+    // The dialog mounts its content a moment after it opens: attach the stream whenever the <video> appears.
+    const attachVideo = useCallback((node) => {
+        videoRef.current = node;
+        if (node && streamRef.current && node.srcObject !== streamRef.current) {
+            node.srcObject = streamRef.current;
+            node.play().catch(() => {});
+        }
+    }, []);
+
+    const stopCamera = useCallback(() => {
+        streamRef.current?.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        if (videoRef.current) {
+            videoRef.current.srcObject = null;
+        }
+        setCameraReady(false);
+    }, []);
+
+    const startCamera = useCallback(async () => {
+        stopCamera();
+        setMessage(HINTS.capture);
+
+        if (!navigator.mediaDevices?.getUserMedia) {
+            setMessage('Camera access is unavailable. Use a supported browser on HTTPS or localhost.');
+            return;
+        }
+
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 } }, audio: false });
+            streamRef.current = stream;
+            if (videoRef.current) {
+                videoRef.current.srcObject = stream;
+                await videoRef.current.play();
+            }
+            setCameraReady(true);
+        } catch (error) {
+            stopCamera();
+            setMessage(
+                error.name === 'NotAllowedError'
+                    ? 'Camera permission was denied. Allow camera access in your browser settings and try again.'
+                    : 'Unable to open a camera. Check that a camera is connected and not being used by another app.',
+            );
+        }
+    }, [stopCamera]);
+
+    const clearPhoto = () => {
+        setPhoto(null);
+        setPreviewUrl((url) => {
+            if (url) {
+                URL.revokeObjectURL(url);
+            }
+            return null;
+        });
+    };
+
+    useEffect(() => {
+        if (show) {
+            clearPhoto();
+            startCamera();
+        } else {
+            stopCamera();
+            clearPhoto();
+        }
+
+        return stopCamera;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [show]);
+
+    const capture = () => {
+        const video = videoRef.current;
+        if (!video?.videoWidth || !video?.videoHeight) {
+            setMessage('The camera is not ready yet. Please wait a moment and try again.');
+            return;
+        }
+
+        const canvas = grabPortrait(video);
+        stamp(canvas, label);
+        canvas.toBlob(
+            (blob) => {
+                if (!blob || blob.size === 0 || blob.size > 5 * 1024 * 1024) {
+                    setMessage('The photo is invalid or too large. Please retake it.');
+                    return;
+                }
+                setPhoto(blob);
+                setPreviewUrl(URL.createObjectURL(blob));
+                setMessage(HINTS.review);
+                stopCamera();
+            },
+            'image/jpeg',
+            0.82,
+        );
+    };
+
+    const retake = () => {
+        clearPhoto();
+        startCamera();
+    };
+
+    const cancel = () => {
+        if (!submitting) {
+            onCancel();
+        }
+    };
+
+    const confirm = async () => {
+        if (!photo || submitting) {
+            return;
+        }
+        setSubmitting(true);
+        setMessage('Submitting attendance securely...');
+
+        try {
+            await onConfirm(photo);
+        } catch (error) {
+            setMessage(error.message || 'Attendance could not be recorded. Please try again.');
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    return (
+        <DialogShell show={show} onClose={cancel} maxWidth="xs" labelledBy="faceCaptureTitle">
+            <ModalHeader id="faceCaptureTitle" title="Attendance Photo" onClose={submitting ? undefined : cancel} />
+            <ModalBody>
+                <Box sx={{ position: 'relative', overflow: 'hidden', borderRadius: '5px', bgcolor: 'black', aspectRatio: '3 / 4', maxHeight: '62vh', mx: 'auto' }}>
+                    <Box
+                        component="video"
+                        ref={attachVideo}
+                        autoPlay
+                        playsInline
+                        muted
+                        // shown like a mirror (the photo is taken the same way)
+                        sx={{ display: previewUrl ? 'none' : 'block', width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }}
+                    />
+                    {!previewUrl && <HalfBodyGuide />}
+                    {previewUrl && (
+                        <Box component="img" src={previewUrl} alt="Your attendance photo" sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }} />
+                    )}
+                </Box>
+
+                <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1.5, minHeight: 20 }} role="status">
+                    {message}
+                </Typography>
+                {/* what the photo must show, shown under the camera */}
+                <Alert severity="warning" icon={<Icon name="camera" className="h-5 w-5" />} sx={{ mt: 1.5, borderRadius: '5px' }}>
+                    <AlertTitle sx={{ fontWeight: 700 }}>Show yourself and the venue</AlertTitle>
+                    Take a <strong>half-body photo</strong> (head to waist) with the <strong>event location{location ? ` (${location})` : ''}</strong> clearly visible behind you.
+                    Photos that do not show both may not be accepted as proof of attendance.
+                </Alert>
+                <Typography variant="caption" component="p" sx={{ color: 'text.secondary', mt: 1 }}>
+                    The photo is used only as attendance evidence and is available to authorized activity administrators.
+                </Typography>
+            </ModalBody>
+            <ModalFooter>
+                {photo ? (
+                    <>
+                        <Button variant="outlined" disabled={submitting} onClick={retake}>
+                            Retake
+                        </Button>
+                        <PrimaryButton disabled={submitting} onClick={confirm}>
+                            Submit Attendance
+                        </PrimaryButton>
+                    </>
+                ) : (
+                    <PrimaryButton disabled={!cameraReady} onClick={capture} startIcon={<Icon name="camera" className="h-4 w-4" />}>
+                        Capture
+                    </PrimaryButton>
+                )}
+            </ModalFooter>
+        </DialogShell>
+    );
+}

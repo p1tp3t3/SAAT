@@ -1,0 +1,101 @@
+import BackButton from '@/Components/Buttons/BackButton';
+import MetricTile from '@/Components/Cards/MetricTile';
+import BarList from '@/Components/Charts/BarList';
+import { useChartTheme } from '@/Components/Charts/chartSetup';
+import ColumnChart from '@/Components/Charts/ColumnChart';
+import PartDonut from '@/Components/Charts/PartDonut';
+import ActivityAttendanceTable from '@/Components/Lists/ActivityAttendanceTable';
+import ContentCard from '@/Components/Others/ContentCard';
+import PageHeader from '@/Components/Others/PageHeader';
+import PageMeta from '@/Components/Others/PageMeta';
+import { pct } from '@/utils/format';
+import Box from '@mui/material/Box';
+import Divider from '@mui/material/Divider';
+import Typography from '@mui/material/Typography';
+
+export default function Activity({ activity, summary, programBreakdown, days = [], checkInTimes = [], attendances }) {
+    const colors = useChartTheme();
+
+    const metrics = [
+        ['Expected', summary.expected],
+        ['Attended', summary.attended],
+        ['Attendance Rate', pct(summary.attendance_rate)],
+        ['Absent', summary.absent],
+    ];
+
+    const programRows = programBreakdown.map((item, index) => ({
+        key: item.program ?? `none-${index}`,
+        label: item.program ?? 'No program',
+        value: item.attendance_rate,
+        detail: `${item.attended} of ${item.participants} attended`,
+    }));
+
+    const dayBars = days.map((day) => ({
+        key: day.date,
+        label: day.label,
+        title: day.date_display,
+        value: day.attendance_rate,
+        detail: day.status === 'cancelled' ? 'Cancelled' : day.attendance_rate === null ? 'Not held yet' : `${day.attended} of ${day.expected} checked in`,
+    }));
+
+    const timeBars = checkInTimes.map((slot) => ({ key: slot.time, label: slot.label, value: slot.count, detail: '15-minute window' }));
+
+    return (
+        <>
+            <PageMeta title={`${activity.title} - Analytics`} />
+            <PageHeader title={`${activity.title} - Analytics`} action={<BackButton href={route('admin.activities.show', activity.id)} />} />
+
+            <Box sx={{ mb: 3, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' } }}>
+                {metrics.map(([label, value]) => (
+                    <MetricTile key={label} label={label} value={value} />
+                ))}
+            </Box>
+
+            <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, 1fr)' } }}>
+                <ContentCard title="Attendance Breakdown" subtitle="Students who checked in, out of those expected">
+                    <PartDonut
+                        ariaLabel="Attended and absent students"
+                        center={{ value: pct(summary.attendance_rate), label: 'attendance rate' }}
+                        empty="No students are expected at this activity."
+                        parts={[
+                            { key: 'attended', label: 'Attended', value: summary.attended, color: colors.primary },
+                            { key: 'absent', label: 'Absent', value: summary.absent, color: colors.neutral },
+                        ]}
+                    />
+                    <Divider sx={{ my: 2.5 }} />
+                    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 2 }}>
+                        <Box>
+                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                                Average time stayed
+                            </Typography>
+                            <Typography sx={{ fontWeight: 700 }}>{summary.average_duration === null ? 'N/A' : `${summary.average_duration} min`}</Typography>
+                        </Box>
+                        <Box>
+                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                                Average distance from venue
+                            </Typography>
+                            <Typography sx={{ fontWeight: 700 }}>{summary.average_distance === null ? 'N/A' : `${summary.average_distance} m`}</Typography>
+                        </Box>
+                    </Box>
+                </ContentCard>
+
+                <ContentCard title="Attendance by Program" subtitle="Share of each program's students who checked in">
+                    <BarList rows={programRows} labelWidth={96} empty="No program participation data available." />
+                </ContentCard>
+            </Box>
+
+            <Box sx={{ mt: 3, display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', lg: days.length > 1 ? 'repeat(2, 1fr)' : '1fr' } }}>
+                {days.length > 1 && (
+                    <ContentCard title="Attendance by Day" subtitle="Attendance rate on each day of the activity">
+                        <ColumnChart bars={dayBars} percent valueLabel="Attendance rate" ariaLabel="Attendance rate by day" />
+                    </ContentCard>
+                )}
+                <ContentCard title="Check-in Times" subtitle="Number of check-ins in each 15 minutes">
+                    <ColumnChart bars={timeBars} valueLabel="Check-ins" ariaLabel="Check-ins by time of day" empty="No one has checked in yet." />
+                </ContentCard>
+            </Box>
+
+            <ActivityAttendanceTable list={attendances} />
+        </>
+    );
+}

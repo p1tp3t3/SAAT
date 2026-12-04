@@ -1,0 +1,471 @@
+<?php
+
+namespace App\Http\Controllers\Modules\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Modules\Admin\AssignRoleRequest;
+use App\Http\Requests\Modules\Admin\CommitUserImportRequest;
+use App\Http\Requests\Modules\Admin\ImportUsersRequest;
+use App\Http\Requests\Modules\Admin\StoreUserRequest;
+use App\Http\Requests\Modules\Admin\UpdateImportRowRequest;
+use App\Http\Requests\Modules\Admin\UpdateUserActiveRequest;
+use App\Http\Requests\Modules\Admin\UpdateUserRequest;
+use App\Http\Requests\Modules\Admin\UserIndexRequest;
+use App\Http\Resources\Modules\Admin\EnrollmentResource;
+use App\Http\Resources\Modules\Admin\OrganizedActivityResource;
+use App\Http\Resources\Modules\Admin\SemesterOptionResource;
+use App\Http\Resources\Modules\Admin\UserDetailResource;
+use App\Http\Resources\Modules\Shared\ProgramResource;
+use App\Http\Resources\Modules\Shared\RoleResource;
+use App\Http\Resources\Modules\Shared\UserResource;
+use App\Models\Activity;
+use App\Models\Enrollment;
+use App\Models\Program;
+use App\Models\Role;
+use App\Models\Semester;
+use App\Models\User;
+use App\Services\EnrollmentService;
+use App\Services\UserImportService;
+use App\Support\UserImportBatch;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Inertia\Inertia;
+use Inertia\Response;
+use InvalidArgumentException;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+
+class UserController extends Controller
+{
+    private const IMPORT_CACHE_PREFIX = 'user-import:';
+
+    /** How long a previewed import waits for its commit. */
+    private const IMPORT_TTL_MINUTES = 30;
+
+    public function index(UserIndexRequest $request): Response
+    {
+        // All users (or one role), but not the signed-in administrator: the table searches and pages them in the browser.
+        $users = User::with(['roles', 'program', 'headedPrograms', 'currentEnrollment', 'profile'])
+            ->withCount(User::LINKED_RECORDS)
+            ->whereKeyNot($request->user()->id)
+            ->when($request->validated('role'), fn ($query, $role) => $query->withRole($role))
+            ->when($request->validated('status'), fn ($query, $status) => $query->where('is_active', $status === 'active'))
+            ->get();
+
+        return Inertia::render('Admin/Users/Index', [
+            'users' => UserResource::many($users),
+            'filters' => array_filter($request->only('role', 'status')),
+            'roles' => $this->roleOptions(),
+            'programs' => $this->programOptions(),
+        ]);
+    }
+
+    public function create(): Response
+    {
+        return Inertia::render('Admin/Users/Form', [
+            'user' => null,
+            'roles' => $this->roleOptions(),
+            'programs' => $this->programOptions(),
+        ]);
+    }
+
+    public function store(StoreUserRequest $request): RedirectResponse
+    {
+        $validated = $request->validated();
+
+        DB::transaction(function () use ($validated) {
+            $user = User::create([
+                'name' => User::fullName($validated['first_name'], $validated['middle_name'] ?? null, $validated['last_name'], $validated['suffix'] ?? null),
+                'email' => $validated['email'],
+                'password' => $validated['password'],
+            ]);
+            $user->saveName($validated);
+            $user->addRole($validated['role']);
+            $this->savePrograms($user, $validated);
+        });
+
+        return redirect()->route('admin.users.index')->with('success', 'User created successfully!');
+    }
+
+    public function show(User $user): Response
+    {
+        $user->load('roles', 'program', 'organizedActivities', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program');
+
+        $eligibleActivitiesCount = $user->hasRole('Participant')
+            ? Activity::availableTo($user)->count()
+            : 0;
+
+        return Inertia::render('Admin/Users/Show', [
+            'user' => UserDetailResource::one($user),
+            'organizedCount' => $user->organizedActivities->count(),
+            'organizedActivities' => OrganizedActivityResource::many($user->organizedActivities->take(5)),
+            'eligibleActivitiesCount' => $eligibleActivitiesCount,
+            // enrollment history: program and year level per semester, newest first
+            'enrollments' => EnrollmentResource::many($user->enrollments),
+            'semesters' => SemesterOptionResource::many(Semester::query()->with('schoolYear')->get()->sortByDesc(fn (Semester $semester) => $semester->start_date)),
+            'yearLevels' => collect(Enrollment::YEAR_LEVELS)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
+            'attendancesCount' => $user->attendances()->count(),
+            'roles' => $this->roleOptions(),
+            'programs' => $this->programOptions(),
+        ]);
+    }
+
+    public function edit(User $user): Response
+    {
+        $user->load('roles', 'program', 'currentEnrollment', 'profile');
+
+        return Inertia::render('Admin/Users/Form', [
+            'user' => UserResource::one($user),
+            'roles' => $this->roleOptions(),
+            'programs' => $this->programOptions(),
+        ]);
+    }
+
+    public function update(UpdateUserRequest $request, User $user): RedirectResponse
+    {
+        $validated = $request->validated();
+
+        DB::transaction(function () use ($user, $validated) {
+            $user->update(['email' => $validated['email']]);
+            $user->saveName($validated);
+
+            if (! empty($validated['password'])) {
+                $user->update(['password' => $validated['password']]);
+            }
+
+            $user->syncRoles([$validated['role']]);
+            $this->savePrograms($user, $validated);
+        });
+
+        return redirect()->route('admin.users.show', $user)->with('success', 'User updated successfully!');
+    }
+
+    /**
+     * A Program Head holds several programs (program_ids) and no program of their own; a participant has one
+     * program (program_id); administrators and activity managers have none.
+     */
+    private function savePrograms(User $user, array $validated): void
+    {
+        if ($validated['role'] === 'Program Head') {
+            $user->setProgram(null);
+            $user->headedPrograms()->sync(array_map('intval', $validated['program_ids'] ?? []));
+        } else {
+            $user->headedPrograms()->detach();
+            $programId = $validated['role'] === 'Participant' && isset($validated['program_id']) ? (int) $validated['program_id'] : null;
+            $user->setProgram($programId);
+
+            // a participant's program and year level are their enrollment in the current semester
+            if ($validated['role'] === 'Participant' && $programId !== null) {
+                app(EnrollmentService::class)->enrollCurrent($user, $programId, isset($validated['year_level']) ? (int) $validated['year_level'] : null);
+            }
+        }
+
+        $user->unsetRelation('headedPrograms');
+    }
+
+    /**
+     * API: turns an account on or off (the users list's toggle switch). A deactivated account cannot sign in and is
+     * signed out; an administrator cannot turn off their own account.
+     */
+    public function setActive(UpdateUserActiveRequest $request, User $user): JsonResponse
+    {
+        abort_if($user->is($request->user()), 422, 'You cannot deactivate your own account.');
+
+        $user->forceFill(['is_active' => $request->boolean('active')])->save();
+
+        return response()->json([
+            'message' => $user->is_active ? "{$user->name}'s account is active." : "{$user->name}'s account is deactivated.",
+            'is_active' => $user->is_active,
+        ]);
+    }
+
+    public function destroy(Request $request, User $user): RedirectResponse
+    {
+        if ($user->id === $request->user()->id) {
+            return back()->with('error', 'You cannot delete your own account!');
+        }
+
+        // records are linked to it (attendance, activities, enrollments): it stays; deactivate it instead
+        if ($user->hasLinkedRecords()) {
+            return back()->with('error', "{$user->name}'s account has linked records (attendance, activities or enrollments), so it cannot be deleted. Deactivate it instead.");
+        }
+
+        $user->delete();
+
+        return redirect()->route('admin.users.index')->with('success', 'User deleted successfully!');
+    }
+
+    public function assignRole(AssignRoleRequest $request, User $user): RedirectResponse
+    {
+        $validated = $request->validated();
+
+        $user->syncRoles([$validated['role']]);
+
+        return back()->with('success', 'Role assigned successfully!');
+    }
+
+    public function downloadImportTemplate(string $format)
+    {
+        abort_unless(in_array($format, ['csv', 'xlsx'], true), 404);
+
+        $filename = 'saat-users-template.'.$format;
+        // each user's own program (abbreviation) and year level (1-4)
+        $programs = Program::notArchived()->orderBy('abbreviation')->pluck('abbreviation')->all();
+        $program = fn (int $index) => $programs[$index % max(1, count($programs))] ?? 'BSIT';
+        $rows = [
+            UserImportService::HEADERS,
+            // middle name and suffix may be left blank
+            ['Juan', 'Santos', 'Dela Cruz', 'Jr.', 'juan.delacruz@example.com', $program(0), 1],
+            ['Maria', 'Lopez', 'Santos', '', 'maria.santos@example.com', $program(1), 2],
+            ['Pedro', '', 'Reyes', 'III', 'pedro.reyes@example.com', $program(2), 3],
+        ];
+
+        if ($format === 'csv') {
+            return response()->streamDownload(function () use ($rows): void {
+                $output = fopen('php://output', 'w');
+                foreach ($rows as $row) {
+                    fputcsv($output, $row);
+                }
+                fclose($output);
+            }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
+
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->getActiveSheet()->fromArray($rows);
+
+        return response()->streamDownload(function () use ($spreadsheet): void {
+            (new Xlsx($spreadsheet))->save('php://output');
+            $spreadsheet->disconnectWorksheets();
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    /**
+     * Import step 1: read and check the file, then show every row for review. Nothing is saved yet.
+     */
+    public function import(ImportUsersRequest $request, UserImportService $userImportService): RedirectResponse
+    {
+        try {
+            $rows = $userImportService->preview($request->file('import_file'));
+        } catch (InvalidArgumentException $exception) {
+            return back()->withErrors(['import_file' => $exception->getMessage()]);
+        }
+
+        if ($rows === []) {
+            return back()->withErrors(['import_file' => 'The file has no user rows under the header.']);
+        }
+
+        $token = Str::random(48);
+        Cache::put(self::IMPORT_CACHE_PREFIX.$token, [
+            'user_id' => $request->user()->id,
+            'file_name' => $request->file('import_file')->getClientOriginalName(),
+            'rows' => $rows,
+        ], now()->addMinutes(self::IMPORT_TTL_MINUTES));
+
+        return redirect()->route('admin.users.import.preview', $token);
+    }
+
+    /**
+     * Import step 2: one row per user, with its status, for the administrator to verify.
+     */
+    public function importPreview(Request $request, string $token, UserImportService $userImportService): Response
+    {
+        $import = $this->pendingImport($request, $token);
+        $rows = collect($import['rows']);
+
+        return Inertia::render('Admin/Users/ImportPreview', [
+            'token' => $token,
+            'fileName' => $import['file_name'],
+            // for fixing a row's program and year level
+            'programs' => ProgramResource::many(Program::notArchived()->orderBy('abbreviation')->get()),
+            'yearLevels' => collect(Enrollment::YEAR_LEVELS)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
+            'rows' => $rows->values(),
+            'counts' => [
+                'total' => $rows->count(),
+                'ready' => $rows->where('status', 'ready')->count(),
+                'duplicate' => $rows->where('status', 'duplicate')->count(),
+                'invalid' => $rows->where('status', 'invalid')->count(),
+            ],
+            'defaultPassword' => $userImportService->defaultPassword(),
+            'expiresInMinutes' => self::IMPORT_TTL_MINUTES,
+        ]);
+    }
+
+    /**
+     * Fix one user during the review (name or email); every row is checked again.
+     */
+    public function updateImportRow(UpdateImportRowRequest $request, string $token, int $row, UserImportService $userImportService): RedirectResponse
+    {
+        $import = $this->pendingImport($request, $token);
+
+        abort_unless(collect($import['rows'])->contains(fn (array $item) => (int) $item['row'] === $row), 404);
+
+        $import['rows'] = $userImportService->updateRow($import['rows'], $row, $request->validated());
+        Cache::put(self::IMPORT_CACHE_PREFIX.$token, $import, now()->addMinutes(self::IMPORT_TTL_MINUTES));
+
+        return redirect()->route('admin.users.import.preview', $token)->with('success', "Row {$row} updated.");
+    }
+
+    /**
+     * Create the accounts the administrator kept. Each account is one queued UserAccountGenerationJob in a job batch;
+     * the administrator watches its progress (0-100 %) on the progress page.
+     */
+    public function commitImport(CommitUserImportRequest $request, string $token, UserImportService $userImportService): RedirectResponse
+    {
+        $import = $this->pendingImport($request, $token);
+
+        $participantRole = Role::where('name', 'Participant')->first();
+        if (! $participantRole) {
+            return back()->with('error', 'The Participant role is not configured. Contact your system administrator.');
+        }
+
+        // Pull first so a double click cannot import the same file twice.
+        Cache::forget(self::IMPORT_CACHE_PREFIX.$token);
+
+        $plan = $userImportService->plan($import['rows'], $request->validated('rows'));
+
+        if ($plan['create'] === []) {
+            return $this->importResult($userImportService->summary($plan, count($import['rows']), []));
+        }
+
+        $batch = UserImportBatch::start($request->user(), $plan, count($import['rows']), $participantRole);
+
+        return redirect()->route('admin.users.import.progress', $batch->id);
+    }
+
+    /**
+     * Progress of a queued import (the page reloads this every second while the batch runs).
+     */
+    public function importProgress(Request $request, string $batch): Response
+    {
+        $found = UserImportBatch::find($batch, $request->user());
+        abort_unless($found, 404, 'This import has finished or does not exist.');
+
+        return Inertia::render('Admin/Users/ImportProgress', [
+            'batch' => UserImportBatch::status($found),
+        ]);
+    }
+
+    /**
+     * Stop a queued import: accounts already created stay, the rest are not created.
+     */
+    public function cancelImportBatch(Request $request, string $batch): RedirectResponse
+    {
+        $found = UserImportBatch::find($batch, $request->user());
+        abort_unless($found, 404);
+
+        if (! $found->finished()) {
+            $found->cancel();
+        }
+
+        return back()->with('info', 'Import stopped. Accounts already created were kept.');
+    }
+
+    /**
+     * When the batch is done (or stopped): the import summary on the users page.
+     */
+    public function finishImport(Request $request, string $batch, UserImportService $userImportService): RedirectResponse
+    {
+        $found = UserImportBatch::find($batch, $request->user());
+        abort_unless($found, 404, 'This import has finished or does not exist.');
+
+        if (! $found->finished() && ! $found->cancelled()) {
+            return redirect()->route('admin.users.import.progress', $found->id);
+        }
+
+        return $this->importResult(UserImportBatch::result($found, $userImportService));
+    }
+
+    /** The users page with the import summary (and a downloadable error report when rows failed). */
+    private function importResult(array $result): RedirectResponse
+    {
+        $message = "Imported {$result['imported']} users.";
+        if ($result['skipped'] > 0) {
+            $message .= " {$result['skipped']} unselected rows were skipped.";
+        }
+        if ($result['failed'] > 0) {
+            $message .= " {$result['failed']} rows could not be imported.";
+        }
+
+        $redirect = redirect()->route('admin.users.index')->with([
+            'import_summary' => [
+                'processed' => $result['processed'],
+                'imported' => $result['imported'],
+                'failed' => $result['failed'],
+                'duplicates' => $result['duplicates'],
+            ],
+            'import_errors' => $result['errors'],
+            'import_message' => $message,
+        ]);
+
+        if ($result['errors'] !== []) {
+            $errorToken = Str::random(48);
+            Cache::put('user-import-errors:'.$errorToken, $result['errors'], now()->addMinutes(30));
+            $redirect->with('import_error_report_url', route('admin.users.import-errors', $errorToken));
+        }
+
+        return $redirect;
+    }
+
+    /**
+     * Throw away a previewed import.
+     */
+    public function cancelImport(Request $request, string $token): RedirectResponse
+    {
+        $this->pendingImport($request, $token);
+        Cache::forget(self::IMPORT_CACHE_PREFIX.$token);
+
+        return redirect()->route('admin.users.index')->with('info', 'Import cancelled. No users were created.');
+    }
+
+    /** A previewed import belongs to the administrator who uploaded it, and expires. */
+    private function pendingImport(Request $request, string $token): array
+    {
+        $import = Cache::get(self::IMPORT_CACHE_PREFIX.$token);
+
+        abort_unless(is_array($import) && (int) $import['user_id'] === (int) $request->user()->id, 404, 'This import has expired or was already committed. Upload the file again.');
+
+        return $import;
+    }
+
+    public function downloadImportErrors(string $token)
+    {
+        $errors = Cache::pull('user-import-errors:'.$token);
+        abort_unless(is_array($errors), 404);
+
+        return response()->streamDownload(function () use ($errors): void {
+            $output = fopen('php://output', 'w');
+            fputcsv($output, ['Row', 'Email', 'Error']);
+
+            foreach ($errors as $error) {
+                fputcsv($output, [
+                    $this->safeCsvValue((string) $error['row']),
+                    $this->safeCsvValue($error['email']),
+                    $this->safeCsvValue($error['reason']),
+                ]);
+            }
+
+            fclose($output);
+        }, 'saat-user-import-errors.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function safeCsvValue(string $value): string
+    {
+        return preg_match('/^[=+\-@]/', $value) === 1 ? "'".$value : $value;
+    }
+
+    private function roleOptions(): array
+    {
+        return RoleResource::many(Role::all());
+    }
+
+    private function programOptions(): array
+    {
+        return ProgramResource::many(Program::notArchived()->orderBy('abbreviation')->get());
+    }
+}

@@ -1,0 +1,76 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Models\Program;
+use App\Models\Semester;
+use App\Models\User;
+use App\Services\EnrollmentService;
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Hash;
+
+/**
+ * 100 test student accounts (Participants), spread over the seven default programs and the four year levels,
+ * each enrolled in the current semester.
+ *
+ *   php artisan db:seed --class=StudentSeeder
+ *
+ * Accounts: student0001@campustrack.test ... student0100@campustrack.test (password: Password123!).
+ * Same names on every run (fixed seed); students that already exist are skipped.
+ */
+class StudentSeeder extends Seeder
+{
+    public const COUNT = 100;
+
+    public const EMAIL = 'student%04d@campustrack.test';
+
+    public const PASSWORD = 'Password123!';
+
+    private const SEED = 42;
+
+    /** Order the students are spread over (100 / 7: the first two get 15, the rest 14). */
+    private const PROGRAMS = ['BSIT', 'BSN', 'BEED', 'BLIS', 'BSHM', 'BSTM', 'BSBA'];
+
+    public function run(EnrollmentService $enrollments): void
+    {
+        $semester = Semester::current();
+        $programs = Program::whereIn('abbreviation', self::PROGRAMS)->get()->keyBy('abbreviation');
+
+        if (! $semester || $programs->count() !== count(self::PROGRAMS)) {
+            $this->command?->error('StudentSeeder needs the roles, the default programs and a current semester (run DatabaseSeeder first).');
+
+            return;
+        }
+
+        fake()->seed(self::SEED);
+        $password = Hash::make(self::PASSWORD);
+        $created = 0;
+
+        for ($number = 1; $number <= self::COUNT; $number++) {
+            // the same name for the same number on every run
+            $first = fake()->firstName();
+            $last = fake()->lastName();
+            $email = sprintf(self::EMAIL, $number);
+
+            if (User::where('email', $email)->exists()) {
+                continue;
+            }
+
+            $program = $programs[self::PROGRAMS[($number - 1) % count(self::PROGRAMS)]];
+            $yearLevel = intdiv($number - 1, count(self::PROGRAMS)) % 4 + 1;
+
+            $user = User::create([
+                'name' => "$first $last",
+                'email' => $email,
+                'password' => $password,
+                'email_verified_at' => now(),
+            ]);
+            $user->profile()->create(['first_name' => $first, 'last_name' => $last]);
+            $user->addRole('Participant');
+            $enrollments->enroll($user, $semester, $program->id, $yearLevel);
+            $created++;
+        }
+
+        $this->command?->info($created ? "StudentSeeder: created {$created} students." : 'StudentSeeder: the students already exist.');
+    }
+}

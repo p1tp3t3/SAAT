@@ -1,0 +1,23 @@
+import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
+import StatusChip from '@/Components/Others/StatusChip';
+
+/** Program Head: an activity's students of their programs (present / absent / waiting) with their times. */
+export default function ProgramRosterTable({ list, ...props }) {
+    return (
+        <DataTable
+            title="Students"
+            columns={[
+                { key: 'name', label: 'Student', render: (student) => <StackedCell primary={student.name} secondary={student.email} /> },
+                { key: 'program', label: 'Program', render: (student) => student.program ?? '—' },
+                { key: 'status', label: 'Status', render: (student) => <StatusChip status={student.status} tone={student.status === 'waiting' ? 'info' : undefined} /> },
+                { key: 'time_in', label: 'Time In', render: (student) => student.time_in ?? '—' },
+                { key: 'time_out', label: 'Time Out', render: (student) => student.time_out ?? '—' },
+            ]}
+            rows={list}
+            searchPlaceholder="Search students..."
+            empty="No students of these programs can attend this activity."
+            pageSize={25}
+            {...props}
+        />
+    );
+}
