@@ -662,6 +662,18 @@ it('shows a student profile: About for administrators, About and Analytics for o
     $this->actingAs($this->participant)->get(route('students.profile', $hmStudent))->assertForbidden();
 });
 
+it('shows My Profile like a student profile: the ID number and the enrollments', function () {
+    $this->participant->update(['id_number' => '2026-55555']);
+    Attendance::create(['activity_id' => $this->activity->id, 'user_id' => $this->participant->id, 'check_in_time' => now(), 'status' => 'present']);
+
+    $this->actingAs($this->participant)->get(route('profile.show'))
+        ->assertInertia(fn (Assert $page) => $page->component('Profile/Show', false)
+            ->where('profile.id_number', '2026-55555')
+            ->has('enrollments')
+            // the check-ins are on the Attendance History page, not here
+            ->missing('attendanceLog'));
+});
+
 it('manages users through profiles and the user_program table', function () {
     $this->travelTo('2026-10-01 09:00'); // inside the seeded 1st semester of SY 2026-2027
 
@@ -1122,7 +1134,7 @@ it('shows students every activity they attended in their attendance history', fu
     $this->actingAs($this->participant)->get(route('participant.history'))
         ->assertInertia(fn (Assert $page) => $page->component('Participant/History', false)
             ->has('history', 12)
-            ->where('history.0.title', 'Event 12'));
+            ->where('history.0.activity_title', 'Event 12'));
 });
 
 it('validates the report and user filters with form requests and shapes the rows with resources', function () {

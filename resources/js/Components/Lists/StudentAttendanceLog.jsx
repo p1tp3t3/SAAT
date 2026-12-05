@@ -14,6 +14,7 @@ import TablePagination from '@mui/material/TablePagination';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import { Link } from '@inertiajs/react';
 import { Fragment, useMemo, useState } from 'react';
 
 /** The records of one activity, oldest day first: [{ key, title, records }], newest activity first. */
@@ -37,13 +38,25 @@ const details = (record) =>
         .filter(Boolean)
         .join(' · ');
 
+/** Opens the activity (activityHref(record)). */
+function ActivityLink({ record, activityHref }) {
+    return (
+        <Tooltip title="View activity">
+            <IconButton size="small" component={Link} href={activityHref(record)} onClick={(event) => event.stopPropagation()} aria-label={`View ${record.activity_title}`}>
+                <Icon name="eye" className="h-4 w-4" />
+            </IconButton>
+        </Tooltip>
+    );
+}
+
 /** On the right of a check-in: its status, and the map of where it was made (when the phone gave a location). */
-function RecordActions({ record, onLocate }) {
+function RecordActions({ record, onLocate, activityHref }) {
     const located = record.latitude !== null && record.latitude !== undefined;
 
     return (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             {record.status ? <StatusChip status={record.status} /> : null}
+            {activityHref && <ActivityLink record={record} activityHref={activityHref} />}
             {located && (
                 <Tooltip title="View check-in location">
                     <IconButton size="small" onClick={() => onLocate(record)} aria-label={`View where ${record.activity_title} was checked in on ${record.date}`}>
@@ -61,7 +74,7 @@ function RecordActions({ record, onLocate }) {
  * a map (where the phone placed the student, and that day's check-in area). Searchable by activity, 10 activities a
  * page.
  */
-export default function StudentAttendanceLog({ list, title = 'Attendance Log', studentName = '' }) {
+export default function StudentAttendanceLog({ list, title = 'Attendance Log', studentName = '', activityHref = null, emptyText = 'No check-ins yet.' }) {
     // the check-in shown on the map
     const [located, setLocated] = useState(null);
     const [term, setTerm] = useState('');
@@ -130,7 +143,7 @@ export default function StudentAttendanceLog({ list, title = 'Attendance Log', s
 
             {visible.length === 0 ? (
                 <Typography variant="body2" sx={{ py: 5, textAlign: 'center', color: 'text.secondary' }}>
-                    {query ? `No results for "${term.trim()}".` : 'No check-ins yet.'}
+                    {query ? `No results for "${term.trim()}".` : emptyText}
                 </Typography>
             ) : (
                 <List disablePadding>
@@ -143,11 +156,11 @@ export default function StudentAttendanceLog({ list, title = 'Attendance Log', s
                                     key={group.key}
                                     divider
                                     sx={{ px: { xs: 2, sm: 3 }, py: 1.25, gap: 2 }}
-                                    secondaryAction={<RecordActions record={record} onLocate={setLocated} />}
+                                    secondaryAction={<RecordActions record={record} onLocate={setLocated} activityHref={activityHref} />}
                                 >
                                     <ListItemText
                                         primary={group.title}
-                                        secondary={`${record.date} · ${details(record)}`}
+                                        secondary={[record.location, record.date, details(record)].filter(Boolean).join(' · ')}
                                         slotProps={{ primary: { sx: { fontWeight: 600 } } }}
                                         sx={{ pr: 16 }}
                                     />
@@ -170,6 +183,7 @@ export default function StudentAttendanceLog({ list, title = 'Attendance Log', s
                                         slotProps={{ primary: { sx: { fontWeight: 600 } } }}
                                     />
                                     <StatusChip label={late ? `${group.records.length - late} present · ${late} late` : 'Present'} tone={late ? 'warning' : 'success'} />
+                                    {activityHref && <ActivityLink record={first} activityHref={activityHref} />}
                                     <Box
                                         component="span"
                                         sx={{ display: 'flex', color: 'text.secondary', transition: 'transform 0.2s', transform: expanded ? 'rotate(180deg)' : 'none' }}
@@ -184,11 +198,11 @@ export default function StudentAttendanceLog({ list, title = 'Attendance Log', s
                                                 key={record.id}
                                                 divider
                                                 sx={{ pl: { xs: 4, sm: 6 }, pr: { xs: 2, sm: 3 }, py: 1 }}
-                                                secondaryAction={<RecordActions record={record} onLocate={setLocated} />}
+                                                secondaryAction={<RecordActions record={record} onLocate={setLocated} activityHref={activityHref} />}
                                             >
                                                 <ListItemText
                                                     primary={`Day ${index + 1} · ${record.date}`}
-                                                    secondary={details(record)}
+                                                    secondary={[record.location, details(record)].filter(Boolean).join(' · ')}
                                                     slotProps={{ primary: { sx: { fontSize: '0.875rem', fontWeight: 500 } } }}
                                                     sx={{ pr: 16 }}
                                                 />

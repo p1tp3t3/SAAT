@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Modules\Shared;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\Modules\Shared\Report\AnalyticsAttendanceResource;
 use App\Http\Resources\Modules\Shared\RollingAverageResource;
 use App\Models\Activity;
 use App\Models\Attendance;
@@ -11,6 +10,7 @@ use App\Models\Enrollment;
 use App\Models\User;
 use App\Services\AttendanceAnalysisService;
 use App\Services\AttendanceAnalyticsService;
+use App\Support\AttendanceLog;
 use App\Support\Present;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -51,51 +51,13 @@ class StudentProfileController extends Controller
                 'year_level' => Enrollment::yearLevelLabel($user->currentEnrollment?->year_level),
                 'joined' => Present::date($user->created_at, 'M d, Y'),
             ],
-            'enrollments' => $user->enrollments
-                ->sortByDesc(fn (Enrollment $enrollment) => $enrollment->semester?->start_date)
-                ->map(fn (Enrollment $enrollment) => [
-                    'id' => $enrollment->id,
-                    'semester' => $enrollment->semester?->label(),
-                    'is_current' => (bool) $enrollment->semester?->isCurrent(),
-                    'program' => $enrollment->program?->abbreviation,
-                    'year_level' => Enrollment::yearLevelLabel($enrollment->year_level),
-                    'status' => $enrollment->status,
-                ])
-                ->values(),
+            'enrollments' => self::enrollmentHistory($user),
             // Attendance Log: every check-in the student made (Time In / Time Out at an activity), newest first (every viewer)
-            'attendanceLog' => $this->attendanceLog($user),
+            'attendanceLog' => AttendanceLog::forUser($user),
             // Analytics: activity organizers and program heads only
             'analytics' => self::seesAnalytics($viewer) ? $this->analytics($user, $stats, $analyses) : null,
             'accountUrl' => $viewer->hasRole('Administrator') ? route('admin.users.show', $user) : null,
         ]);
-    }
-
-    /**
-     * The Attendance Log: each check-in (AnalyticsAttendanceResource) with where the phone placed the student
-     * (latitude, longitude, accuracy) and that day's venue (its pin, radius and place), for the map.
-     */
-    private function attendanceLog(User $user): array
-    {
-        $records = Attendance::with(['activity.schedules', 'user.program'])->where('user_id', $user->id)->latest('check_in_time')->get();
-
-        return $records->map(function (Attendance $attendance) {
-            $day = $attendance->activity?->days()->first(fn ($day) => $day->dateString() === $attendance->dayDate());
-
-            return [
-                ...(new AnalyticsAttendanceResource($attendance, true))->resolve(request()),
-                'check_in_full' => Present::date($attendance->check_in_time, 'M d, Y g:i A') ?? '—',
-                'latitude' => $attendance->latitude,
-                'longitude' => $attendance->longitude,
-                'accuracy' => $attendance->accuracy,
-                'venue' => $day ? [
-                    'latitude' => $day->latitude,
-                    'longitude' => $day->longitude,
-                    'geofence_radius' => $day->radius(),
-                    'location' => $day->location,
-                    'date_display' => $day->date->format('D, M d, Y'),
-                ] : null,
-            ];
-        })->all();
     }
 
     /** The Analytics tab: attendance numbers, and the rolling average analysis step by step. */
@@ -120,6 +82,23 @@ class StudentProfileController extends Controller
     public static function seesAnalytics(User $viewer): bool
     {
         return $viewer->hasRole(['Activity Organizer', 'Program Head']);
+    }
+
+    /** A student's program and year level in each semester, newest first (load enrollments.semester and .program). */
+    public static function enrollmentHistory(User $user): array
+    {
+        return $user->enrollments
+            ->sortByDesc(fn (Enrollment $enrollment) => $enrollment->semester?->start_date)
+            ->map(fn (Enrollment $enrollment) => [
+                'id' => $enrollment->id,
+                'semester' => $enrollment->semester?->label(),
+                'is_current' => (bool) $enrollment->semester?->isCurrent(),
+                'program' => $enrollment->program?->abbreviation,
+                'year_level' => Enrollment::yearLevelLabel($enrollment->year_level),
+                'status' => $enrollment->status,
+            ])
+            ->values()
+            ->all();
     }
 
     /** Whether the viewer may see this student's profile. */

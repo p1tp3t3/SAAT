@@ -1,102 +1,23 @@
 import BackButton from '@/Components/Buttons/BackButton';
-import StatCard from '@/Components/Cards/StatCard';
+import { AboutList, AboutRow, EnrollmentHistoryTable, ProfileHeader, ProfileTabs } from '@/Components/Cards/ProfileSections';
 import RollingAverageAnalysis from '@/Components/Cards/RollingAverageAnalysis';
-import DataTable from '@/Components/Lists/DataTable';
+import StatCard from '@/Components/Cards/StatCard';
 import StudentAttendanceLog from '@/Components/Lists/StudentAttendanceLog';
 import ContentCard from '@/Components/Others/ContentCard';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
-import StatusChip from '@/Components/Others/StatusChip';
-import { UserAvatar } from '@/Components/Others/UserMenu';
-import { pct, ucfirst } from '@/utils/format';
+import { pct } from '@/utils/format';
 import { Link, usePage } from '@inertiajs/react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
-import Stack from '@mui/material/Stack';
-import Tab from '@mui/material/Tab';
-import Tabs from '@mui/material/Tabs';
 import MuiLink from '@mui/material/Link';
-import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
-
-/** One line of the About list: the label on the left, the value on the right. */
-function Row({ label, children }) {
-    return (
-        <Box
-            sx={{
-                display: 'grid',
-                gridTemplateColumns: { xs: '1fr', sm: '180px 1fr' },
-                gap: { xs: 0.25, sm: 2 },
-                py: 1.5,
-                borderBottom: 1,
-                borderColor: 'divider',
-                '&:last-of-type': { borderBottom: 0 },
-            }}
-        >
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                {label}
-            </Typography>
-            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                {children || '—'}
-            </Typography>
-        </Box>
-    );
-}
 
 /** Where "Back" goes: the list the viewer came from (users / participants / students). */
 function backHref(user) {
     if (user.is_admin) return route('admin.users.index', { role: 'Participant' });
     if (user.is_organizer) return route('admin.participants.index');
     return route('program-head.students');
-}
-
-/** About: what the header does not already say. */
-function About({ student, accountUrl }) {
-    return (
-        <Paper variant="outlined" sx={{ px: { xs: 2, sm: 3 }, py: 1 }}>
-            <Row label="Program">{student.program ? `${student.program_name} (${student.program})` : null}</Row>
-            <Row label="Year level">{student.year_level}</Row>
-            <Row label="Contact number">{student.contact_number}</Row>
-            <Row label="Member since">{student.joined}</Row>
-            {accountUrl && (
-                <Row label="Account">
-                    <MuiLink component={Link} href={accountUrl} underline="hover">
-                        {student.active ? 'Active' : 'Deactivated'} · manage account
-                    </MuiLink>
-                </Row>
-            )}
-        </Paper>
-    );
-}
-
-/** Enrollment History: the student's program and year level in each semester, newest first. */
-function Enrollments({ enrollments }) {
-    return (
-        <DataTable
-            title="Enrollment History"
-            searchable={false}
-            paginated={false}
-            numbered={false}
-            rows={enrollments}
-            empty="No enrollments yet."
-            columns={[
-                {
-                    key: 'semester',
-                    label: 'Semester',
-                    render: (row) => (
-                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                            <span>{row.semester ?? '—'}</span>
-                            {row.is_current && <StatusChip label="Current" tone="success" />}
-                        </Stack>
-                    ),
-                },
-                { key: 'program', label: 'Program', render: (row) => row.program ?? '—' },
-                { key: 'year_level', label: 'Year Level', render: (row) => row.year_level ?? '—' },
-                { key: 'status', label: 'Status', render: (row) => ucfirst(row.status) },
-            ]}
-        />
-    );
 }
 
 /** Analytics: attendance numbers, and the rolling average analysis step by step. */
@@ -136,71 +57,56 @@ function Analytics({ analytics }) {
 }
 
 /**
- * A student's profile (StudentProfileController), read-only, in tabs: About (who they are), Enrollment History (their
- * program and year level in each semester) and, for activity organizers and program heads, Analytics (their
- * attendance and rolling average); administrators see About and Enrollment History. ?tab=enrollments / ?tab=log / ?tab=analytics
- * opens that tab.
+ * A student's profile (StudentProfileController), read-only, in tabs: About, Enrollment History, Attendance Log and,
+ * for activity organizers and program heads, Analytics (their attendance and rolling average). The same design as
+ * My Profile (ProfileSections). ?tab=enrollments / ?tab=log / ?tab=analytics opens that tab.
  */
 export default function Profile({ student, enrollments, attendanceLog = [], analytics = null, accountUrl = null }) {
     const { auth } = usePage().props;
-    const tabs = ['about', 'enrollments', 'log', ...(analytics ? ['analytics'] : [])];
-    const [tab, setTab] = useState(() => {
-        const wanted = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null;
-        return tabs.includes(wanted) ? wanted : 'about';
-    });
-
-    const changeTab = (_, value) => {
-        setTab(value);
-        const url = new URL(window.location.href);
-        if (value !== 'about') url.searchParams.set('tab', value);
-        else url.searchParams.delete('tab');
-        window.history.replaceState(window.history.state, '', url);
-    };
 
     return (
         <>
             <PageMeta title={`${student.name} - Profile`} />
             <PageHeader title="Student Profile" action={<BackButton href={backHref(auth.user)} />} />
 
-            {/* who it is: the photo, the name, and how to reach them */}
-            <Box sx={{ mb: 3, display: 'flex', gap: 2, alignItems: 'center' }}>
-                <UserAvatar user={student} size={56} />
-                <Box sx={{ minWidth: 0 }}>
-                    <Typography variant="h6" component="h2" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
-                        {student.name}
-                        {!student.active && (
-                            <Typography component="span" variant="body2" sx={{ ml: 1, color: 'error.main', fontWeight: 600 }}>
-                                Deactivated
-                            </Typography>
-                        )}
-                    </Typography>
-                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                        {[student.id_number, student.email].filter(Boolean).join(' · ')}
-                    </Typography>
-                </Box>
-            </Box>
+            <ProfileHeader
+                person={student}
+                line={[student.id_number, student.email].filter(Boolean).join(' · ')}
+                note={
+                    !student.active && (
+                        <Typography component="span" variant="body2" sx={{ ml: 1, color: 'error.main', fontWeight: 600 }}>
+                            Deactivated
+                        </Typography>
+                    )
+                }
+            />
 
-            <Tabs
-                value={tab}
-                onChange={changeTab}
-                aria-label="Student profile"
-                sx={{ mb: 3, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { textTransform: 'none', fontWeight: 600 } }}
-            >
-                <Tab value="about" label="About" />
-                <Tab value="enrollments" label="Enrollment History" />
-                <Tab value="log" label="Attendance Log" />
-                {analytics && <Tab value="analytics" label="Analytics" />}
-            </Tabs>
-
-            {tab === 'analytics' && analytics ? (
-                <Analytics analytics={analytics} />
-            ) : tab === 'log' ? (
-                <StudentAttendanceLog list={attendanceLog} studentName={student.name} />
-            ) : tab === 'enrollments' ? (
-                <Enrollments enrollments={enrollments} />
-            ) : (
-                <About student={student} accountUrl={accountUrl} />
-            )}
+            <ProfileTabs
+                tabs={[
+                    {
+                        value: 'about',
+                        label: 'About',
+                        content: (
+                            <AboutList>
+                                <AboutRow label="Program">{student.program ? `${student.program_name} (${student.program})` : null}</AboutRow>
+                                <AboutRow label="Year level">{student.year_level}</AboutRow>
+                                <AboutRow label="Contact number">{student.contact_number}</AboutRow>
+                                <AboutRow label="Member since">{student.joined}</AboutRow>
+                                {accountUrl && (
+                                    <AboutRow label="Account">
+                                        <MuiLink component={Link} href={accountUrl} underline="hover">
+                                            {student.active ? 'Active' : 'Deactivated'} · manage account
+                                        </MuiLink>
+                                    </AboutRow>
+                                )}
+                            </AboutList>
+                        ),
+                    },
+                    { value: 'enrollments', label: 'Enrollment History', content: <EnrollmentHistoryTable enrollments={enrollments} /> },
+                    { value: 'log', label: 'Attendance Log', content: <StudentAttendanceLog list={attendanceLog} studentName={student.name} /> },
+                    ...(analytics ? [{ value: 'analytics', label: 'Analytics', content: <Analytics analytics={analytics} /> }] : []),
+                ]}
+            />
         </>
     );
 }

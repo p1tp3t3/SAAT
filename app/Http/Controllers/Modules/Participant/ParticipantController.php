@@ -3,10 +3,10 @@
 namespace App\Http\Controllers\Modules\Participant;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\Modules\Participant\AttendanceHistoryResource;
 use App\Http\Resources\Modules\Participant\ParticipantActivityResource;
 use App\Models\Activity;
 use App\Models\Attendance;
+use App\Support\AttendanceLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
@@ -120,16 +120,9 @@ class ParticipantController extends Controller
      */
     public function history(Request $request): Response
     {
-        // every activity they attended, newest first
-        $history = Attendance::with('activity')
-            ->where('user_id', $request->user()->id)
-            ->whereIn('status', Attendance::ATTENDED)
-            ->whereHas('activity')
-            ->latest('check_in_time')
-            ->get();
-
+        // every check-in that counts as attended, newest first (the same log staff see on the student's profile)
         return Inertia::render('Participant/History', [
-            'history' => AttendanceHistoryResource::many($history),
+            'history' => AttendanceLog::forUser($request->user(), attendedOnly: true),
         ]);
     }
 

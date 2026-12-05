@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Modules\Shared\StudentProfileController;
 use App\Http\Requests\Profile\ProfilePhotoRequest;
 use App\Models\Enrollment;
 use App\Models\User;
@@ -23,14 +24,17 @@ class ProfileController extends Controller
 
     public function show(Request $request): Response
     {
-        $user = $request->user()->load('profile', 'program', 'currentEnrollment');
+        $user = $request->user()->load('profile', 'program', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program');
+        $student = $user->hasRole('Participant');
 
         return Inertia::render('Profile/Show', [
+            // a student: their enrollments too (their check-ins are on the Attendance History page)
+            'enrollments' => $student ? StudentProfileController::enrollmentHistory($user) : null,
             'profile' => [
                 'name' => $user->name,
                 'email' => $user->email,
                 'avatar_url' => $user->avatarUrl(),
-                'student_number' => $user->profile?->student_number,
+                'id_number' => $user->id_number,
                 'contact_number' => $user->profile?->contact_number,
                 'program' => $user->program?->program_name,
                 'program_abbreviation' => $user->program?->abbreviation,
