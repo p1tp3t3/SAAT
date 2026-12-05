@@ -16,7 +16,7 @@ class UpdateActivityRequest extends ActivityRequest
     }
 
     /**
-     * Administrators can edit any activity; activity managers and program heads only their own.
+     * Administrators can edit any activity; activity organizers and program heads only their own.
      */
     public function authorize(): bool
     {
@@ -28,7 +28,7 @@ class UpdateActivityRequest extends ActivityRequest
         }
 
         return $user->hasRole('Administrator')
-            || ($user->organizesActivities() && (int) $activity->manager_id === (int) $user->id);
+            || ($user->organizesActivities() && (int) $activity->organizer_id === (int) $user->id);
     }
 
     public function rules(): array

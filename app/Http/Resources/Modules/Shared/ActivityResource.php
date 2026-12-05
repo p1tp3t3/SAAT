@@ -28,9 +28,11 @@ class ActivityResource extends Resource
             'id' => $this->resource->getRouteKey(),
             'title' => $this->title,
             'description' => $this->description,
-            'manager_id' => $this->manager_id,
-            'manager' => $this->relationLoaded('manager') && $this->manager
-                ? ['id' => $this->manager->id, 'name' => $this->manager->name, 'email' => $this->manager->email]
+            'organizer_id' => $this->organizer_id,
+            // whether the signed-in user may edit, archive or change the status of it (others only view it)
+            'can_manage' => $request->user() !== null && Activity::canBeManagedBy($this->resource, $request->user()),
+            'organizer' => $this->relationLoaded('organizer') && $this->organizer
+                ? ['id' => $this->organizer->id, 'name' => $this->organizer->name, 'email' => $this->organizer->email, 'role' => $this->organizer->primaryRoleName(), 'color' => $this->organizer->displayColor()]
                 : null,
             // the place of the day that applies now (the day check-in is for, else the first day); each day's is in `schedule`
             'location' => $this->location,
@@ -45,10 +47,9 @@ class ActivityResource extends Resource
             'status' => $this->status,
             'archived' => $this->archived_at !== null,
             'archived_at' => Present::date($this->archived_at),
-            'max_participants' => $this->max_participants,
             'program_scope' => $this->program_scope ?? 'all',
             'program_ids' => $this->programIds(),
-            'programs' => ProgramResource::many($this->programs()),
+            'programs' => ProgramResource::many($this->program_scope === 'specific' ? $this->programs : collect()),
             'year_levels' => $this->yearLevels(),
             'poster_url' => ActivityImageService::url($this->resource, 'poster'),
             'venue_photo_url' => ActivityImageService::url($this->resource, 'venue'),

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -19,27 +20,47 @@ class User extends Authenticatable
     use HasFactory, Notifiable;
 
     protected $fillable = [
-        'name',
         'email',
+        'id_number',
         'password',
+        'activate',
+        'color',
     ];
+
+    /** The colour of each staff role (a staff account's own colour starts as its role's: User::suggestedColor). */
+    public const ROLE_COLORS = [
+        'Administrator' => '#2563eb',
+        'Activity Organizer' => '#dc2626',
+    ];
+
+    /** Program heads each get one of these (the first not taken by another program head). */
+    public const PROGRAM_HEAD_COLORS = ['#7c3aed', '#16a34a', '#ea580c', '#0891b2', '#db2777', '#ca8a04', '#4f46e5', '#0d9488', '#9333ea', '#65a30d'];
+
+    /** Fallback colour of an account without one. */
+    public const DEFAULT_COLOR = '#64748b';
+
+    /** The name is kept in its parts on the profile: it comes with the account. */
+    protected $with = ['profile'];
+
+    /** The full name (put together from the profile) is part of the account's array/JSON form. */
+    protected $appends = ['name'];
 
     /** New accounts are active (the column's default, also on a model not yet reloaded). */
     protected $attributes = [
-        'is_active' => true,
+        'activate' => true,
     ];
 
     protected $hidden = [
         'password',
         'remember_token',
-        // a storage path: pages get avatarUrl() instead
-        'avatar',
+        // loaded for the name; its details (contact number, picture) are not sent with every account
+        'profile',
     ];
 
     protected function casts(): array
     {
         return [
-            'is_active' => 'boolean',
+            'activate' => 'boolean',
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
@@ -65,27 +86,46 @@ class User extends Authenticatable
     }
 
     /**
-     * first_name, middle_name, last_name and suffix: from the profile, else the name split in two (accounts made
-     * before the name had parts).
+     * first_name, middle_name, last_name and suffix, from the profile.
      *
      * @return array{first_name: string, middle_name: string, last_name: string, suffix: string}
      */
     public function nameParts(): array
     {
-        $profile = $this->profile;
-        if ($profile && ($profile->first_name || $profile->last_name)) {
-            return collect(self::NAME_PARTS)->mapWithKeys(fn ($part) => [$part => (string) $profile->{$part}])->all();
-        }
-        $words = preg_split('/\s+/', trim((string) $this->name), 2);
-
-        return ['first_name' => $words[0] ?? '', 'middle_name' => '', 'last_name' => $words[1] ?? '', 'suffix' => ''];
+        return collect(self::NAME_PARTS)->mapWithKeys(fn ($part) => [$part => (string) $this->profile?->{$part}])->all();
     }
 
-    /** Saves the name parts in the profile and the whole name on the account. */
+    /** The full name ("Juan Santos Dela Cruz Jr."), put together from the profile's name parts (no column of its own). */
+    protected function name(): Attribute
+    {
+        return Attribute::get(function () {
+            $parts = $this->nameParts();
+
+            return self::fullName($parts['first_name'], $parts['middle_name'], $parts['last_name'], $parts['suffix']);
+        });
+    }
+
+    /** Sorts by name: first name, then last name (the order the full name reads in). */
+    public function scopeOrderByName(Builder $query): Builder
+    {
+        $part = fn (string $column) => Profile::select($column)->whereColumn('profiles.user_id', 'users.id')->limit(1);
+
+        return $query->orderBy($part('first_name'))->orderBy($part('last_name'));
+    }
+
+    /** Users whose name (any of its parts) or email contains $search. */
+    public function scopeWhereNameOrEmailLike(Builder $query, string $search): Builder
+    {
+        return $query->where(fn (Builder $match) => $match
+            ->where('email', 'like', "%{$search}%")
+            ->orWhereHas('profile', fn (Builder $profile) => $profile->where(fn (Builder $name) => collect(self::NAME_PARTS)
+                ->each(fn ($part) => $name->orWhere($part, 'like', "%{$search}%")))));
+    }
+
+    /** Saves the name parts in the profile (the full name is put together from them). */
     public function saveName(array $parts): void
     {
         $parts = collect(self::NAME_PARTS)->mapWithKeys(fn ($part) => [$part => filled($parts[$part] ?? null) ? trim($parts[$part]) : null])->all();
-        $this->update(['name' => self::fullName($parts['first_name'], $parts['middle_name'], $parts['last_name'], $parts['suffix'])]);
         $this->profile()->updateOrCreate(['user_id' => $this->id], $parts);
         $this->unsetRelation('profile');
     }
@@ -105,7 +145,7 @@ class User extends Authenticatable
 
     public function organizedActivities(): HasMany
     {
-        return $this->hasMany(Activity::class, 'manager_id');
+        return $this->hasMany(Activity::class, 'organizer_id');
     }
 
     public function attendances(): HasMany
@@ -151,9 +191,36 @@ class User extends Authenticatable
         $this->unsetRelation('roles');
     }
 
+    /**
+     * The colour a new staff account of this role gets: administrators blue, activity organizers red, a program head
+     * the first program-head colour no other program head has (null for participants).
+     */
+    public static function suggestedColor(?string $role, ?int $exceptUserId = null): ?string
+    {
+        if (isset(self::ROLE_COLORS[$role])) {
+            return self::ROLE_COLORS[$role];
+        }
+        if ($role !== 'Program Head') {
+            return null;
+        }
+
+        $taken = self::query()->withRole('Program Head')->whereNotNull('color')
+            ->when($exceptUserId, fn ($query) => $query->whereKeyNot($exceptUserId))
+            ->pluck('color')->map(fn ($color) => strtolower($color))->all();
+
+        return collect(self::PROGRAM_HEAD_COLORS)->first(fn ($color) => ! in_array($color, $taken, true))
+            ?? self::PROGRAM_HEAD_COLORS[count($taken) % count(self::PROGRAM_HEAD_COLORS)];
+    }
+
+    /** The account's colour (its role's when it has none of its own): the colour of its activities on the calendar. */
+    public function displayColor(): string
+    {
+        return $this->color ?: (self::ROLE_COLORS[$this->primaryRoleName()] ?? self::DEFAULT_COLOR);
+    }
+
     public function primaryRoleName(): ?string
     {
-        foreach (['Administrator', 'Activity Manager', 'Program Head', 'Participant'] as $role) {
+        foreach (['Administrator', 'Activity Organizer', 'Program Head', 'Participant'] as $role) {
             if ($this->hasRole($role)) {
                 return $role;
             }
@@ -205,19 +272,19 @@ class User extends Authenticatable
         return $this->headedPrograms->pluck('id')->map(fn ($id) => (int) $id)->all();
     }
 
-    /** Creates and runs activities (their own): activity managers and program heads. */
+    /** Creates and runs activities (their own): activity organizers and program heads. */
     public function organizesActivities(): bool
     {
-        return $this->hasRole(['Activity Manager', 'Program Head']);
+        return $this->hasRole(['Activity Organizer', 'Program Head']);
     }
 
     /**
-     * A program head (and not an administrator or activity manager): their activities are limited to the
+     * A program head (and not an administrator or activity organizer): their activities are limited to the
      * programs they hold.
      */
     public function organizesForOwnProgramsOnly(): bool
     {
-        return $this->hasRole('Program Head') && ! $this->hasRole(['Administrator', 'Activity Manager']);
+        return $this->hasRole('Program Head') && ! $this->hasRole(['Administrator', 'Activity Organizer']);
     }
 
     /** @param  array<int, int>  $programIds */
@@ -239,13 +306,13 @@ class User extends Authenticatable
     /** The profile picture's path on the "local" disk, or null. */
     public function avatarPath(): ?string
     {
-        return $this->avatar ? self::AVATAR_DIRECTORY.'/'.basename($this->avatar) : null;
+        return $this->profile?->avatar ? self::AVATAR_DIRECTORY.'/'.basename($this->profile->avatar) : null;
     }
 
     /** The profile picture's URL (with its file name, so a new picture is not served from the browser cache), or null. */
     public function avatarUrl(): ?string
     {
-        return $this->avatar ? route('users.photo', ['user' => $this->id, 'v' => $this->avatar]) : null;
+        return $this->profile?->avatar ? route('users.photo', ['user' => $this->id, 'v' => $this->profile->avatar]) : null;
     }
 
     /** What is linked to an account: an account with any of these is not deleted (it is deactivated instead). */

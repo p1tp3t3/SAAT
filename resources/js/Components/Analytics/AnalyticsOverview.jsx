@@ -1,12 +1,11 @@
 import LowestAttendanceTable from '@/Components/Lists/LowestAttendanceTable';
 import BarList from '@/Components/Charts/BarList';
-import RiskPie from '@/Components/Charts/RiskPie';
 import TrendLine from '@/Components/Charts/TrendLine';
 import SectionCard from '@/Components/Cards/SectionCard';
 import StatCard from '@/Components/Cards/StatCard';
 import { pct } from '@/utils/format';
-import { alertThreshold, averagePrediction, belowThreshold, riskCounts } from '@/utils/predictions';
-import HighRiskModal from '@/Components/Modals/HighRiskModal';
+import { alertThreshold, averageRolling, belowThreshold } from '@/utils/rollingAverage';
+import BelowThresholdModal from '@/Components/Modals/BelowThresholdModal';
 import Box from '@mui/material/Box';
 import { useState } from 'react';
 
@@ -16,12 +15,11 @@ const scrollTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior:
 const groupDetail = (row) => `${row.students} students · attended ${row.attended} of ${row.eligible}`;
 
 /**
- * The body of an analytics page (Program Head and Activity Manager, ProgramAttendanceService::analytics):
- * the totals, attendance per activity over time, by year level and by program, predicted risk (rolling average)
+ * The body of an analytics page (Program Head and Activity Organizer, ProgramAttendanceService::analytics):
+ * the totals, attendance per activity over time, by year level and by program, the rolling average analysis
  * and the students with the lowest attendance. studentHref(student) links to a student's analytics.
  */
-export default function AnalyticsOverview({ summary, trend, byYearLevel, byProgram, needsAttention, predictions, studentHref }) {
-    const risk = riskCounts(predictions);
+export default function AnalyticsOverview({ summary, trend, byYearLevel, byProgram, needsAttention, analyses, studentHref }) {
     const [showBelow, setShowBelow] = useState(false);
 
     return (
@@ -42,18 +40,18 @@ export default function AnalyticsOverview({ summary, trend, byYearLevel, byProgr
                     onClick={() => scrollTo('analytics-lowest')}
                 />
                 <StatCard
-                    label="Avg. Prediction"
-                    value={pct(averagePrediction(predictions))}
+                    label="Avg. Rolling Average"
+                    value={pct(averageRolling(analyses))}
                     icon="bolt"
-                    description="Average predicted attendance of the students"
-                    onClick={() => scrollTo('analytics-risk')}
+                    description="Average moving average attendance of the students (their last activities)"
+                    onClick={() => setShowBelow(true)}
                 />
                 <StatCard
                     onClick={() => setShowBelow(true)}
-                    label={`Below ${alertThreshold(predictions)}%`}
-                    value={belowThreshold(predictions).length}
+                    label={`Below ${alertThreshold(analyses)}%`}
+                    value={belowThreshold(analyses).length}
                     icon="warning"
-                    description={`Students whose moving average attendance is below ${alertThreshold(predictions)}% (rolling-average pipeline)`}
+                    description={`Students whose moving average attendance is below ${alertThreshold(analyses)}% (rolling-average pipeline)`}
                 />
             </Box>
 
@@ -79,21 +77,15 @@ export default function AnalyticsOverview({ summary, trend, byYearLevel, byProgr
                 </SectionCard>
             </Box>
 
-            <Box id="analytics-risk" sx={{ scrollMarginTop: 16 }} />
-            <SectionCard title="Predicted Risk" subtitle="How likely the students are to attend upcoming activities" sx={{ mt: 3 }}>
-                <RiskPie risk={risk} />
-            </SectionCard>
-
             <Box id="analytics-lowest" sx={{ scrollMarginTop: 16 }} />
-            <LowestAttendanceTable list={needsAttention} predictions={predictions} studentHref={studentHref} sx={{ mt: 3 }} />
+            <LowestAttendanceTable list={needsAttention} studentHref={studentHref} sx={{ mt: 3 }} />
 
-            <HighRiskModal
-                mode="below"
-                title={`Students Below ${alertThreshold(predictions)}% Attendance`}
+            <BelowThresholdModal
+                title={`Students Below ${alertThreshold(analyses)}% Attendance`}
                 open={showBelow}
                 onClose={() => setShowBelow(false)}
-                predictions={predictions}
-                studentHref={(prediction) => studentHref({ id: prediction.user_id })}
+                analyses={analyses}
+                studentHref={(analysis) => studentHref({ id: analysis.user_id })}
             />
         </>
     );

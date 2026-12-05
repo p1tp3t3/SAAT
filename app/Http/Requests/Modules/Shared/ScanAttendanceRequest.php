@@ -3,14 +3,23 @@
 namespace App\Http\Requests\Modules\Shared;
 
 use App\Http\Requests\Concerns\ThrottlesRequest;
+use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\Exceptions\HttpResponseException;
 
 /**
  * Time In / Time Out from the participant activity page (JSON endpoint).
+ * Attendance is only taken within the activity's day: from 30 minutes before the day starts (never before
+ * midnight of its date) until the end of that date. Outside that, the scan is refused here (422, with
+ * action_message saying when attendance opens, or that the day is over).
  */
 class ScanAttendanceRequest extends FormRequest
 {
     use ThrottlesRequest;
+
+    /** The day of the activity this scan is for (set once the request is validated). */
+    protected ?ActivitySchedule $attendanceDay = null;
 
     /** At most 10 check-ins a minute, per user (ThrottlesRequest). */
     protected function rateLimit(): ?array
@@ -30,6 +39,51 @@ class ScanAttendanceRequest extends FormRequest
             'source' => ['nullable', 'in:manual,qr'],
             'qr_code' => ['nullable', 'string', 'max:2048'],
         ];
+    }
+
+    /** The scan is within an activity day (an archived activity is answered by the controller). */
+    protected function passedValidation(): void
+    {
+        $activity = $this->route('activity');
+        if (! $activity instanceof Activity || $activity->isArchived()) {
+            return;
+        }
+
+        $now = now()->timezone(config('app.timezone'));
+        // the latest day whose check-in has opened (an activity of several days has one per day)
+        $day = $activity->dayAt($now);
+
+        if (! $day) {
+            $opensAt = $activity->days()->first()?->opensAt()->timezone(config('app.timezone'));
+
+            $this->refuse([
+                'action_message' => $opensAt
+                    ? 'Time In is not yet available. Attendance opens at '.$opensAt->format($opensAt->isSameDay($now) ? 'g:i A' : 'M d, g:i A').'.'
+                    : 'This activity has no schedule yet.',
+                'attendance_opens_at' => $opensAt?->toIso8601String(),
+            ]);
+        }
+
+        // once the day is over, neither Time In nor Time Out is accepted
+        if ($now->gt($day->closesAt())) {
+            $this->refuse([
+                'action_message' => 'Attendance for '.($activity->dayLabel($day) ?? 'this activity').' was only open on '.$day->date->format('M d, Y').'.',
+            ]);
+        }
+
+        $this->attendanceDay = $day;
+    }
+
+    /** The activity day this scan is for (within its attendance hours). */
+    public function attendanceDay(): ?ActivitySchedule
+    {
+        return $this->attendanceDay;
+    }
+
+    /** Refuses the scan: 422 with the scanner's message and the reason. */
+    private function refuse(array $details): never
+    {
+        throw new HttpResponseException(response()->json(['message' => 'Attendance is not currently available for this activity.', ...$details], 422));
     }
 
     public function messages(): array

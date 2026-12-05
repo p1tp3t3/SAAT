@@ -3,45 +3,57 @@
 namespace App\Http\Controllers\Modules\Shared;
 
 use App\Http\Controllers\Controller;
-use App\Models\DismissedNotification;
 use App\Support\Notifications;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
+/**
+ * The user's notifications (the notifications table): the page, marking them read, and deleting them.
+ */
 class NotificationController extends Controller
 {
-    /**
-     * Every notification of the last PAGE_LOOKBACK_DAYS days (the bell shows only the latest few).
-     */
+    /** The latest PAGE_LIMIT notifications (the bell shows only a few). */
     public function index(Request $request): Response
     {
         return Inertia::render('Shared/Notifications/Index', [
-            'items' => $this->listed($request),
-            'lookbackDays' => Notifications::PAGE_LOOKBACK_DAYS,
+            'items' => Notifications::forUser($request->user(), Notifications::PAGE_LIMIT),
+            'pageLimit' => Notifications::PAGE_LIMIT,
         ]);
     }
 
-    /**
-     * API: deletes one notification (only one the user has): it is left out of their bell and page from then on.
-     */
+    /** API: marks every notification of the user as read. */
+    public function markAllRead(Request $request): JsonResponse
+    {
+        $request->user()->unreadNotifications()->update(['read_at' => now()]);
+
+        return response()->json(['message' => 'All notifications marked as read.', 'notifications' => Notifications::forUser($request->user())]);
+    }
+
+    /** API: marks one notification as read (opening it). */
+    public function markRead(Request $request, string $notification): JsonResponse
+    {
+        $found = $request->user()->notifications()->whereKey($notification)->first();
+        abort_unless($found, 404);
+        $found->markAsRead();
+
+        return response()->json(['message' => 'Notification marked as read.']);
+    }
+
+    /** API: deletes one notification of the user. */
     public function destroy(Request $request, string $notification): JsonResponse
     {
-        abort_unless(collect($this->listed($request))->contains('id', $notification), 404);
-
-        $this->dismiss($request, [$notification]);
+        abort_unless($request->user()->notifications()->whereKey($notification)->delete() > 0, 404);
 
         return $this->deleted($request, [$notification], 'Notification deleted.');
     }
 
-    /**
-     * API: deletes every notification the user has right now (new ones still come in).
-     */
+    /** API: deletes every notification of the user (new ones still come in). */
     public function clear(Request $request): JsonResponse
     {
-        $ids = collect($this->listed($request))->pluck('id')->all();
-        $this->dismiss($request, $ids);
+        $ids = $request->user()->notifications()->pluck('id')->all();
+        $request->user()->notifications()->delete();
 
         return $this->deleted($request, $ids, count($ids) === 1 ? '1 notification deleted.' : count($ids).' notifications deleted.');
     }
@@ -54,28 +66,5 @@ class NotificationController extends Controller
             'deleted' => $ids,
             'notifications' => Notifications::forUser($request->user()),
         ]);
-    }
-
-    /** The user's notifications as the notifications page lists them. */
-    private function listed(Request $request): array
-    {
-        return Notifications::forUser($request->user(), Notifications::PAGE_LIMIT, Notifications::PAGE_LOOKBACK_DAYS);
-    }
-
-    /** Remembers the deleted ids, and forgets ones too old to be listed again. */
-    private function dismiss(Request $request, array $ids): void
-    {
-        $userId = $request->user()->id;
-        $now = now();
-
-        DismissedNotification::upsert(
-            array_map(fn (string $id) => ['user_id' => $userId, 'notification_id' => $id, 'created_at' => $now, 'updated_at' => $now], $ids),
-            ['user_id', 'notification_id'],
-            ['updated_at'],
-        );
-
-        DismissedNotification::where('user_id', $userId)
-            ->where('updated_at', '<', $now->copy()->subDays(Notifications::PAGE_LOOKBACK_DAYS + 1))
-            ->delete();
     }
 }

@@ -30,6 +30,8 @@ class UpdateUserRequest extends FormRequest
             // Left blank, the current password is kept.
             'password' => ['nullable', Password::defaults()],
             'program_id' => ['nullable', 'exists:program,id'],
+            // a staff account's colour (its activities on the calendar); empty: its role's colour
+            'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
             // a Program Head monitors one or more programs
             'program_ids' => ['nullable', 'array', 'required_if:role,Program Head'],
             'program_ids.*' => ['integer', 'distinct', 'exists:program,id'],
@@ -48,6 +50,7 @@ class UpdateUserRequest extends FormRequest
         return [
             'program_ids.required_if' => 'Choose at least one program for this Program Head.',
             'year_level.required' => 'Choose the year level of this participant.',
+            'color.regex' => 'Choose a colour (a hex code such as #2563eb).',
         ];
     }
 

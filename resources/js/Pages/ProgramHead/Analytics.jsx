@@ -4,7 +4,7 @@ import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
 
 /**
- * Program Head analytics: attendance over time, by year level and by program, predicted risk,
+ * Program Head analytics: attendance over time, by year level and by program, the rolling average analysis,
  * and the students with the lowest attendance, for the programs they hold.
  */
 export default function Analytics({ programs, selectedProgram, ...analytics }) {
@@ -17,7 +17,7 @@ export default function Analytics({ programs, selectedProgram, ...analytics }) {
                 action={<ProgramPicker programs={programs} selected={selectedProgram} />}
             />
 
-            <AnalyticsOverview {...analytics} studentHref={(student) => route('program-head.students.analytics', student.id)} />
+            <AnalyticsOverview {...analytics} studentHref={(student) => route('students.profile', { user: student.id, tab: 'analytics' })} />
         </>
     );
 }

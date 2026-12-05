@@ -6,12 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\Modules\ProgramHead\ActivityAttendanceResource;
 use App\Http\Resources\Modules\ProgramHead\RosterResource;
 use App\Http\Resources\Modules\Shared\ActivityResource;
-use App\Http\Resources\Modules\Shared\PredictionResource;
 use App\Http\Resources\Modules\Shared\ProgramResource;
+use App\Http\Resources\Modules\Shared\RollingAverageResource;
 use App\Http\Resources\Modules\Shared\StudentAttendanceResource;
 use App\Models\Activity;
 use App\Services\ProgramAttendanceService;
 use App\Support\Present;
+use App\Support\TermFilter;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -34,7 +35,7 @@ class ProgramHeadController extends Controller
         $activities = $this->programs->activities($scope['ids']);
         $activityStats = $this->programs->activityStats($activities, $students);
         $studentStats = $this->programs->studentStats($students, $activities);
-        $predictions = $this->programs->predictions($students);
+        $analyses = $this->programs->analyses($students);
 
         return Inertia::render('ProgramHead/Dashboard', [
             ...$scope['props'],
@@ -46,8 +47,8 @@ class ProgramHeadController extends Controller
                 'label' => $item['activity']->title.' · '.Present::date($item['activity']->start_date),
                 'rate' => $item['attendance_rate'],
             ])->values(),
-            // each student's prediction: the page counts the high-risk ones
-            'predictions' => PredictionResource::many($predictions),
+            // each student's rolling average analysis: the page counts those below the threshold
+            'analyses' => RollingAverageResource::many($analyses),
             'needsAttention' => $studentStats
                 ->filter(fn (array $item) => $item['attendance_rate'] !== null)
                 ->sortBy('attendance_rate')
@@ -69,8 +70,8 @@ class ProgramHeadController extends Controller
     public function attendance(Request $request): Response
     {
         $scope = $this->scope($request);
-        $students = $this->programs->students($scope['ids']);
-        $activityStats = $this->programs->activityStats($this->programs->activities($scope['ids']), $students);
+        $students = $this->programs->inYearLevel($scope['term']->filterStudents($this->programs->students($scope['ids'])), $scope['yearLevel'], $scope['term']);
+        $activityStats = $this->programs->activityStats($scope['term']->filterActivities($this->programs->activities($scope['ids'])), $students);
 
         return Inertia::render('ProgramHead/Attendance', [
             ...$scope['props'],
@@ -87,7 +88,7 @@ class ProgramHeadController extends Controller
         abort_unless(Activity::query()->forPrograms($scope['ids'])->whereKey($activity->id)->exists(), 404);
 
         $students = $this->programs->students($scope['ids']);
-        $stats = $this->programs->activityStats(collect([$activity->load('manager')]), $students)->first();
+        $stats = $this->programs->activityStats(collect([$activity->load('organizer')]), $students)->first();
 
         return Inertia::render('ProgramHead/Activity', [
             ...$scope['props'],
@@ -103,17 +104,17 @@ class ProgramHeadController extends Controller
     public function students(Request $request): Response
     {
         $scope = $this->scope($request);
-        $students = $this->programs->students($scope['ids']);
+        $students = $this->programs->inYearLevel($scope['term']->filterStudents($this->programs->students($scope['ids'])), $scope['yearLevel'], $scope['term']);
 
         return Inertia::render('ProgramHead/Students', [
             ...$scope['props'],
-            'students' => StudentAttendanceResource::many($this->programs->studentStatsWithPredictions($students, $this->programs->activities($scope['ids']))),
+            'students' => StudentAttendanceResource::many($this->programs->studentStatsWithAnalysis($students, $scope['term']->filterActivities($this->programs->activities($scope['ids'])))),
         ]);
     }
 
     /**
      * Analytics of the programs: attendance per activity over time, by year level and by program,
-     * the predicted risk of the students, and the students with the lowest attendance.
+     * the rolling average analysis of the students, and the students with the lowest attendance.
      */
     public function analytics(Request $request): Response
     {
@@ -124,13 +125,14 @@ class ProgramHeadController extends Controller
         return Inertia::render('ProgramHead/Analytics', [
             ...$scope['props'],
             ...$analytics,
-            'predictions' => PredictionResource::many($analytics['predictions']),
+            'analyses' => RollingAverageResource::many($analytics['analyses']),
         ]);
     }
 
     /**
-     * The programs a page covers: all the head holds, or the one picked with ?program=<id> (only one of theirs).
-     * Returns ['ids' => [...], 'props' => ['programs' => [...], 'selectedProgram' => ?id]].
+     * The programs a page covers: all the head holds, or the one picked with ?program=<id> (only one of theirs), and
+     * the year level picked with ?year_level=1-4 (the list pages narrow their students to it).
+     * Returns ['ids' => [...], 'yearLevel' => ?int, 'props' => ['programs' => [...], 'selectedProgram' => ?id, 'selectedYearLevel' => ?int]].
      */
     private function scope(Request $request): array
     {
@@ -140,11 +142,18 @@ class ProgramHeadController extends Controller
         $picked = $request->integer('program');
         $selected = $picked && $held->contains('id', $picked) ? $picked : null;
 
+        $yearLevel = ProgramAttendanceService::pickedYearLevel($request);
+        $term = TermFilter::fromRequest($request);
+
         return [
             'ids' => $selected ? [$selected] : $held->pluck('id')->map(fn ($id) => (int) $id)->all(),
+            'yearLevel' => $yearLevel,
+            'term' => $term,
             'props' => [
                 'programs' => ProgramResource::many($held),
                 'selectedProgram' => $selected,
+                'selectedYearLevel' => $yearLevel,
+                ...$term->props(),
             ],
         ];
     }

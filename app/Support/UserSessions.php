@@ -2,14 +2,10 @@
 
 namespace App\Support;
 
-use App\Models\SessionRevokeRequest;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Throwable;
 
 /**
  * Signed-in sessions (the database session driver's `sessions` table).
@@ -18,9 +14,6 @@ use Throwable;
  */
 class UserSessions
 {
-    /** How long a refused sign-in may ask an administrator to revoke the other session. */
-    public const REQUEST_TOKEN_MINUTES = 15;
-
     public const CONFLICT_MESSAGE = 'Your account is already signed in on another device. Sign out there first, or ask the administrator to sign that device out.';
 
     /** The sessions still in use (of everyone, or of one user). */
@@ -53,29 +46,7 @@ class UserSessions
     /** Only participants are held to one device. */
     public static function limitedToOneDevice(User $user): bool
     {
-        return $user->hasRole('Participant') && ! $user->hasRole(['Administrator', 'Activity Manager', 'Program Head']);
-    }
-
-    /** A short-lived token, given with a refused sign-in, that lets the participant ask for the revoke. */
-    public static function requestToken(User $user): string
-    {
-        return Crypt::encryptString(json_encode(['user' => $user->id, 'until' => now()->addMinutes(self::REQUEST_TOKEN_MINUTES)->getTimestamp()]));
-    }
-
-    /** The account a request token is for, or null when it is changed, made up or expired. */
-    public static function userFromToken(?string $token): ?User
-    {
-        try {
-            $data = json_decode(Crypt::decryptString((string) $token), true);
-        } catch (Throwable) {
-            return null;
-        }
-
-        if (! is_array($data) || ! isset($data['user'], $data['until']) || Carbon::createFromTimestamp($data['until'])->isPast()) {
-            return null;
-        }
-
-        return User::find($data['user']);
+        return $user->hasRole('Participant') && ! $user->hasRole(['Administrator', 'Activity Organizer', 'Program Head']);
     }
 
     /** "Chrome on Windows", from a user agent. */
@@ -105,11 +76,5 @@ class UserSessions
         };
 
         return $system ? "{$browser} on {$system}" : $browser;
-    }
-
-    /** The pending request of the user, if any. */
-    public static function pendingRequest(User $user): ?SessionRevokeRequest
-    {
-        return SessionRevokeRequest::pending()->where('user_id', $user->id)->latest('id')->first();
     }
 }

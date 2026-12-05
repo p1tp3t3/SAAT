@@ -15,7 +15,9 @@ use Illuminate\Support\Str;
  * 26 test activities: 20 completed ones spread over the current semester so far, and 6 upcoming ones.
  * Most are for all programs; some are for specific programs or year levels; some use the geofence.
  * Each has its schedule (activity_schedules): most run one day, some several days with different times each day
- * (attendance is taken per day).
+ * (attendance is taken per day). They are created by the demo staff (UserSeeder), so each shows in its creator's
+ * colour on the calendar: a program head's are the ones only for the programs they head, every third other one
+ * is the administrator's and the rest the activity organizer's.
  *
  *   php artisan db:seed --class=ActivitySeeder
  *
@@ -86,11 +88,24 @@ class ActivitySeeder extends Seeder
         }
 
         $semester = Semester::current();
-        $manager = User::where('email', 'organizer@campustrack.test')->first() ?? User::withRole('Administrator')->first();
+        $organizer = User::where('email', 'organizer@campustrack.test')->first() ?? User::withRole('Administrator')->first();
+        $admin = User::where('email', 'admin@campustrack.test')->first() ?? $organizer;
+        $heads = User::withRole('Program Head')->with('headedPrograms')->orderBy('id')->get();
         $programs = Program::pluck('id', 'abbreviation');
 
-        if (! $semester || ! $manager) {
-            $this->command?->error('ActivitySeeder needs a manager account and a current semester (run DatabaseSeeder first).');
+        // who creates each activity (by its programs and its place in the list)
+        $others = 0;
+        $creator = function (?array $programCodes) use ($organizer, $admin, $heads, &$others): User {
+            $head = $programCodes ? $heads->first(fn (User $head) => array_diff($programCodes, $head->headedPrograms->pluck('abbreviation')->all()) === []) : null;
+            if ($head) {
+                return $head;
+            }
+
+            return $others++ % 3 === 2 ? $admin : $organizer;
+        };
+
+        if (! $semester || ! $organizer) {
+            $this->command?->error('ActivitySeeder needs a organizer account and a current semester (run DatabaseSeeder first).');
 
             return;
         }
@@ -105,12 +120,12 @@ class ActivitySeeder extends Seeder
             // a multi-day activity must have ended by yesterday
             $first = $start->addDays(min(($index + 1) * $step - 1, max(0, $start->diffInDays(CarbonImmutable::yesterday()) - $dayCount + 1)));
             $days = $this->days($first, $dayCount, 8 + ($index % 4) * 2, 2 + $index % 2);
-            $this->create($manager, $programs, $title, $location, $days, 'completed', $programCodes, $yearLevels);
+            $this->create($creator($programCodes), $programs, $title, $location, $days, 'completed', $programCodes, $yearLevels);
         }
 
         foreach (self::UPCOMING as [$title, $location, $inDays, $programCodes, $dayCount]) {
             $days = $this->days(CarbonImmutable::today()->addDays($inDays), $dayCount, 9, 3);
-            $this->create($manager, $programs, $title, $location, $days, 'pending', $programCodes, null);
+            $this->create($creator($programCodes), $programs, $title, $location, $days, 'pending', $programCodes, null);
         }
 
         $multiDay = collect(self::COMPLETED)->filter(fn (array $row) => ($row[4] ?? 1) > 1)->count()
@@ -146,18 +161,18 @@ class ActivitySeeder extends Seeder
     }
 
     /** @param  string|array<int, string>  $location  one place, or one per day */
-    private function create(User $manager, $programs, string $title, string|array $location, array $days, string $status, ?array $programCodes, ?array $yearLevels): void
+    private function create(User $organizer, $programs, string $title, string|array $location, array $days, string $status, ?array $programCodes, ?array $yearLevels): void
     {
         $activity = Activity::create([
             'title' => $title,
             'description' => count($days) > 1
                 ? "$title for the students of Pilar College, over ".count($days).' days.'
                 : "$title for the students of Pilar College.",
-            'manager_id' => $manager->id,
+            'organizer_id' => $organizer->id,
             'program_scope' => $programCodes ? 'specific' : 'all',
-            'program_ids' => $programCodes ? collect($programCodes)->map(fn ($code) => $programs[$code])->values()->all() : null,
             'year_levels' => $yearLevels,
         ]);
+        $activity->syncPrograms($programCodes ? collect($programCodes)->map(fn ($code) => $programs[$code])->values()->all() : []);
 
         // its schedule: one row per day, each with its place (its map pin: check-in verifies the location)
         $activity->syncSchedule(array_map(function (array $day, int $index) use ($location, $status) {

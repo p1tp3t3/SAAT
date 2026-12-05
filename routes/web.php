@@ -1,21 +1,25 @@
 <?php
 
-use App\Http\Controllers\Modules\ActivityManager\ActivityManagerController;
+use App\Http\Controllers\Modules\ActivityOrganizer\ActivityOrganizerController;
 use App\Http\Controllers\Modules\Admin\ActivityLogController;
+use App\Http\Controllers\Modules\Admin\BackupController;
 use App\Http\Controllers\Modules\Admin\EnrollmentController;
 use App\Http\Controllers\Modules\Admin\ProgramController;
 use App\Http\Controllers\Modules\Admin\SchoolYearController;
 use App\Http\Controllers\Modules\Admin\SessionController;
+use App\Http\Controllers\Modules\Admin\StudentBulkUpdateController;
 use App\Http\Controllers\Modules\Admin\UserController;
 use App\Http\Controllers\Modules\DashboardController;
 use App\Http\Controllers\Modules\Participant\ParticipantController;
 use App\Http\Controllers\Modules\ProgramHead\ProgramHeadController;
 use App\Http\Controllers\Modules\Shared\ActivityController;
 use App\Http\Controllers\Modules\Shared\AttendanceController;
+use App\Http\Controllers\Modules\Shared\KioskController;
 use App\Http\Controllers\Modules\Shared\NotificationController;
 use App\Http\Controllers\Modules\Shared\Report\AnalyticsController;
 use App\Http\Controllers\Modules\Shared\Report\ReportController;
 use App\Http\Controllers\Modules\Shared\Report\SettingsController;
+use App\Http\Controllers\Modules\Shared\StudentProfileController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -43,15 +47,29 @@ Route::middleware(['auth', 'role:Participant'])->group(function () {
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    // a student's profile (About; Analytics for activity organizers and program heads): administrators, activity
+    // organizers (their activities' students) and program heads (their programs' students)
+    Route::get('/students/{user}', [StudentProfileController::class, 'show'])->name('students.profile');
     // profile pictures, for signed-in users (avatars in menus and lists)
     Route::get('/users/{user}/photo', [ProfileController::class, 'photo'])->name('users.photo');
     // deleting notifications: one, or all of them
     Route::delete('/notifications', [NotificationController::class, 'clear'])->name('notifications.clear');
+    // marking them read: all, or one (opening it)
+    Route::post('/notifications/read', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->where('notification', '[A-Za-z0-9-]+')->name('notifications.read');
     Route::delete('/notifications/{notification}', [NotificationController::class, 'destroy'])->where('notification', '[A-Za-z0-9-]+')->name('notifications.destroy');
     // an activity's poster or venue photo (kind: poster | venue)
     Route::get('/activities/{activity}/images/{kind}', [ActivityController::class, 'image'])->whereIn('kind', ['poster', 'venue'])->name('activities.image');
     Route::post('/activities/{activity}/attendance/scan', [AttendanceController::class, 'scan'])->name('activities.attendance.scan');
     Route::post('/admin/activities/{activity}/attendance/scan', [AttendanceController::class, 'scan'])->name('admin.activities.attendance.scan');
+});
+
+// The attendance kiosk: a screen at the venue, without signing in, by its signed link only (App\Support\KioskLink:
+// staff get it with "Open Kiosk"; it cannot be guessed and expires a day after the activity's last day)
+Route::middleware('signed')->prefix('kiosk/{activity}')->name('kiosk.')->group(function () {
+    Route::get('/', [KioskController::class, 'show'])->name('show');
+    Route::get('feed', [KioskController::class, 'feed'])->middleware('throttle:live-feeds')->name('feed');
+    Route::get('photos/{attendance}/{type?}', [KioskController::class, 'photo'])->whereIn('type', ['in', 'out'])->name('photo');
 });
 
 // Program Head pages (read-only, their own program)
@@ -63,8 +81,8 @@ Route::middleware(['auth', 'verified', 'can:viewProgramHead'])->prefix('program-
     Route::get('analytics', [ProgramHeadController::class, 'analytics'])->name('analytics');
 });
 
-// Activities and their attendance: activity managers + administrators
-Route::middleware(['auth', 'verified', 'can:viewManagerAccess'])->prefix('admin')->name('admin.')->group(function () {
+// Activities and their attendance: activity organizers + administrators
+Route::middleware(['auth', 'verified', 'can:viewOrganizerAccess'])->prefix('admin')->name('admin.')->group(function () {
     Route::redirect('/', '/dashboard')->name('dashboard');
 
     Route::resource('activities', ActivityController::class);
@@ -75,24 +93,25 @@ Route::middleware(['auth', 'verified', 'can:viewManagerAccess'])->prefix('admin'
     Route::post('activities/{activity}/complete', [ActivityController::class, 'complete'])->name('activities.complete');
     Route::post('activities/{activity}/cancel', [ActivityController::class, 'cancel'])->name('activities.cancel');
 
+    // "Open Kiosk": to the kiosk's signed link (KioskLink)
+    Route::get('activities/{activity}/kiosk', [KioskController::class, 'open'])->name('activities.kiosk');
     Route::get('activities/{activity}/attendance/updates', [AttendanceController::class, 'updates'])->middleware('throttle:live-feeds')->name('activities.attendance.updates');
     Route::get('activities/{activity}/attendance/{attendance}/photo/{type?}', [AttendanceController::class, 'photo'])->name('activities.attendance.photo');
     Route::get('activities/{activity}/analytics', [AnalyticsController::class, 'activity'])->name('activities.analytics');
 });
 
-// Activity manager-only pages: their participants, analytics and reports (administrators do not have them)
-Route::middleware(['auth', 'verified', 'can:viewActivityManager'])->prefix('admin')->name('admin.')->group(function () {
-    // a student's analytics: for activity managers (students of their activities)
+// Activity organizer-only pages: their participants, analytics and reports (administrators do not have them)
+Route::middleware(['auth', 'verified', 'can:viewActivityOrganizer'])->prefix('admin')->name('admin.')->group(function () {
+    // a student's analytics: for activity organizers (students of their activities)
     Route::get('participants/{user}/analytics', [AnalyticsController::class, 'participant'])->name('participants.analytics');
-    // the activity manager's participants and analytics (their activities; administrators do not have them)
-    Route::get('participants', [ActivityManagerController::class, 'participants'])->name('participants.index');
-    Route::get('analytics', [ActivityManagerController::class, 'analytics'])->name('analytics');
+    // the activity organizer's participants and analytics (their activities; administrators do not have them)
+    Route::get('participants', [ActivityOrganizerController::class, 'participants'])->name('participants.index');
+    Route::get('analytics', [ActivityOrganizerController::class, 'analytics'])->name('analytics');
 
     Route::prefix('reports')->name('reports.')->group(function () {
         Route::get('/', [ReportController::class, 'summary'])->name('summary');
         Route::get('attendance', [ReportController::class, 'attendance'])->name('attendance');
         Route::get('activities', [ReportController::class, 'activities'])->name('activities');
-        Route::get('participation', [ReportController::class, 'participation'])->name('participation');
         Route::get('attendance/export', [ReportController::class, 'exportAttendance'])->name('attendance.export');
     });
 });
@@ -122,6 +141,12 @@ Route::middleware(['auth', 'verified', 'can:viewAdmin'])->prefix('admin')->name(
     Route::get('users/import/batches/{batch}/finish', [UserController::class, 'finishImport'])->name('users.import.finish');
     Route::delete('users/import/{token}', [UserController::class, 'cancelImport'])->name('users.import.cancel');
     Route::get('users/import-errors/{token}', [UserController::class, 'downloadImportErrors'])->name('users.import-errors');
+    // bulk update of students' program and year level (ID Number, Program, Year Level): upload, review, save
+    Route::get('users/bulk-update/template/{format}', [StudentBulkUpdateController::class, 'template'])->whereIn('format', ['csv', 'xlsx'])->name('users.bulk-update.template');
+    Route::post('users/bulk-update', [StudentBulkUpdateController::class, 'upload'])->name('users.bulk-update');
+    Route::get('users/bulk-update/{token}', [StudentBulkUpdateController::class, 'preview'])->name('users.bulk-update.preview');
+    Route::post('users/bulk-update/{token}/commit', [StudentBulkUpdateController::class, 'commit'])->name('users.bulk-update.commit');
+    Route::delete('users/bulk-update/{token}', [StudentBulkUpdateController::class, 'cancel'])->name('users.bulk-update.cancel');
     Route::resource('users', UserController::class);
     Route::post('users/{user}/assign-role', [UserController::class, 'assignRole'])->name('users.assign-role');
     Route::patch('users/{user}/active', [UserController::class, 'setActive'])->name('users.active');
@@ -133,9 +158,14 @@ Route::middleware(['auth', 'verified', 'can:viewAdmin'])->prefix('admin')->name(
     Route::get('sessions', [SessionController::class, 'index'])->name('sessions.index');
     Route::delete('sessions/{user}', [SessionController::class, 'destroy'])->name('sessions.destroy');
 
+    // backups of the database and the uploaded files
+    Route::get('backups', [BackupController::class, 'index'])->name('backups.index');
+    Route::post('backups', [BackupController::class, 'store'])->name('backups.store');
+    Route::get('backups/{backup}', [BackupController::class, 'download'])->where('backup', '[A-Za-z0-9._-]+')->name('backups.download');
+    Route::delete('backups/{backup}', [BackupController::class, 'destroy'])->where('backup', '[A-Za-z0-9._-]+')->name('backups.destroy');
+
     Route::prefix('settings')->name('settings.')->group(function () {
         Route::get('/', [SettingsController::class, 'index'])->name('index');
-        Route::post('/update', [SettingsController::class, 'update'])->name('update');
         Route::post('/clear-cache', [SettingsController::class, 'clearCache'])->name('clear-cache');
         Route::get('logs', [SettingsController::class, 'logs'])->name('logs');
     });

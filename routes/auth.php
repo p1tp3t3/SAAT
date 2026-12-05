@@ -6,7 +6,6 @@ use App\Http\Controllers\Auth\EmailVerificationNotificationController;
 use App\Http\Controllers\Auth\EmailVerificationPromptController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
-use App\Http\Controllers\Auth\SessionRevokeRequestController;
 use App\Http\Controllers\Auth\VerifyEmailController;
 use Illuminate\Support\Facades\Route;
 
@@ -15,10 +14,11 @@ Route::middleware('guest')->group(function () {
     Route::get('login', [AuthenticatedSessionController::class, 'create'])
         ->name('login');
 
-    Route::post('login', [AuthenticatedSessionController::class, 'store']);
-
-    // signed in on another device: a participant asks an administrator to sign that device out
-    Route::post('session-requests', [SessionRevokeRequestController::class, 'store'])->name('session-requests.store');
+    // at most 10 sign-in requests a minute per IP; LoginRequest also locks an account after 5 wrong passwords
+    // (5 minutes) and a device after 20 wrong sign-ins with any email (15 minutes)
+    Route::post('login', [AuthenticatedSessionController::class, 'store'])
+        ->middleware('throttle:login')
+        ->name('login.store');
 
     Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
         ->name('password.request');

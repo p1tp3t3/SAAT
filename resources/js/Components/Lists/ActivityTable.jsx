@@ -8,9 +8,9 @@ import { Link, router } from '@inertiajs/react';
 import MuiLink from '@mui/material/Link';
 
 /**
- * Activity list (admin / activity manager). archived: the archived activities, which can be viewed and restored.
+ * Activity list (admin / activity organizer). archived: the archived activities, which can be viewed and restored.
  */
-export default function ActivityTable({ list, onEdit, onDelete, title, action, archived = false }) {
+export default function ActivityTable({ list, onEdit, onDelete, title, action, filter, archived = false }) {
     const notify = useNotice();
 
     const restore = async (activity) => {
@@ -25,10 +25,11 @@ export default function ActivityTable({ list, onEdit, onDelete, title, action, a
 
     return (
         <DataTable
+            filter={filter}
             title={title}
             action={action}
             columns={[
-                { key: 'title', label: 'Activity', render: (activity) => <StackedCell primary={activity.title} secondary={activity.manager?.name} /> },
+                { key: 'title', label: 'Activity', render: (activity) => <StackedCell primary={activity.title} secondary={activity.organizer?.name} /> },
                 { key: 'target', label: 'Target', render: targetLabel },
                 { key: 'start', label: 'Start', render: (activity) => <StackedCell primary={activity.start_day} secondary={activity.start_time} /> },
                 {
@@ -45,19 +46,21 @@ export default function ActivityTable({ list, onEdit, onDelete, title, action, a
                     render: (activity) => (
                         <RowActions
                             actions={
-                                archived
-                                    ? [
-                                          { label: 'View', icon: 'eye', href: route('admin.activities.show', activity.id) },
-                                          { label: 'Restore', icon: 'restore', onClick: () => restore(activity) },
-                                      ]
-                                    : [
-                                          { label: 'View', icon: 'eye', href: route('admin.activities.show', activity.id) },
-                                          { label: 'Edit', icon: 'pencil', onClick: () => onEdit(activity) },
-                                          // archived instead of deleted when it has attendance records: an archive button, not a red delete
-                                          archives(activity)
-                                              ? { label: 'Archive', icon: 'archive', onClick: () => onDelete(activity) }
-                                              : { label: 'Delete', icon: 'trash', danger: true, onClick: () => onDelete(activity) },
-                                      ]
+                                !activity.can_manage
+                                    ? [{ label: 'View', icon: 'eye', href: route('admin.activities.show', activity.id) }]
+                                    : archived
+                                      ? [
+                                            { label: 'View', icon: 'eye', href: route('admin.activities.show', activity.id) },
+                                            { label: 'Restore', icon: 'restore', onClick: () => restore(activity) },
+                                        ]
+                                      : [
+                                            { label: 'View', icon: 'eye', href: route('admin.activities.show', activity.id) },
+                                            { label: 'Edit', icon: 'pencil', onClick: () => onEdit(activity) },
+                                            // archived instead of deleted when it has attendance records: an archive button, not a red delete
+                                            archives(activity)
+                                                ? { label: 'Archive', icon: 'archive', onClick: () => onDelete(activity) }
+                                                : { label: 'Delete', icon: 'trash', danger: true, onClick: () => onDelete(activity) },
+                                        ]
                             }
                         />
                     ),

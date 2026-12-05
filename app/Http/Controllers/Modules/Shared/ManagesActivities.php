@@ -12,22 +12,27 @@ use Illuminate\Support\Facades\Storage;
  */
 trait ManagesActivities
 {
-    protected function authorizeManagerAccess(Activity $activity): void
+    /** Changing an activity (edit, archive, status): administrators, and the activity organizer or program head who created it. */
+    protected function authorizeOrganizerAccess(Activity $activity): void
+    {
+        $user = auth()->user();
+
+        abort_unless($user, 403, 'Authentication required.');
+        abort_unless(Activity::canBeManagedBy($activity, $user), 403, 'You can only manage your own activities.');
+    }
+
+    /** Viewing an activity and its attendance log: administrators and activity organizers see every activity, program heads their own. */
+    protected function authorizeActivityView(Activity $activity): void
     {
         $user = auth()->user();
 
         abort_unless($user, 403, 'Authentication required.');
 
-        if ($user->hasRole('Administrator')) {
+        if (Activity::visibleToStaff($user)) {
             return;
         }
 
-        // activity managers and program heads run the activities they created
-        if ($user->organizesActivities() && (int) $activity->manager_id === (int) $user->id) {
-            return;
-        }
-
-        abort(403, 'You can only manage your own activities.');
+        $this->authorizeOrganizerAccess($activity);
     }
 
     /**
@@ -49,15 +54,18 @@ trait ManagesActivities
     }
 
     /**
-     * Every scheduled activity day, for the conflict-aware calendar (an activity of several days: one entry per day).
+     * Every scheduled activity day, for the conflict-aware calendar (an activity of several days: one entry per day),
+     * with who it is for. Archived activities are left out.
      */
-    protected function scheduleActivities(?int $excludingActivityId = null, ?int $managerId = null): array
+    protected function scheduleActivities(?int $excludingActivityId = null, ?int $organizerId = null): array
     {
         $activities = Activity::query()
-            ->select(['id', 'title'])
+            ->select(['id', 'title', 'program_scope', 'year_levels'])
+            ->with('programs:id')
+            ->notArchived()
             ->scheduled()
             ->when($excludingActivityId !== null, fn ($query) => $query->where('id', '!=', $excludingActivityId))
-            ->when($managerId !== null, fn ($query) => $query->where('manager_id', $managerId))
+            ->when($organizerId !== null, fn ($query) => $query->where('organizer_id', $organizerId))
             ->orderByStart()
             ->get();
 

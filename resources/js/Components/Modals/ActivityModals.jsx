@@ -10,15 +10,16 @@ export { targetLabel, ucfirst } from '@/utils/format';
 
 /**
  * Create / edit wizard in the modal used by the activity list.
- * The header and buttons stay in view; the form scrolls between them.
+ * The header and buttons stay in view; the form scrolls between them. initialDate: a new activity starts on it.
  */
-export function ActivityListModal({ show, onClose, activity, programs, scheduleActivities }) {
+export function ActivityListModal({ show, onClose, activity, programs, scheduleActivities, initialDate = null }) {
     return (
         <DialogShell show={show} onClose={onClose} fixedHeight={860} labelledBy="activityModalTitle">
             {/* key remounts the wizard so each opening starts fresh */}
             <ActivityWizard
-                key={activity?.id ?? 'new'}
+                key={activity?.id ?? `new-${initialDate ?? ''}`}
                 activity={activity}
+                initialDate={initialDate}
                 programs={programs}
                 scheduleActivities={scheduleActivities}
                 onCancel={onClose}

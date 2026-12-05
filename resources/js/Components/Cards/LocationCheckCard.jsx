@@ -3,7 +3,9 @@ import SectionCard from '@/Components/Cards/SectionCard';
 import Icon from '@/Components/Others/Icon';
 import StatusChip from '@/Components/Others/StatusChip';
 import Box from '@mui/material/Box';
+import { Link } from '@inertiajs/react';
 import Button from '@mui/material/Button';
+import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import { lazy, Suspense } from 'react';
 
@@ -13,11 +15,11 @@ const toneColor = { ok: 'success', warning: 'warning', error: 'error' };
 
 /**
  * "Check In" on the participant activity page: live map (you + the activity area) when the activity has a geofence,
- * and the distance. onRetry: the Mark Attendance / Try Again button (scan the activity's QR code, then check in),
- * with the progress in `status`; without it (the activity is over) the card says check-in is closed.
+ * and the distance. open: check-in is still possible (else the card says it is closed); onRetry: the Try Again
+ * button after a QR check-in (without one, the card points to the Scanner), with the progress in `status`.
  * live: { me, distance, accuracy, text, tone, error }; onRefresh re-reads the location.
  */
-export default function LocationCheckCard({ activity, geofenceEnabled, live, radius, onRefresh, onRetry, busy, buttonText, status }) {
+export default function LocationCheckCard({ activity, geofenceEnabled, live, radius, onRefresh, open, onRetry, busy, buttonText, status }) {
     return (
         <SectionCard
             title="Check In"
@@ -55,9 +57,9 @@ export default function LocationCheckCard({ activity, geofenceEnabled, live, rad
                 </>
             )}
 
-            {onRetry ? (
+            {open ? (
                 <>
-                    {!busy && (
+                    {onRetry && !busy && (
                         <Button
                             fullWidth
                             size="large"
@@ -70,7 +72,15 @@ export default function LocationCheckCard({ activity, geofenceEnabled, live, rad
                         </Button>
                     )}
                     <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1.5, textAlign: 'center' }}>
-                        {status || 'Scan the QR code shown at the venue, then take your attendance photo.'}
+                        {status || (
+                            <>
+                                Scan the QR code shown at the venue on the{' '}
+                                <MuiLink component={Link} href={route('participant.scanner')}>
+                                    Scanner
+                                </MuiLink>
+                                , then take your attendance photo.
+                            </>
+                        )}
                     </Typography>
                 </>
             ) : (

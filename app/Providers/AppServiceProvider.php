@@ -41,12 +41,12 @@ class AppServiceProvider extends ServiceProvider
 
         Gate::define('viewAdmin', fn (User $user) => $user->hasRole('Administrator'));
 
-        // activities (and their attendance): administrators, activity managers, and program heads (for their programs)
-        Gate::define('viewManagerAccess', fn (User $user) => $user->hasRole(['Administrator', 'Activity Manager', 'Program Head']));
+        // activities (and their attendance): administrators, activity organizers, and program heads (for their programs)
+        Gate::define('viewOrganizerAccess', fn (User $user) => $user->hasRole(['Administrator', 'Activity Organizer', 'Program Head']));
 
-        // participants, analytics and reports: activity managers only (administrators run the system:
+        // participants, analytics and reports: activity organizers only (administrators run the system:
         // users, programs, security, maintenance and logs)
-        Gate::define('viewActivityManager', fn (User $user) => $user->hasRole('Activity Manager'));
+        Gate::define('viewActivityOrganizer', fn (User $user) => $user->hasRole('Activity Organizer'));
 
         // Program Heads only read the attendance of their own program.
         Gate::define('viewProgramHead', fn (User $user) => $user->hasRole('Program Head'));
@@ -60,7 +60,7 @@ class AppServiceProvider extends ServiceProvider
                 return false;
             }
 
-            return $activity === null || (int) $activity->manager_id === (int) $user->id;
+            return $activity === null || (int) $activity->organizer_id === (int) $user->id;
         });
     }
 }

@@ -2,10 +2,10 @@ import ProgramActivityTable from '@/Components/Lists/ProgramActivityTable';
 import StatCard from '@/Components/Cards/StatCard';
 import ProgramPicker, { programLabel } from '@/Components/Inputs/ProgramPicker';
 import ValueList from '@/Components/Lists/ValueList';
-import HighRiskModal from '@/Components/Modals/HighRiskModal';
+import BelowThresholdModal from '@/Components/Modals/BelowThresholdModal';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
-import { alertThreshold, belowThreshold } from '@/utils/predictions';
+import { alertThreshold, belowThreshold } from '@/utils/rollingAverage';
 import { pct } from '@/utils/format';
 import Box from '@mui/material/Box';
 import { useState } from 'react';
@@ -13,9 +13,9 @@ import { useState } from 'react';
 /**
  * Program Head dashboard: attendance of the students in their programs, laid out like the admin dashboard.
  */
-export default function Dashboard({ programs, selectedProgram, summary, trend, needsAttention, activities, predictions }) {
+export default function Dashboard({ programs, selectedProgram, summary, trend, needsAttention, activities, analyses }) {
     const query = selectedProgram ? { program: selectedProgram } : {};
-    const [showRisk, setShowRisk] = useState(false);
+    const [showBelow, setShowBelow] = useState(false);
 
     return (
         <>
@@ -66,11 +66,11 @@ export default function Dashboard({ programs, selectedProgram, summary, trend, n
                     description="Share of expected attendances that were missed"
                 />
                 <StatCard
-                    label={`Below ${alertThreshold(predictions)}% Attendance`}
-                    value={belowThreshold(predictions).length}
+                    label={`Below ${alertThreshold(analyses)}% Attendance`}
+                    value={belowThreshold(analyses).length}
                     icon="warning"
-                    description={`Students whose moving average attendance is below ${alertThreshold(predictions)}% (rolling-average pipeline)`}
-                    onClick={() => setShowRisk(true)}
+                    description={`Students whose moving average attendance is below ${alertThreshold(analyses)}% (rolling-average pipeline)`}
+                    onClick={() => setShowBelow(true)}
                 />
             </Box>
 
@@ -94,13 +94,12 @@ export default function Dashboard({ programs, selectedProgram, summary, trend, n
 
             <ProgramActivityTable recent title="Recent Activities" list={activities} query={query} pageSize={5} sx={{ mt: 4 }} />
 
-            <HighRiskModal
-                mode="below"
-                title={`Students Below ${alertThreshold(predictions)}% Attendance`}
-                open={showRisk}
-                onClose={() => setShowRisk(false)}
-                predictions={predictions}
-                studentHref={(prediction) => route('program-head.students.analytics', prediction.user_id)}
+            <BelowThresholdModal
+                title={`Students Below ${alertThreshold(analyses)}% Attendance`}
+                open={showBelow}
+                onClose={() => setShowBelow(false)}
+                analyses={analyses}
+                studentHref={(analysis) => route('students.profile', { user: analysis.user_id, tab: 'analytics' })}
             />
         </>
     );

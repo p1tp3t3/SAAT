@@ -6,7 +6,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * Filters of the activities report (all optional): ?status, manager_id (administrators only).
+ * Filters of the activities report (all optional): ?status, organizer_id (administrators only).
  */
 class ActivityReportRequest extends FormRequest
 {
@@ -16,12 +16,12 @@ class ActivityReportRequest extends FormRequest
     {
         return [
             'status' => ['nullable', Rule::in(self::STATUSES)],
-            'manager_id' => ['nullable', 'integer', 'exists:users,id'],
+            'organizer_id' => ['nullable', 'integer', 'exists:users,id'],
         ];
     }
 
     public function attributes(): array
     {
-        return ['manager_id' => 'activity manager'];
+        return ['organizer_id' => 'activity organizer'];
     }
 }

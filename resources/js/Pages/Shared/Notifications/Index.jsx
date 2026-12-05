@@ -17,12 +17,12 @@ import Tabs from '@mui/material/Tabs';
 import { useState } from 'react';
 
 /**
- * All notifications of the last `lookbackDays` days (the bell only shows the latest few), with All / Unread tabs.
+ * The latest `pageLimit` notifications (the notifications table; the bell only shows the latest few), with All / Unread tabs.
  */
-export default function Index({ items, lookbackDays }) {
+export default function Index({ items, pageLimit }) {
     const { auth } = usePage().props;
     const [tab, setTab] = useState('all');
-    const { isUnread, countUnread, markAllRead } = useNotificationSeen(auth.user.id);
+    const { isUnread, countUnread, markAllRead } = useNotificationSeen();
     const confirm = useConfirm();
     const notify = useNotice();
     const [deleting, setDeleting] = useState(false);
@@ -53,17 +53,17 @@ export default function Index({ items, lookbackDays }) {
     const unread = countUnread(items);
     const shown = tab === 'unread' ? items.filter(isUnread) : items;
     // students get the phone bottom tab bar
-    const student = auth.user.is_participant && !auth.user.is_admin && !auth.user.is_manager && !auth.user.is_program_head;
+    const student = auth.user.is_participant && !auth.user.is_admin && !auth.user.is_organizer && !auth.user.is_program_head;
 
     return (
         <>
             <PageMeta title="Notifications" />
             <PageHeader
                 title="Notifications"
-                subtitle={`${unread ? `${unread} unread · ` : ''}From the last ${lookbackDays} days`}
+                subtitle={`${unread ? `${unread} unread · ` : ''}Your latest ${pageLimit} notifications`}
                 action={
                     <Stack direction="row" spacing={1}>
-                        <Button variant="outlined" size="small" onClick={() => markAllRead(items)} disabled={!unread} startIcon={<Icon name="check" className="h-4 w-4" />}>
+                        <Button variant="outlined" size="small" onClick={markAllRead} disabled={!unread} startIcon={<Icon name="check" className="h-4 w-4" />}>
                             Mark all as read
                         </Button>
                         <Button
@@ -94,7 +94,7 @@ export default function Index({ items, lookbackDays }) {
                         tab === 'unread' && items.length ? (
                             <NotificationEmpty title="No unread notifications" text="You have read everything." />
                         ) : (
-                            <NotificationEmpty title="No notifications yet" text="Attendance and upcoming activities will show up here." />
+                            <NotificationEmpty title="No notifications yet" text="Updates and alerts for your account will show up here." />
                         )
                     ) : (
                         <NotificationList list={shown} isUnread={isUnread} dense={false} sx={{ '& > :last-child': { borderBottom: 0 } }} />

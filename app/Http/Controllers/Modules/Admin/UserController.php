@@ -26,6 +26,7 @@ use App\Models\Semester;
 use App\Models\User;
 use App\Services\EnrollmentService;
 use App\Services\UserImportService;
+use App\Support\TermFilter;
 use App\Support\UserImportBatch;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -49,14 +50,18 @@ class UserController extends Controller
     public function index(UserIndexRequest $request): Response
     {
         // All users (or one role), but not the signed-in administrator: the table searches and pages them in the browser.
+        $term = TermFilter::fromRequest($request);
         $users = User::with(['roles', 'program', 'headedPrograms', 'currentEnrollment', 'profile'])
             ->withCount(User::LINKED_RECORDS)
             ->whereKeyNot($request->user()->id)
             ->when($request->validated('role'), fn ($query, $role) => $query->withRole($role))
-            ->when($request->validated('status'), fn ($query, $status) => $query->where('is_active', $status === 'active'))
+            ->when($request->validated('status'), fn ($query, $status) => $query->where('activate', $status === 'active'))
+            // the School Year / Semester dropdowns: the students enrolled in it (staff are left out then)
+            ->tap(fn ($query) => $term->students($query))
             ->get();
 
         return Inertia::render('Admin/Users/Index', [
+            ...$term->props(),
             'users' => UserResource::many($users),
             'filters' => array_filter($request->only('role', 'status')),
             'roles' => $this->roleOptions(),
@@ -79,9 +84,9 @@ class UserController extends Controller
 
         DB::transaction(function () use ($validated) {
             $user = User::create([
-                'name' => User::fullName($validated['first_name'], $validated['middle_name'] ?? null, $validated['last_name'], $validated['suffix'] ?? null),
                 'email' => $validated['email'],
                 'password' => $validated['password'],
+                'color' => $this->colorFor($validated),
             ]);
             $user->saveName($validated);
             $user->addRole($validated['role']);
@@ -130,7 +135,7 @@ class UserController extends Controller
         $validated = $request->validated();
 
         DB::transaction(function () use ($user, $validated) {
-            $user->update(['email' => $validated['email']]);
+            $user->update(['email' => $validated['email'], 'color' => $this->colorFor($validated, $user)]);
             $user->saveName($validated);
 
             if (! empty($validated['password'])) {
@@ -146,8 +151,20 @@ class UserController extends Controller
 
     /**
      * A Program Head holds several programs (program_ids) and no program of their own; a participant has one
-     * program (program_id); administrators and activity managers have none.
+     * program (program_id); administrators and activity organizers have none.
      */
+    /** The colour to save: the one chosen, else the role's (participants have none). */
+    private function colorFor(array $validated, ?User $user = null): ?string
+    {
+        if ($validated['role'] === 'Participant') {
+            return null;
+        }
+
+        return filled($validated['color'] ?? null)
+            ? strtolower($validated['color'])
+            : User::suggestedColor($validated['role'], $user?->id);
+    }
+
     private function savePrograms(User $user, array $validated): void
     {
         if ($validated['role'] === 'Program Head') {
@@ -175,11 +192,11 @@ class UserController extends Controller
     {
         abort_if($user->is($request->user()), 422, 'You cannot deactivate your own account.');
 
-        $user->forceFill(['is_active' => $request->boolean('active')])->save();
+        $user->forceFill(['activate' => $request->boolean('active')])->save();
 
         return response()->json([
-            'message' => $user->is_active ? "{$user->name}'s account is active." : "{$user->name}'s account is deactivated.",
-            'is_active' => $user->is_active,
+            'message' => $user->activate ? "{$user->name}'s account is active." : "{$user->name}'s account is deactivated.",
+            'activate' => $user->activate,
         ]);
     }
 

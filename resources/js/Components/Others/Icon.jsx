@@ -1,5 +1,6 @@
 import {
     AlarmClock,
+    List as ListIcon,
     IdCard,
     Layers,
     Mail,
@@ -66,6 +67,7 @@ import {
 const icons = {
     home: House,
     calendar: Calendar,
+    list: ListIcon,
     plus: Plus,
     minus: Minus,
     rotate: RotateCw,

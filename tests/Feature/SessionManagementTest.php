@@ -1,16 +1,16 @@
 <?php
 
 use App\Models\ActivityLog;
-use App\Models\SessionRevokeRequest;
 use App\Models\User;
 use App\Support\UserSessions;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * One device at a time for participants: a second device is refused at sign-in (LoginRequest), the participant
- * asks an administrator (SessionRevokeRequestStoreRequest), who signs the other device out (RevokeUserSessionsRequest).
+ * One device at a time for participants: a second device is refused at sign-in (LoginRequest); an administrator
+ * can sign the other device out on the Sessions page (RevokeUserSessionsRequest).
  */
 
 beforeEach(function () {
@@ -31,42 +31,28 @@ beforeEach(function () {
     ]);
 });
 
-it('signs a participant in on one device only and lets them ask the administrator for a sign-out', function () {
+it('signs a participant in on one device only, and lets the administrator sign the other device out', function () {
     ($this->signInElsewhere)($this->participant);
 
-    $response = $this->post(route('login'), ['email' => 'participant@campustrack.test', 'password' => 'Password123!']);
-    $response->assertSessionHasErrors(['email' => UserSessions::CONFLICT_MESSAGE])->assertSessionHas('session_conflict');
-    $token = session('session_conflict');
+    $this->post(route('login'), ['email' => 'participant@campustrack.test', 'password' => 'Password123!'])
+        ->assertSessionHasErrors(['email' => UserSessions::CONFLICT_MESSAGE]);
     $this->assertGuest();
     expect(ActivityLog::where('action', 'login.blocked')->where('user_id', $this->participant->id)->count())->toBe(1);
 
-    // a wrong or made-up token asks nothing
-    $this->post(route('session-requests.store'), ['token' => 'made-up'])->assertSessionHasErrors('token');
-    expect(SessionRevokeRequest::count())->toBe(0);
-
-    // the token that came with the refusal does (once per account: asking again updates it)
-    $this->post(route('session-requests.store'), ['token' => $token])->assertRedirect(route('login'))->assertSessionHas('status');
-    $this->post(route('session-requests.store'), ['token' => $token])->assertRedirect(route('login'));
-    expect(SessionRevokeRequest::pending()->where('user_id', $this->participant->id)->count())->toBe(1);
-
-    // the administrator sees it, with the device, and in the bell
+    // the administrator sees the device
     $this->actingAs($this->admin)->get(route('admin.sessions.index'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('Admin/Sessions/Index', false)
-            ->missing('requests')
             ->where('sessions', fn ($sessions) => collect($sessions)->contains(fn ($row) => $row['user']['id'] === $this->participant->id
-                && $row['asked'] === true
                 && $row['expires_in'] === '1 hour from now' // used a minute ago, ends after the 120-minute lifetime
                 && filled($row['expires_at'])
                 && $row['device'] === 'Chrome on Android'
+                && ! array_key_exists('asked', $row)
                 && ! str_contains(json_encode($row), 'phone-session'))));
-    $this->actingAs($this->admin)->get(route('notifications.index'))
-        ->assertInertia(fn (Assert $page) => $page->where('items', fn ($items) => collect($items)->contains('type', 'session')));
 
-    // and signs the other device out: its session ends, the request is approved
+    // and signs it out: its session ends
     $this->actingAs($this->admin)->deleteJson(route('admin.sessions.destroy', $this->participant))->assertOk();
     expect(DB::table('sessions')->where('user_id', $this->participant->id)->exists())->toBeFalse()
-        ->and(SessionRevokeRequest::first()->status)->toBe('approved')
         ->and(ActivityLog::where('action', 'admin.sessions.destroy')->exists())->toBeTrue();
 
     // nothing left to revoke (checked in the request)
@@ -92,25 +78,16 @@ it('does not block a sign-in for an expired session or for staff', function () {
     $this->assertAuthenticatedAs($this->admin);
 });
 
-it('refuses a request when the other device already signed out, and keeps session management for administrators', function () {
-    $token = UserSessions::requestToken($this->participant);
-    $this->post(route('session-requests.store'), ['token' => $token])
-        ->assertSessionHasErrors(['token' => 'Your account is no longer signed in on another device. You can sign in now.']);
-
+it('keeps session management for administrators, and no longer takes sign-out requests', function () {
     ($this->signInElsewhere)($this->participant);
-    $this->post(route('session-requests.store'), ['token' => $token])->assertSessionHasNoErrors();
-    expect(SessionRevokeRequest::pending()->count())->toBe(1);
 
     $this->actingAs($this->participant)->get(route('admin.sessions.index'))->assertForbidden();
     $this->actingAs($this->participant)->deleteJson(route('admin.sessions.destroy', $this->participant))->assertForbidden();
 
-    // the other device signed out by itself: the request leaves the bell
-    DB::table('sessions')->where('user_id', $this->participant->id)->delete();
-    $this->actingAs($this->admin)->get(route('notifications.index'))
-        ->assertInertia(fn (Assert $page) => $page->where('items', fn ($items) => ! collect($items)->contains('type', 'session')));
+    expect(Route::has('session-requests.store'))->toBeFalse();
 });
 
-it('signs in as JSON for the sign-in page: a success message and where to go, or the conflict token', function () {
+it('signs in as JSON for the sign-in page: a success message and where to go, or the conflict message', function () {
     $this->postJson(route('login'), ['email' => 'admin@campustrack.test', 'password' => 'Password123!'])
         ->assertOk()
         ->assertJson(['message' => 'Signed in successfully. Welcome back, '.$this->admin->name.'!', 'redirect' => route('dashboard')]);
@@ -121,10 +98,9 @@ it('signs in as JSON for the sign-in page: a success message and where to go, or
         ->assertUnprocessable()->assertJsonValidationErrors('email');
 
     ($this->signInElsewhere)($this->participant);
-    $token = $this->postJson(route('login'), ['email' => 'participant@campustrack.test', 'password' => 'Password123!'])
+    $this->postJson(route('login'), ['email' => 'participant@campustrack.test', 'password' => 'Password123!'])
         ->assertUnprocessable()
         ->assertJsonPath('errors.email.0', UserSessions::CONFLICT_MESSAGE)
-        ->json('session_conflict');
+        ->assertJsonMissingPath('session_conflict');
     $this->assertGuest();
-    expect(UserSessions::userFromToken($token)?->id)->toBe($this->participant->id);
 });

@@ -11,8 +11,10 @@ use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Models\Activity;
 use App\Models\Attendance;
 use App\Models\Program;
+use App\Models\User;
 use App\Services\ActivityImageService;
 use App\Support\Present;
+use App\Support\TermFilter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -28,13 +30,16 @@ class ActivityController extends Controller
     /** The activities (?view=archived: the archived ones instead). */
     public function index(Request $request): Response
     {
-        $isAdmin = $request->user()->hasRole('Administrator');
+        // administrators and activity organizers see every activity; program heads the ones they created
+        $seesAll = Activity::visibleToStaff($request->user());
         $archived = $request->query('view') === 'archived';
-        $mine = fn ($query) => $query->when(! $isAdmin, fn ($scoped) => $scoped->where('manager_id', $request->user()->id));
+        $mine = fn ($query) => $query->when(! $seesAll, fn ($scoped) => $scoped->where('organizer_id', $request->user()->id));
 
-        $activities = Activity::with('manager')
+        $term = TermFilter::fromRequest($request);
+        $activities = Activity::with('organizer')
             ->withCount('attendances')
             ->tap($mine)
+            ->tap(fn ($query) => $term->activities($query))
             ->when($archived, fn ($query) => $query->archived(), fn ($query) => $query->notArchived())
             ->latest($archived ? 'archived_at' : 'created_at')
             ->get();
@@ -47,15 +52,49 @@ class ActivityController extends Controller
             'activities' => ActivityResource::many($activities),
             'view' => $archived ? 'archived' : 'active',
             'archivedCount' => Activity::query()->tap($mine)->archived()->count(),
-            'scheduleActivities' => $this->scheduleActivities(null, $isAdmin ? null : $request->user()->id),
+            'scheduleActivities' => $this->scheduleActivities(),
             'programs' => $this->programOptions(),
+            'legend' => $this->calendarLegend(),
+            ...$term->props(),
         ]);
     }
 
-    public function create(): Response
+    /**
+     * The calendar's legend, by role (no names): administrators and activity organizers, each with their colours, then
+     * every program head on their own (labelled with the programs they head), as each has a colour of their own.
+     */
+    private function calendarLegend(): array
     {
+        $staff = User::query()->where('activate', true)->with(['roles', 'headedPrograms'])
+            ->whereHas('roles', fn ($query) => $query->whereIn('name', ['Administrator', 'Activity Organizer', 'Program Head']))
+            ->get();
+        $byRole = $staff->groupBy(fn (User $user) => $user->primaryRoleName());
+
+        $legend = collect(['Administrator', 'Activity Organizer'])
+            ->filter(fn (string $role) => $byRole->has($role))
+            ->map(fn (string $role) => ['key' => $role, 'role' => $role, 'label' => null, 'colors' => $byRole[$role]->map->displayColor()->unique()->values()->all()]);
+
+        $heads = ($byRole['Program Head'] ?? collect())
+            ->map(fn (User $user) => [
+                'key' => 'head-'.$user->id,
+                'role' => 'Program Head',
+                'label' => $user->headedPrograms->pluck('abbreviation')->sort()->implode(', ') ?: null,
+                'colors' => [$user->displayColor()],
+            ])
+            ->sortBy('label');
+
+        return $legend->concat($heads)->values()->all();
+    }
+
+    /** The full-page create form (?date=Y-m-d: it starts on that date). */
+    public function create(Request $request): Response
+    {
+        $date = (string) $request->query('date', '');
+
         return Inertia::render('Shared/Activities/Create', [
             'programs' => $this->programOptions(),
+            'scheduleActivities' => $this->scheduleActivities(),
+            'initialDate' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) && strtotime($date) !== false && $date >= now()->toDateString() ? $date : null,
         ]);
     }
 
@@ -65,16 +104,14 @@ class ActivityController extends Controller
 
         $validated['program_scope'] = $validated['program_scope'] ?? 'all';
 
-        $validated['manager_id'] = $request->user()->id;
+        $validated['organizer_id'] = $request->user()->id;
         $validated['check_in_window_minutes'] = $validated['check_in_window_minutes'] ?? 30;
         $validated['check_out_window_minutes'] = $validated['check_out_window_minutes'] ?? 30;
-        $validated['program_ids'] = $validated['program_scope'] === 'specific'
-            ? array_values(array_unique(array_map('intval', $validated['program_ids'])))
-            : null;
         $validated['year_levels'] = $this->yearLevels($validated);
 
         $activity = DB::transaction(function () use ($validated, $request, $images) {
             $activity = Activity::create($this->activityAttributes($validated));
+            $activity->syncPrograms($validated['program_ids'] ?? []);
             $activity->syncSchedule($images->withVenuePhotos($activity, $request->scheduleDays(), []));
 
             return $activity;
@@ -86,10 +123,10 @@ class ActivityController extends Controller
 
     public function show(Activity $activity): Response
     {
-        $this->authorizeManagerAccess($activity);
+        $this->authorizeActivityView($activity);
 
         $activity = $this->syncStatusBySchedule($activity);
-        $activity->load('manager');
+        $activity->load('organizer');
 
         $attendanceLogs = Attendance::where('activity_id', $activity->id)
             ->with('user')
@@ -110,7 +147,7 @@ class ActivityController extends Controller
 
     public function edit(Activity $activity): Response
     {
-        $this->authorizeManagerAccess($activity);
+        $this->authorizeOrganizerAccess($activity);
 
         return Inertia::render('Shared/Activities/Edit', [
             'activity' => ActivityResource::one($activity),
@@ -126,9 +163,6 @@ class ActivityController extends Controller
         $validated['program_scope'] = $validated['program_scope'] ?? $activity->program_scope ?? 'all';
         $validated['check_in_window_minutes'] = $validated['check_in_window_minutes'] ?? $activity->check_in_window_minutes ?? 30;
         $validated['check_out_window_minutes'] = $validated['check_out_window_minutes'] ?? $activity->check_out_window_minutes ?? 30;
-        $validated['program_ids'] = $validated['program_scope'] === 'specific'
-            ? array_values(array_unique(array_map('intval', $validated['program_ids'])))
-            : null;
         $validated['year_levels'] = $this->yearLevels($validated);
 
         // the venue photos the days had (a day keeps its photo unless it is replaced or removed)
@@ -136,6 +170,7 @@ class ActivityController extends Controller
 
         DB::transaction(function () use ($activity, $validated, $request, $images, $previousPhotos) {
             $activity->update($this->activityAttributes($validated));
+            $activity->syncPrograms($validated['program_ids'] ?? []);
             $activity->syncSchedule($images->withVenuePhotos($activity, $request->scheduleDays(), $previousPhotos));
         });
         $images->deleteUnusedVenuePhotos($activity, array_values($previousPhotos));
@@ -150,7 +185,7 @@ class ActivityController extends Controller
      */
     public function destroy(Activity $activity, ActivityImageService $images): RedirectResponse|JsonResponse
     {
-        $this->authorizeManagerAccess($activity);
+        $this->authorizeOrganizerAccess($activity);
 
         $records = $activity->attendances()->count();
         if ($records > 0) {
@@ -172,7 +207,7 @@ class ActivityController extends Controller
     /** Brings an archived activity back to the activity lists. */
     public function restore(Activity $activity): RedirectResponse|JsonResponse
     {
-        $this->authorizeManagerAccess($activity);
+        $this->authorizeOrganizerAccess($activity);
 
         $activity->update(['archived_at' => null]);
 
@@ -212,7 +247,7 @@ class ActivityController extends Controller
     /** Sets the status of one day (or, cancelling the whole activity, of each day not completed yet). */
     protected function setStatus(Request $request, Activity $activity, string $status, string $done): RedirectResponse|JsonResponse
     {
-        $this->authorizeManagerAccess($activity);
+        $this->authorizeOrganizerAccess($activity);
 
         if ($request->filled('day')) {
             $day = $activity->days()->first(fn ($item) => $item->dateString() === (string) $request->input('day'));
@@ -292,8 +327,8 @@ class ActivityController extends Controller
         abort_unless(in_array($kind, ActivityImageService::KINDS, true), 404);
 
         $user = $request->user();
-        $allowed = $user->hasRole(['Administrator', 'Activity Manager'])
-            || (int) $activity->manager_id === (int) $user->id
+        $allowed = $user->hasRole(['Administrator', 'Activity Organizer'])
+            || (int) $activity->organizer_id === (int) $user->id
             || ($user->hasRole('Program Head') && Activity::query()->forPrograms($user->headedProgramIds())->whereKey($activity->id)->exists())
             || $activity->isEligibleFor($user);
         abort_unless($allowed, 403);
@@ -308,13 +343,13 @@ class ActivityController extends Controller
     }
 
     /**
-     * The activity's own columns from the form (its dates and places are saved with its days, and the
-     * images are files).
+     * The activity's own columns from the form (its programs are saved in activity_program, its dates and
+     * places with its days, and the images are files).
      */
     private function activityAttributes(array $validated): array
     {
         return collect($validated)->only([
-            'title', 'description', 'manager_id', 'max_participants', 'program_scope', 'program_ids', 'year_levels',
+            'title', 'description', 'organizer_id', 'program_scope', 'year_levels',
         ])->all();
     }
 }

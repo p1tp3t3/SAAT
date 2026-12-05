@@ -2,7 +2,7 @@ import AttendanceResultDialog from '@/Components/Modals/AttendanceResultDialog';
 import FaceCaptureModal from '@/Components/Modals/FaceCaptureModal';
 import LocationFailedDialog from '@/Components/Modals/LocationFailedDialog';
 import { attendanceService } from '@/Services/Attendance/AttendanceService';
-import { currentPosition, distanceInMeters, locationErrorMessage, locationVerdict } from '@/utils/geo';
+import { bestPosition, distanceInMeters, locationErrorMessage, locationVerdict } from '@/utils/geo';
 import { playBeep } from '@/utils/sound';
 import { usePage } from '@inertiajs/react';
 import Box from '@mui/material/Box';
@@ -61,7 +61,8 @@ export default function useQrCheckIn({ activities = [], maxGpsAccuracy = 100, on
         setChecking({ title, text: 'Getting your location...' });
         let location = null;
         try {
-            location = await currentPosition();
+            // the best reading over a few seconds (the first one is often a rough network fix)
+            location = await bestPosition();
         } catch (error) {
             if (geofenced || !activity) {
                 fail(locationErrorMessage(error));

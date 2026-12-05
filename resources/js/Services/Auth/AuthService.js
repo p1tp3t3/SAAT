@@ -6,7 +6,7 @@ import Service from '@/Services/Service';
 export default class AuthService extends Service {
     /**
      * Signs in: { email, password, remember }. Resolves with { message, redirect }; a refused sign-in is a
-     * ServiceError (422: errors, and data.session_conflict when the account is signed in on another device).
+     * ServiceError (422: errors).
      */
     login(data) {
         return this.sendPostData('login', {}, data);

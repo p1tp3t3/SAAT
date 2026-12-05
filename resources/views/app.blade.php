@@ -7,8 +7,8 @@
 
         <title inertia>{{ config('app.name', 'SAAT') }}</title>
 
-        <link rel="icon" href="/favicon.ico" sizes="any">
-        <link rel="icon" type="image/png" href="/images/favicon.png">
+        <link rel="icon" href="/favicon.ico?v=2" sizes="any">
+        <link rel="icon" type="image/png" href="/images/favicon.png?v=2">
         <link rel="apple-touch-icon" href="/images/logo.png">
 
         <!-- Fonts -->

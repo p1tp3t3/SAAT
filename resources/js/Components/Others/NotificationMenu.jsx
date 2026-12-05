@@ -1,7 +1,8 @@
 import NotificationList, { NotificationEmpty } from '@/Components/Lists/NotificationList';
 import Icon from '@/Components/Others/Icon';
 import useNotificationSeen from '@/Hooks/useNotificationSeen';
-import { Link, usePage } from '@inertiajs/react';
+import { notificationService } from '@/Services/Notification/NotificationService';
+import { Link, router, usePage } from '@inertiajs/react';
 import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -11,19 +12,32 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 /**
  * The header bell: a red badge with the unread count, opening a panel under it with the latest notifications
- * and a "View all notifications" link to the notifications page. Read state is shared with that page.
+ * and a "View all notifications" link to the notifications page. Read state is shared with that page. New ones
+ * arrive live over Reverb (App\Events\NotificationEvent on the user's private channel).
  */
 export default function NotificationMenu() {
-    const { auth, notifications = [] } = usePage().props;
+    const { auth, notifications = [], notificationsUnread = 0 } = usePage().props;
     const [anchor, setAnchor] = useState(null);
     const [tab, setTab] = useState('all');
-    const { isUnread, countUnread, markAllRead } = useNotificationSeen(auth?.user?.id);
+    const { isUnread, markAllRead } = useNotificationSeen();
 
-    const unread = countUnread(notifications);
+    // live: when something new is notified to this user (Reverb), the bell (and the notifications page) refresh
+    useEffect(() => {
+        if (!auth?.user?.id) {
+            return undefined;
+        }
+        const stop = notificationService.onNotification(auth.user.id, () =>
+            router.reload({ only: route().current('notifications.index') ? ['notifications', 'notificationsUnread', 'items'] : ['notifications', 'notificationsUnread'] }),
+        );
+        return () => stop?.();
+    }, [auth?.user?.id]);
+
+    // every unread one (the bell lists only the latest)
+    const unread = notificationsUnread;
     const close = () => setAnchor(null);
     const shown = tab === 'unread' ? notifications.filter(isUnread) : notifications;
 
@@ -60,7 +74,7 @@ export default function NotificationMenu() {
                             {unread ? `${unread} unread` : 'You are all caught up'}
                         </Typography>
                     </Box>
-                    <Button size="small" onClick={() => markAllRead(notifications)} disabled={!unread} startIcon={<Icon name="check" className="h-4 w-4" />}>
+                    <Button size="small" onClick={markAllRead} disabled={!unread} startIcon={<Icon name="check" className="h-4 w-4" />}>
                         Mark all as read
                     </Button>
                 </Box>
@@ -79,7 +93,7 @@ export default function NotificationMenu() {
                     tab === 'unread' && notifications.length ? (
                         <NotificationEmpty title="No unread notifications" text="You have read everything." />
                     ) : (
-                        <NotificationEmpty title="No notifications yet" text="Attendance and upcoming activities will show up here." />
+                        <NotificationEmpty title="No notifications yet" text="Updates and alerts for your account will show up here." />
                     )
                 ) : (
                     <NotificationList list={shown} isUnread={isUnread} onSelect={close} sx={{ overflowY: 'auto' }} />

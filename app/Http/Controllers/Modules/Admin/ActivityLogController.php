@@ -31,7 +31,7 @@ class ActivityLogController extends Controller
             ->when($filters['search'] ?? null, fn (Builder $query, string $search) => $query->where(fn (Builder $match) => $match
                 ->where('description', 'like', "%{$search}%")
                 ->orWhere('ip_address', 'like', "%{$search}%")
-                ->orWhereHas('user', fn (Builder $user) => $user->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))));
+                ->orWhereHas('user', fn (Builder $user) => $user->whereNameOrEmailLike($search))));
 
         return Inertia::render('Admin/ActivityLogs/Index', [
             'entries' => ActivityLogResource::many((clone $query)->latest('created_at')->latest('id')->limit(self::LIMIT)->get()),
@@ -39,10 +39,11 @@ class ActivityLogController extends Controller
             'limit' => self::LIMIT,
             'filters' => $filters,
             'categories' => collect(Log::CATEGORIES)->map(fn (string $label, string $value) => ['value' => $value, 'label' => $label])->values(),
-            'today' => [
-                'changes' => ActivityLog::whereDate('created_at', today())->where('category', '!=', 'auth')->count(),
-                'sign_ins' => ActivityLog::whereDate('created_at', today())->where('action', 'login')->count(),
-                'failed_sign_ins' => ActivityLog::whereDate('created_at', today())->whereIn('action', ['login.failed', 'login.refused'])->count(),
+            // overall: every entry in the log
+            'totals' => [
+                'changes' => ActivityLog::where('category', '!=', 'auth')->count(),
+                'sign_ins' => ActivityLog::where('action', 'login')->count(),
+                'failed_sign_ins' => ActivityLog::whereIn('action', ['login.failed', 'login.refused'])->count(),
             ],
         ]);
     }

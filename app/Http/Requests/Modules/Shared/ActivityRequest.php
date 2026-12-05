@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Modules\Shared;
 
-use App\Support\AppSettings;
+use App\Models\Activity;
+use App\Models\Program;
+use App\Support\AudienceConflicts;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -33,11 +35,6 @@ abstract class ActivityRequest extends FormRequest
      */
     protected function prepareForValidation(): void
     {
-        // left blank: the default maximum participants from the Settings page
-        if ($this->input('max_participants') === null || trim((string) $this->input('max_participants')) === '') {
-            $this->merge(['max_participants' => AppSettings::maxParticipantsDefault()]);
-        }
-
         $days = $this->scheduleInput();
         if ($days === []) {
             return;
@@ -144,7 +141,6 @@ abstract class ActivityRequest extends FormRequest
             'schedule.*.geofence_radius' => ['nullable', 'integer', 'min:'.self::MIN_RADIUS, 'max:'.self::MAX_RADIUS],
             'schedule.*.venue_photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'schedule.*.remove_venue_photo' => ['nullable', 'boolean'],
-            'max_participants' => ['nullable', 'integer', 'min:1'],
             // poster and venue photo (optional images, up to 5 MB); remove_* clears the saved one
             'poster' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'venue_photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
@@ -215,7 +211,6 @@ abstract class ActivityRequest extends FormRequest
             'start_date' => 'start time',
             'end_date' => 'end time',
             'geofence_radius' => 'geofence radius',
-            'max_participants' => 'maximum participants',
             'program_ids' => 'programs',
             'program_ids.*' => 'program',
             'year_levels' => 'year levels',
@@ -224,7 +219,9 @@ abstract class ActivityRequest extends FormRequest
     }
 
     /**
-     * Each day ends after it starts. Activities may share a time: several can run at once.
+     * Each day ends after it starts. On a day, an activity may only be for the year levels of its programs that no
+     * other activity covers that day (AudienceConflicts): whoever schedules first holds them, for everyone (activity
+     * organizers, program heads and administrators alike).
      */
     public function after(): array
     {
@@ -245,6 +242,25 @@ abstract class ActivityRequest extends FormRequest
                     if ($day['ends_at'] <= $day['starts_at']) {
                         $validator->errors()->add($this->filled('schedule') ? 'schedule' : 'end_date', ($label ?? 'The activity').': the end time must be after the start time.');
                     }
+                }
+            },
+            // checked last: a day with a wrong time is reported first
+            function (Validator $validator): void {
+                if ($validator->errors()->hasAny(['start_date', 'end_date', 'schedule', 'schedule.*', 'program_ids', 'program_ids.*', 'year_levels', 'year_levels.*'])) {
+                    return;
+                }
+
+                $current = $this->route('activity');
+                $conflicts = AudienceConflicts::find(
+                    AudienceConflicts::dates($this->scheduleDays())->all(),
+                    // every program, or its own ones
+                    $this->input('program_scope', 'all') === 'specific' ? array_map('intval', (array) $this->input('program_ids', [])) : Program::pluck('id')->map(fn ($id) => (int) $id)->all(),
+                    array_map('intval', (array) $this->input('year_levels', [])),
+                    $current instanceof Activity ? $current->id : null,
+                );
+
+                foreach ($conflicts as $date => $conflict) {
+                    $validator->errors()->add('schedule', AudienceConflicts::message($date, $conflict));
                 }
             },
         ];

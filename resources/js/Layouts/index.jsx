@@ -3,7 +3,7 @@ import AuthSplitLayout from '@/Layouts/AuthSplitLayout';
 import GuestLayout from '@/Layouts/GuestLayout';
 
 /** Pages that draw the whole screen themselves (no layout). */
-const STANDALONE = ['Landing/Index'];
+const STANDALONE = ['Landing/Index', 'Shared/Attendance/Kiosk'];
 
 /**
  * The layout for a page, chosen once here (app.jsx) instead of each page wrapping itself.

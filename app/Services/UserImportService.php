@@ -206,7 +206,6 @@ class UserImportService
         try {
             DB::transaction(function () use ($row, $programId, $participantRole, $yearLevel): void {
                 $user = User::create([
-                    'name' => User::fullName($row['first_name'], $row['middle_name'] ?? null, $row['last_name'], $row['suffix'] ?? null),
                     'email' => $row['email'],
                     'password' => Hash::make(self::DEFAULT_PASSWORD),
                 ]);

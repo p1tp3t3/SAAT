@@ -28,7 +28,7 @@ class ActivityReportResource extends Resource
         return [
             'id' => $this->resource->getRouteKey(),
             'title' => $this->title,
-            'manager' => $this->manager?->name ?? 'Unknown',
+            'organizer' => $this->organizer?->name ?? 'Unknown',
             'status' => ucfirst($this->status),
             'expected' => $this->performance['expected'] ?? 0,
             'attendances_count' => $this->attendances_count,

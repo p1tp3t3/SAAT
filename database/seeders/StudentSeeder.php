@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\Hash;
  *
  *   php artisan db:seed --class=StudentSeeder
  *
- * Accounts: student0001@campustrack.test ... student0100@campustrack.test (password: Password123!).
+ * Accounts: student0001@campustrack.test ... student0100@campustrack.test (password: Password123!), each with
+ * an ID number (users.id_number: the year they entered and their number, e.g. 2024-00012) and their name on the profile.
  * Same names on every run (fixed seed); students that already exist are skipped.
  */
 class StudentSeeder extends Seeder
@@ -25,6 +26,9 @@ class StudentSeeder extends Seeder
     public const EMAIL = 'student%04d@campustrack.test';
 
     public const PASSWORD = 'Password123!';
+
+    /** "2024-00012": the year the student entered (from their year level) and their number. */
+    public const ID_NUMBER = '%d-%05d';
 
     private const SEED = 42;
 
@@ -60,9 +64,11 @@ class StudentSeeder extends Seeder
             $yearLevel = intdiv($number - 1, count(self::PROGRAMS)) % 4 + 1;
 
             $user = User::create([
-                'name' => "$first $last",
                 'email' => $email,
+                // a 1st year entered this school year, a 4th year three years before
+                'id_number' => sprintf(self::ID_NUMBER, $semester->schoolYear->start_date->year - ($yearLevel - 1), $number),
                 'password' => $password,
+                'activate' => true,
                 'email_verified_at' => now(),
             ]);
             $user->profile()->create(['first_name' => $first, 'last_name' => $last]);

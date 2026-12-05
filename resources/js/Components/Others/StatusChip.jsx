@@ -11,16 +11,13 @@ const tones = {
     cancelled: 'error',
     // attendance
     present: 'success',
+    late: 'warning',
     attended: 'primary',
     absent: 'error',
     // import rows
     ready: 'success',
     duplicate: 'warning',
     invalid: 'error',
-    // prediction risk
-    low: 'success',
-    moderate: 'warning',
-    high: 'error',
 };
 
 /**

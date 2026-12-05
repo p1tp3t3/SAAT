@@ -1,5 +1,5 @@
 import SectionCard from '@/Components/Cards/SectionCard';
-import ActivityLinkList from '@/Components/Lists/ActivityLinkList';
+import UpcomingActivityCard from '@/Components/Cards/UpcomingActivityCard';
 import BottomNav from '@/Components/Others/BottomNav';
 import PageMeta from '@/Components/Others/PageMeta';
 import useQrCheckIn from '@/Hooks/useQrCheckIn';
@@ -54,14 +54,14 @@ export default function Scanner({ activities, maxGpsAccuracy }) {
                     </Typography>
                 </SectionCard>
 
-                <SectionCard title="Active Activities" subtitle={`${activities.length} available`}>
-                    <ActivityLinkList
-                        list={activities}
-                        detail={(activity) => activity.start_time}
-                        hrefFor={(activity) => route('participant.activities.show', activity.id)}
-                        empty="No active activities at the moment."
-                    />
-                </SectionCard>
+                {/* the activity happening now (or next) as a hero, the others below it */}
+                <UpcomingActivityCard
+                    activities={activities}
+                    limit={activities.length}
+                    title="Active Activities"
+                    empty="No active activities at the moment."
+                    sx={{ height: 'auto' }}
+                />
             </Box>
             {checkIn.dialogs}
             <BottomNav active="scanner" hideFrom="lg" />

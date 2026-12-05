@@ -19,7 +19,7 @@ beforeEach(function () {
     $this->withoutVite();
     $this->seed(DatabaseSeeder::class);
 
-    $this->manager = User::where('email', 'organizer@campustrack.test')->first();
+    $this->organizer = User::where('email', 'organizer@campustrack.test')->first();
     $this->participant = User::where('email', 'participant@campustrack.test')->first();
     $this->program = Program::where('abbreviation', 'BSIT')->firstOrFail();
     $this->participant->setProgram($this->program->id);
@@ -32,7 +32,7 @@ beforeEach(function () {
 });
 
 it('creates an activity of several days, each with its own schedule', function () {
-    $this->actingAs($this->manager)->post(route('admin.activities.store'), [
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
         'title' => 'Sports Fest',
         ...campusPin(),
         'schedule' => [($this->day)(3, '08:00', '12:00'), ($this->day)(4, '13:00', '17:00'), ($this->day)(5, '09:00', '11:30')],
@@ -49,7 +49,7 @@ it('creates an activity of several days, each with its own schedule', function (
         ->and($activity->end_date->format('Y-m-d H:i'))->toBe(now()->addDays(5)->format('Y-m-d').' 11:30');
 
     // the activity page lists the days
-    $this->actingAs($this->manager)->get(route('admin.activities.show', $activity))
+    $this->actingAs($this->organizer)->get(route('admin.activities.show', $activity))
         ->assertInertia(fn (Assert $page) => $page->has('activity.schedule', 3)->where('activity.schedule.1.start_time', '13:00'));
 
     // each day has its own QR code
@@ -57,7 +57,7 @@ it('creates an activity of several days, each with its own schedule', function (
     expect($codes->filter()->unique())->toHaveCount(3);
 
     // editing replaces the days
-    $this->actingAs($this->manager)->put(route('admin.activities.update', $activity), [
+    $this->actingAs($this->organizer)->put(route('admin.activities.update', $activity), [
         'title' => 'Sports Fest',
         'status' => 'pending',
         ...campusPin(),
@@ -71,31 +71,34 @@ it('creates an activity of several days, each with its own schedule', function (
 
 it('checks every day for a valid time, and lets activities share a time', function () {
     // another activity on the second day, 14:00 to 16:00
-    $other = makeActivity(['title' => 'Seminar', 'manager_id' => $this->manager->id, 'status' => 'pending', 'qr_code' => 'seminar', 'start_date' => now(), 'end_date' => now()]);
+    $other = makeActivity(['title' => 'Seminar', 'organizer_id' => $this->organizer->id, 'status' => 'pending', 'qr_code' => 'seminar', 'start_date' => now(), 'end_date' => now(), 'year_levels' => [4]]);
     $other->syncSchedule([[
         'date' => now()->addDays(4)->format('Y-m-d'),
         'starts_at' => now()->addDays(4)->format('Y-m-d').' 14:00:00',
         'ends_at' => now()->addDays(4)->format('Y-m-d').' 16:00:00',
     ]]);
 
-    $this->actingAs($this->manager)->post(route('admin.activities.store'), [
+    // the same afternoon, for the other year levels
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
         'title' => 'Same afternoon',
+        'year_levels' => [1, 2, 3],
         ...campusPin(),
         'schedule' => [($this->day)(3, '08:00', '12:00'), ($this->day)(4, '13:00', '17:00')],
     ])->assertSessionHasNoErrors();
 
-    $this->actingAs($this->manager)->post(route('admin.activities.store'), [
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
         'title' => 'Backwards',
         ...campusPin(),
         'schedule' => [($this->day)(3, '12:00', '08:00'), ($this->day)(6, '08:00', '09:00')],
     ])->assertSessionHasErrors(['schedule' => 'Day 1 ('.now()->addDays(3)->format('M d').'): the end time must be after the start time.']);
 
-    // a morning on the second day does not overlap the seminar
-    $this->actingAs($this->manager)->post(route('admin.activities.store'), [
-        'title' => 'Fits',
+    // every day is checked: the seminar holds the 4th Year on day 4, whatever the time
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
+        'title' => 'Taken',
+        'year_levels' => [4],
         ...campusPin(),
-        'schedule' => [($this->day)(3, '08:00', '12:00'), ($this->day)(4, '08:00', '12:00')],
-    ])->assertSessionHasNoErrors();
+        'schedule' => [($this->day)(5, '08:00', '12:00'), ($this->day)(4, '08:00', '10:00')],
+    ])->assertSessionHasErrors(['schedule' => now()->addDays(4)->format('M d').' is already taken by “Seminar” for 4th Year of every program. No year level is open that day: choose another date.']);
 });
 
 it('takes attendance on each day of the activity', function () {
@@ -103,7 +106,7 @@ it('takes attendance on each day of the activity', function () {
 
     // day 1 was yesterday, day 2 is running now
     $activity = makeActivity([
-        'title' => 'Training', 'manager_id' => $this->manager->id, 'status' => 'active', 'qr_code' => 'training', 'start_date' => now(), 'end_date' => now(),
+        'title' => 'Training', 'organizer_id' => $this->organizer->id, 'status' => 'active', 'qr_code' => 'training', 'start_date' => now(), 'end_date' => now(),
         'program_scope' => 'specific', 'program_ids' => [$this->program->id],
     ]);
     $activity->syncSchedule([
@@ -141,7 +144,7 @@ it('takes attendance on each day of the activity', function () {
 
 it('counts each ended day as an expected attendance', function () {
     $activity = makeActivity([
-        'title' => 'Camp', 'manager_id' => $this->manager->id, 'status' => 'completed', 'qr_code' => 'camp', 'start_date' => now(), 'end_date' => now(),
+        'title' => 'Camp', 'organizer_id' => $this->organizer->id, 'status' => 'completed', 'qr_code' => 'camp', 'start_date' => now(), 'end_date' => now(),
         'program_scope' => 'specific', 'program_ids' => [$this->program->id],
     ]);
     $activity->syncSchedule(collect([4, 3, 2])->map(fn (int $ago) => [
@@ -170,7 +173,7 @@ it('holds each day at its own place and checks in against the pin of that day', 
     $campus = campusPin();
     $sportsComplex = ['latitude' => 6.9187400, 'longitude' => 122.0760300];
 
-    $this->actingAs($this->manager)->post(route('admin.activities.store'), [
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
         'title' => 'Two Venues',
         'separate_locations' => 1,
         'schedule' => [
@@ -189,7 +192,7 @@ it('holds each day at its own place and checks in against the pin of that day', 
         ->and($activity->hasSeveralPlaces())->toBeTrue();
 
     // every day needs its pin
-    $this->actingAs($this->manager)->post(route('admin.activities.store'), [
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
         'title' => 'No Pin',
         'separate_locations' => 1,
         'schedule' => [[...($this->day)(3, '08:00', '12:00'), 'location' => 'Somewhere']],
@@ -207,7 +210,7 @@ it('holds each day at its own place and checks in against the pin of that day', 
 
 it('keeps a status for each day: one day can be cancelled while the others run', function () {
     $activity = makeActivity([
-        'title' => 'Seminar Series', 'manager_id' => $this->manager->id, 'qr_code' => 'series', 'start_date' => now(), 'end_date' => now(),
+        'title' => 'Seminar Series', 'organizer_id' => $this->organizer->id, 'qr_code' => 'series', 'start_date' => now(), 'end_date' => now(),
     ]);
     $activity->syncSchedule([
         ['date' => now()->format('Y-m-d'), 'starts_at' => now()->subMinutes(10), 'ends_at' => now()->addHour()],
@@ -215,13 +218,13 @@ it('keeps a status for each day: one day can be cancelled while the others run',
     ]);
 
     // opening the page moves each day by its own times: today runs, tomorrow waits
-    $this->actingAs($this->manager)->get(route('admin.activities.show', $activity))
+    $this->actingAs($this->organizer)->get(route('admin.activities.show', $activity))
         ->assertInertia(fn (Assert $page) => $page->where('activity.status', 'active')
             ->where('activity.schedule.0.status', 'active')
             ->where('activity.schedule.1.status', 'pending'));
 
     // cancel only tomorrow
-    $this->actingAs($this->manager)->postJson(route('admin.activities.cancel', $activity), ['day' => now()->addDay()->format('Y-m-d')])
+    $this->actingAs($this->organizer)->postJson(route('admin.activities.cancel', $activity), ['day' => now()->addDay()->format('Y-m-d')])
         ->assertOk()
         ->assertJson(['message' => 'Day 2 ('.now()->addDay()->format('M d').') cancelled!', 'status' => 'active']);
     $days = $activity->fresh()->days();
@@ -240,6 +243,6 @@ it('keeps a status for each day: one day can be cancelled while the others run',
         ->and(Activity::query()->status('completed')->whereKey($activity->id)->exists())->toBeTrue();
 
     // cancelling the whole activity cancels only the days not completed
-    $this->actingAs($this->manager)->postJson(route('admin.activities.cancel', $activity))->assertOk()->assertJson(['status' => 'completed']);
+    $this->actingAs($this->organizer)->postJson(route('admin.activities.cancel', $activity))->assertOk()->assertJson(['status' => 'completed']);
     expect($activity->fresh()->days()->pluck('status')->all())->toBe(['completed', 'cancelled']);
 });

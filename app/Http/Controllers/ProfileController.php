@@ -46,9 +46,10 @@ class ProfileController extends Controller
         $user = $request->user();
         $old = $user->avatarPath();
 
-        // the file goes in avatars/; only its name is saved
+        // the file goes in avatars/; only its name is saved (on the profile)
         $path = $request->file('photo')->store(User::AVATAR_DIRECTORY, self::DISK);
-        $user->forceFill(['avatar' => basename($path)])->save();
+        $user->profile()->updateOrCreate(['user_id' => $user->id], ['avatar' => basename($path)]);
+        $user->unsetRelation('profile');
         if ($old) {
             Storage::disk(self::DISK)->delete($old);
         }
@@ -60,9 +61,9 @@ class ProfileController extends Controller
     public function destroyPhoto(Request $request): JsonResponse
     {
         $user = $request->user();
-        if ($user->avatar) {
+        if ($user->profile?->avatar) {
             Storage::disk(self::DISK)->delete($user->avatarPath());
-            $user->forceFill(['avatar' => null])->save();
+            $user->profile->update(['avatar' => null]);
         }
 
         return response()->json(['message' => 'Profile picture removed.', 'avatar_url' => null]);

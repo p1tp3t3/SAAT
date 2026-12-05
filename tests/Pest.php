@@ -53,7 +53,8 @@ expect()->extend('toBeOne', function () {
 function makeActivity(array $attributes): Activity
 {
     $day = ['start_date', 'end_date', 'qr_code', 'status', 'location', 'latitude', 'longitude', 'geofence_radius', 'geofence_enabled'];
-    $activity = Activity::create(collect($attributes)->except($day)->all());
+    $activity = Activity::create(collect($attributes)->except([...$day, 'program_ids'])->all());
+    $activity->syncPrograms($attributes['program_ids'] ?? []);
 
     if (isset($attributes['start_date'])) {
         $start = Carbon::parse($attributes['start_date']);

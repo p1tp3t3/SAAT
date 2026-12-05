@@ -22,6 +22,8 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RoleSeeder::class,
             ProgramSeeder::class,
+            // the first school year and its semesters (later ones are added on their own)
+            SchoolYearSeeder::class,
             UserSeeder::class,
         ]);
 

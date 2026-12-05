@@ -25,7 +25,7 @@ class AuthUserResource extends Resource
             'roles' => $this->roles->pluck('name')->values(),
             'role' => $this->primaryRoleName(),
             'is_admin' => $this->hasRole('Administrator'),
-            'is_manager' => $this->hasRole('Activity Manager'),
+            'is_organizer' => $this->hasRole('Activity Organizer'),
             'is_program_head' => $this->hasRole('Program Head'),
             'is_participant' => $this->hasRole('Participant'),
             'program' => $this->program?->only(['id', 'program_name', 'abbreviation']),

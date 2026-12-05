@@ -34,7 +34,11 @@ class ScheduleActivityResource extends Resource
             'title' => $activity->title,
             'start' => Present::date($day->starts_at, 'Y-m-d\TH:i'),
             'end' => Present::date($day->ends_at, 'Y-m-d\TH:i'),
+            'date' => $day->dateString(),
             'status' => $day->status,
+            // who it is for: its programs (empty: every program) and year levels (empty: every year level)
+            'program_ids' => $activity->programIds(),
+            'year_levels' => $activity->yearLevels(),
         ];
     }
 }

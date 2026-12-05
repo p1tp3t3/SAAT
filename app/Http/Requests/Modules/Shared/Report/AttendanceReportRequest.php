@@ -7,20 +7,20 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * Filters of the attendance report and its CSV export (all optional):
+ * Filters of the attendance report and its PDF export (all optional):
  * ?activity_id, program_id, status, method, date_from, date_to.
  */
 class AttendanceReportRequest extends FormRequest
 {
     use ThrottlesRequest;
 
-    /** The CSV export: at most 10 a minute (ThrottlesRequest); the report page itself is not limited. */
+    /** The PDF export: at most 10 a minute (ThrottlesRequest); the report page itself is not limited. */
     protected function rateLimit(): ?array
     {
         return $this->routeIs('admin.reports.attendance.export') ? [10, 60] : null;
     }
 
-    public const STATUSES = ['present', 'absent'];
+    public const STATUSES = ['present', 'late', 'absent'];
 
     public const METHODS = ['geofence', 'manual'];
 

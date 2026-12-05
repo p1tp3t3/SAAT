@@ -12,30 +12,30 @@ use Illuminate\Support\Collection;
 
 class AttendanceAnalyticsService
 {
-    public function scopedAttendances(?int $managerId = null): Collection
+    public function scopedAttendances(?int $organizerId = null): Collection
     {
         return Attendance::query()
-            ->with(['user.program', 'user.userProgram', 'user.roles', 'activity.manager', 'activity.schedules'])
-            ->when($managerId !== null, fn ($query) => $query->whereHas('activity', fn ($activity) => $activity->where('manager_id', $managerId)))
+            ->with(['user.program', 'user.userProgram', 'user.roles', 'activity.organizer', 'activity.schedules'])
+            ->when($organizerId !== null, fn ($query) => $query->whereHas('activity', fn ($activity) => $activity->where('organizer_id', $organizerId)))
             ->get();
     }
 
-    public function globalSummary(?int $managerId = null, ?string $from = null, ?string $to = null): array
+    public function globalSummary(?int $organizerId = null, ?string $from = null, ?string $to = null): array
     {
         $activities = Activity::query()
             ->with('schedules')
-            ->when($managerId !== null, fn ($query) => $query->where('manager_id', $managerId))
+            ->when($organizerId !== null, fn ($query) => $query->where('organizer_id', $organizerId))
             ->get();
         // only days that have taken place are expected (upcoming / running / cancelled ones are not yet);
         // an activity of several days expects its students on each day
         $held = $activities->filter(fn (Activity $activity) => $this->heldDays($activity) > 0);
         $expectedCounts = $this->expectedCounts($held);
-        $attendances = $this->eligibleAttendances($this->scopedAttendances($managerId))
+        $attendances = $this->eligibleAttendances($this->scopedAttendances($organizerId))
             ->filter(fn (Attendance $item) => $item->countsAsAttendedDay())
             ->when($from, fn (Collection $items) => $items->filter(fn (Attendance $item) => $item->check_in_time?->toDateString() >= $from))
             ->when($to, fn (Collection $items) => $items->filter(fn (Attendance $item) => $item->check_in_time?->toDateString() <= $to));
 
-        $attended = $attendances->where('status', 'present')->count();
+        $attended = $attendances->whereIn('status', Attendance::ATTENDED)->count();
         $expected = $held->sum(fn (Activity $activity) => ($expectedCounts[$activity->id] ?? 0) * $this->heldDays($activity));
         $absent = max(0, $expected - $attended);
 
@@ -44,6 +44,8 @@ class AttendanceAnalyticsService
             'total_participants' => $expected,
             'total_attendance' => $attended,
             'present' => $attended,
+            // of those attended, how many timed in late (Attendance::LATE_AFTER_MINUTES)
+            'late' => $attendances->where('status', 'late')->count(),
             'absent' => $absent,
             'attendance_rate' => $expected ? min(100, round($attended / $expected * 100, 2)) : null,
             'absence_rate' => $expected ? round($absent / $expected * 100, 2) : null,
@@ -53,20 +55,20 @@ class AttendanceAnalyticsService
         ];
     }
 
-    public function activityPerformance(?int $managerId = null): Collection
+    public function activityPerformance(?int $organizerId = null): Collection
     {
         $activities = Activity::query()
-            ->with(['manager', 'schedules'])
-            ->when($managerId !== null, fn ($query) => $query->where('manager_id', $managerId))
+            ->with(['organizer', 'schedules'])
+            ->when($organizerId !== null, fn ($query) => $query->where('organizer_id', $organizerId))
             ->orderByStart('desc')
             ->get();
         $expectedCounts = $this->expectedCounts($activities);
-        $attendances = $this->eligibleAttendances($this->scopedAttendances($managerId))->groupBy('activity_id');
+        $attendances = $this->eligibleAttendances($this->scopedAttendances($organizerId))->groupBy('activity_id');
 
         return $activities->map(function (Activity $activity) use ($attendances, $expectedCounts) {
             $days = $this->heldDays($activity);
             $records = $attendances->get($activity->id, collect())->filter(fn (Attendance $item) => $item->countsAsAttendedDay());
-            $attended = $records->where('status', 'present')->count();
+            $attended = $records->whereIn('status', Attendance::ATTENDED)->count();
             // each student is expected on each day that has taken place
             $expected = ($expectedCounts[$activity->id] ?? 0) * max(1, $days);
             $held = $days > 0;
@@ -131,7 +133,7 @@ class AttendanceAnalyticsService
         })->all();
     }
 
-    public function programPerformance(?int $managerId = null): Collection
+    public function programPerformance(?int $organizerId = null): Collection
     {
         $programs = Program::query()
             ->with(['users.roles', 'users.userProgram', 'users.attendances'])
@@ -139,7 +141,7 @@ class AttendanceAnalyticsService
             ->get();
         $activities = Activity::query()
             ->with('schedules')
-            ->when($managerId !== null, fn ($query) => $query->where('manager_id', $managerId))
+            ->when($organizerId !== null, fn ($query) => $query->where('organizer_id', $organizerId))
             ->get()
             ->filter(fn (Activity $activity) => $this->heldDays($activity) > 0);
 
@@ -155,7 +157,7 @@ class AttendanceAnalyticsService
                 $eligible += $userActivities->sum(fn (Activity $activity) => $this->heldDays($activity));
                 $attendedRecords = $user->attendances
                     ->whereIn('activity_id', $userActivityIds)
-                    ->where('status', 'present')
+                    ->whereIn('status', Attendance::ATTENDED)
                     ->filter(fn (Attendance $item) => $this->isHeldDay($activities->firstWhere('id', $item->activity_id), $item));
                 $attended += $attendedRecords->count();
             }
@@ -190,7 +192,7 @@ class AttendanceAnalyticsService
         // every day (of an activity open to them) that has ended is one expected attendance
         $eligibleActivities = $eligibleActivities->filter(fn (Activity $activity) => $this->heldDays($activity) > 0);
         $eligible = $eligibleActivities->sum(fn (Activity $activity) => $this->heldDays($activity));
-        $attended = $attendances->where('status', 'present')
+        $attended = $attendances->whereIn('status', Attendance::ATTENDED)
             ->filter(fn (Attendance $item) => $this->isHeldDay($eligibleActivities->firstWhere('id', $item->activity_id), $item))
             ->unique(fn (Attendance $item) => $item->activity_id.'|'.$item->dayDate())
             ->count();
@@ -203,20 +205,6 @@ class AttendanceAnalyticsService
             'attendance_rate' => $eligible ? round($attended / $eligible * 100, 2) : null,
             'history' => $attendances->sortByDesc('check_in_time')->values(),
         ];
-    }
-
-    public function trend(?int $managerId = null, int $periods = 6): Collection
-    {
-        $attendances = $this->eligibleAttendances($this->scopedAttendances($managerId));
-
-        return $attendances->groupBy(fn (Attendance $attendance) => $attendance->check_in_time?->format('Y-m-d'))
-            ->sortKeys()
-            ->take(-$periods)
-            ->map(fn (Collection $items, string $date) => [
-                'date' => $date,
-                'attendance_rate' => round($items->count() ? $items->where('status', 'present')->count() / $items->count() * 100 : 0, 2),
-                'attendance' => $items->count(),
-            ])->values();
     }
 
     /** Days of the activity that have ended (0 for a cancelled one): each expected its participants. */

@@ -15,7 +15,7 @@ import { checkForm } from '@/utils/validation';
  */
 export function UserFormModal({ show, onClose, user = null, roles, programs = [], showProgram = true }) {
     const isEdit = !!user;
-    const form = useForm({ ...nameData(null), email: '', password: '', role: '', program_id: '', program_ids: [], year_level: '' });
+    const form = useForm({ ...nameData(null), email: '', password: '', role: '', program_id: '', program_ids: [], year_level: '', color: '' });
 
     useEffect(() => {
         if (!show) {
@@ -31,6 +31,7 @@ export function UserFormModal({ show, onClose, user = null, roles, programs = []
             program_id: user?.program_id ?? '',
             program_ids: user?.program_ids ?? [],
             year_level: user?.year_level ?? '',
+            color: user?.color ?? '',
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [show, user]);

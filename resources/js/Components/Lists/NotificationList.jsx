@@ -20,7 +20,6 @@ const typeIcon = {
     'time-out': 'logout',
     upcoming: 'calendar',
     security: 'lock',
-    session: 'user',
 };
 
 /** Shown when a list has nothing in it. */
@@ -53,7 +52,7 @@ export function applyDeleted({ deleted = [], notifications }) {
 
 /**
  * Notification rows (bell panel and notifications page). Unread rows are tinted with a red dot; each row has a
- * delete button. items: [{ id, type, title, body, time, time_display, href }]; onSelect runs when a row is clicked.
+ * delete button. items: [{ id, type, title, body, time, time_display, href, read }]; a click marks it read, then onSelect runs.
  */
 export default function NotificationList({ list, isUnread, onSelect, dense = true, sx }) {
     const notify = useNotice();
@@ -92,7 +91,13 @@ export default function NotificationList({ list, isUnread, onSelect, dense = tru
                         <ListItemButton
                             component={item.href ? Link : 'div'}
                             href={item.href ?? undefined}
-                            onClick={onSelect}
+                            onClick={() => {
+                                // opened: read (the notifications table)
+                                if (fresh) {
+                                    notificationService.markRead(item.id).catch(() => null);
+                                }
+                                onSelect?.();
+                            }}
                             sx={{
                                 flex: 1,
                                 minWidth: 0,

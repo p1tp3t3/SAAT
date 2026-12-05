@@ -1,5 +1,7 @@
 <?php
 
+use App\Events\AttendanceEvent;
+use App\Events\NotificationEvent;
 use App\Models\Activity;
 use App\Models\Attendance;
 use App\Models\Enrollment;
@@ -7,11 +9,16 @@ use App\Models\Program;
 use App\Models\SchoolYear;
 use App\Models\Semester;
 use App\Models\User;
-use App\Services\AttendancePredictionService;
+use App\Notifications\SaatNotification;
+use App\Services\AttendanceAnalysisService;
 use App\Services\EnrollmentService;
+use App\Support\KioskLink;
+use App\Support\Notifications;
 use Database\Seeders\DatabaseSeeder;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -21,7 +28,7 @@ beforeEach(function () {
     $this->seed(DatabaseSeeder::class);
 
     $this->admin = User::where('email', 'admin@campustrack.test')->first();
-    $this->manager = User::where('email', 'organizer@campustrack.test')->first();
+    $this->organizer = User::where('email', 'organizer@campustrack.test')->first();
     $this->participant = User::where('email', 'participant@campustrack.test')->first();
 
     // seeded with the other default programs (ProgramSeeder)
@@ -30,7 +37,7 @@ beforeEach(function () {
 
     $this->activity = makeActivity([
         'title' => 'Orientation',
-        'manager_id' => $this->manager->id,
+        'organizer_id' => $this->organizer->id,
         'start_date' => now()->subMinutes(10),
         'end_date' => now()->addHour(),
         'status' => 'active',
@@ -44,7 +51,7 @@ it('shows the analytics of an activity with its title, each day and the check-in
     $checkIn = $this->activity->start_date->copy()->addMinutes(5);
     Attendance::create(['activity_id' => $this->activity->id, 'user_id' => $this->participant->id, 'check_in_time' => $checkIn, 'status' => 'present']);
 
-    $this->actingAs($this->manager)->get(route('admin.activities.analytics', $this->activity))
+    $this->actingAs($this->organizer)->get(route('admin.activities.analytics', $this->activity))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('Shared/Analytics/Activity', false)
             ->where('activity.title', 'Orientation')
@@ -53,43 +60,44 @@ it('shows the analytics of an activity with its title, each day and the check-in
             ->has('days', 1)
             ->where('days.0.attended', 1)
             ->has('checkInTimes', 1)
-            ->where('checkInTimes.0.count', 1));
+            ->where('checkInTimes.0.count', 1)
+            ->missing('analyses'));
 });
 
-it('gives activity managers an analytics overview of their own activities', function () {
+it('gives activity organizers an analytics overview of their own activities', function () {
     $workshop = makeActivity([
-        'title' => 'Workshop', 'manager_id' => $this->manager->id, 'status' => 'completed', 'qr_code' => 'workshop',
+        'title' => 'Workshop', 'organizer_id' => $this->organizer->id, 'status' => 'completed', 'qr_code' => 'workshop',
         'start_date' => now()->subDays(3), 'end_date' => now()->subDays(3)->addHours(2),
     ]);
     Attendance::create(['activity_id' => $workshop->id, 'user_id' => $this->participant->id, 'check_in_time' => $workshop->start_date, 'status' => 'present']);
     // someone else's activity is not part of it
     makeActivity([
-        'title' => 'Other Manager Event', 'manager_id' => $this->admin->id, 'status' => 'completed', 'qr_code' => 'other',
+        'title' => 'Other Organizer Event', 'organizer_id' => $this->admin->id, 'status' => 'completed', 'qr_code' => 'other',
         'start_date' => now()->subDays(5), 'end_date' => now()->subDays(5)->addHour(),
     ]);
 
-    $this->actingAs($this->manager)->get(route('admin.analytics'))
+    $this->actingAs($this->organizer)->get(route('admin.analytics'))
         ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->component('ActivityManager/Analytics', false)
+        ->assertInertia(fn (Assert $page) => $page->component('ActivityOrganizer/Analytics', false)
             ->where('activityCount', 2)
             ->has('trend', 1)
             ->where('trend.0.title', 'Workshop')
             ->has('byYearLevel', 4)
             ->where('needsAttention', fn ($students) => collect($students)->contains('id', $this->participant->id))
-            ->where('predictions', fn ($predictions) => collect($predictions)->contains('user_id', $this->participant->id)));
+            ->where('analyses', fn ($analyses) => collect($analyses)->contains('user_id', $this->participant->id)));
 
     // narrowed to one program
-    $this->actingAs($this->manager)->get(route('admin.analytics', ['program' => $this->program->id]))
+    $this->actingAs($this->organizer)->get(route('admin.analytics', ['program' => $this->program->id]))
         ->assertInertia(fn (Assert $page) => $page->where('selectedProgram', $this->program->id)
             ->where('byProgram', fn ($programs) => collect($programs)->pluck('label')->all() === ['BSIT']));
 
-    // their participants: attendance at their activities (the workshop: attended) and the predicted risk
-    $this->actingAs($this->manager)->get(route('admin.participants.index'))
+    // their participants: attendance at their activities (the workshop: attended) and their rolling average
+    $this->actingAs($this->organizer)->get(route('admin.participants.index'))
         ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->component('ActivityManager/Participants', false)
+        ->assertInertia(fn (Assert $page) => $page->component('ActivityOrganizer/Participants', false)
             ->where('activityCount', 2)
             ->where('participants', fn ($rows) => collect($rows)->contains(fn ($row) => $row['id'] === $this->participant->id
-                && $row['eligible'] === 1 && $row['attended'] === 1 && ! array_key_exists('late', $row) && array_key_exists('risk', $row['prediction']))));
+                && $row['eligible'] === 1 && $row['attended'] === 1 && ! array_key_exists('late', $row) && array_key_exists('rolling_attendance', $row['analysis']) && ! array_key_exists('risk', $row['analysis']))));
 
     // administrators and students do not have them
     foreach (['admin.analytics', 'admin.participants.index'] as $name) {
@@ -123,13 +131,13 @@ it('renders every administrator page', function () {
             ->assertInertia(fn (Assert $page) => $page->component($component, false));
     }
 
-    // participants, analytics and reports are the activity managers'
+    // participants, analytics and reports are the activity organizers'
     foreach ([route('admin.participants.index'), route('admin.reports.summary'), route('admin.analytics'), route('admin.activities.analytics', $this->activity)] as $url) {
         $this->actingAs($this->admin)->get($url)->assertForbidden();
     }
 });
 
-it('renders every activity manager page', function () {
+it('renders every activity organizer page', function () {
     $pages = [
         route('admin.activities.index') => 'Shared/Activities/Index',
         route('admin.activities.create') => 'Shared/Activities/Create',
@@ -139,28 +147,188 @@ it('renders every activity manager page', function () {
         route('admin.reports.summary') => 'Shared/Reports/Summary',
         route('admin.reports.attendance') => 'Shared/Reports/Attendance',
         route('admin.reports.activities') => 'Shared/Reports/Activities',
-        route('admin.reports.participation') => 'Shared/Reports/Participation',
     ];
 
     foreach ($pages as $url => $component) {
-        $this->actingAs($this->manager)->get($url)
+        $this->actingAs($this->organizer)->get($url)
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component($component, false));
     }
 });
 
-it('scopes activity managers to their own activities and blocks admin-only pages', function () {
-    $this->actingAs($this->manager)->get(route('dashboard'))
-        ->assertInertia(fn (Assert $page) => $page->component('ActivityManager/Dashboard', false)->where('stats.total_activities', 1));
+it('scopes activity organizers to their own activities and blocks admin-only pages', function () {
+    $this->actingAs($this->organizer)->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page->component('ActivityOrganizer/Dashboard', false)->where('stats.total_activities', 1));
 
-    $this->actingAs($this->manager)->get(route('admin.activities.show', $this->activity))->assertOk();
+    $this->actingAs($this->organizer)->get(route('admin.activities.show', $this->activity))->assertOk();
 
-    // student analytics are the activity manager's (the participant can attend their Orientation), not the admin's
-    $this->actingAs($this->manager)->get(route('admin.participants.analytics', $this->participant))
+    // student analytics are the activity organizer's (the participant can attend their Orientation), not the admin's
+    $this->actingAs($this->organizer)->get(route('admin.participants.analytics', $this->participant))
         ->assertOk()->assertInertia(fn (Assert $page) => $page->component('Shared/Analytics/Participant', false));
     $this->actingAs($this->admin)->get(route('admin.participants.analytics', $this->participant))->assertForbidden();
-    $this->actingAs($this->manager)->get(route('admin.users.index'))->assertForbidden();
-    $this->actingAs($this->manager)->get(route('admin.programs.index'))->assertForbidden();
+    $this->actingAs($this->organizer)->get(route('admin.users.index'))->assertForbidden();
+    $this->actingAs($this->organizer)->get(route('admin.programs.index'))->assertForbidden();
+});
+
+it('opens the kiosk without signing in by its signed link only, which staff get with Open Kiosk', function () {
+    // staff: Open Kiosk leads to the signed link; students cannot get it
+    $link = $this->actingAs($this->organizer)->get(route('admin.activities.kiosk', $this->activity))->assertRedirect()->headers->get('Location');
+    expect($link)->toContain('/kiosk/')->toContain('signature=');
+    $this->actingAs($this->participant)->get(route('admin.activities.kiosk', $this->activity))->assertForbidden();
+    auth()->logout();
+
+    // no sign-in needed with the link; its feed and photos are signed too
+    $this->get($link)->assertOk()->assertInertia(fn (Assert $page) => $page->component('Shared/Attendance/Kiosk', false)
+        ->where('activity.title', 'Orientation')
+        ->has('activity.schedule.0.qr_code')
+        ->where('feedUrl', fn ($url) => str_contains($url, 'signature='))
+        ->where('channel', KioskLink::channel($this->activity)));
+    $feed = KioskLink::feedUrl($this->activity);
+    $this->getJson($feed)->assertOk()->assertJsonStructure(['attendances']);
+
+    // without the signature, or with a made-up one, or once expired: nothing
+    $this->get(route('kiosk.show', $this->activity))->assertForbidden();
+    $this->get(preg_replace('/signature=[^&]+/', 'signature=madeup', $link))->assertForbidden();
+    $this->getJson(route('kiosk.feed', $this->activity))->assertForbidden();
+    $this->travelTo(KioskLink::expires($this->activity)->addMinute());
+    $this->get($link)->assertForbidden();
+});
+
+it('opens the full-page create form on a date picked on the calendar, with the other activities', function () {
+    $date = now()->addDays(3)->toDateString();
+    $this->actingAs($this->organizer)->get(route('admin.activities.create', ['date' => $date]))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->component('Shared/Activities/Create', false)
+        ->where('initialDate', $date)
+        ->has('scheduleActivities.0'));
+    // a past or made-up date is left out
+    foreach ([now()->subDay()->toDateString(), 'tomorrow', '2026-13-45x'] as $bad) {
+        $this->actingAs($this->organizer)->get(route('admin.activities.create', ['date' => $bad]))
+            ->assertInertia(fn (Assert $page) => $page->where('initialDate', null));
+    }
+});
+
+it('gives a day to whoever schedules it first, per program and year level (activity organizer and program head)', function () {
+    $head = User::where('email', 'programhead@campustrack.test')->firstOrFail();
+    $bshm = Program::where('abbreviation', 'BSHM')->firstOrFail();
+    $date = now()->addDays(10)->toDateString();
+    $label = now()->addDays(10)->format('M d');
+    $on = fn (string $day, string $from = '08:00', string $to = '12:00') => ['schedule' => [['date' => $day, 'start_time' => $from, 'end_time' => $to]], ...campusPin()];
+    $forBshm = fn (array $levels = []) => ['program_scope' => 'specific', 'program_ids' => [$bshm->id], 'year_levels' => $levels];
+
+    // the activity organizer has the 1st and 2nd Year of every program that day
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), ['title' => 'Foundation Week', 'year_levels' => [1, 2], ...$on($date)])->assertSessionHasNoErrors();
+
+    // the program head: not for every year level, but for the 3rd and 4th Year it is open
+    $this->actingAs($head)->post(route('admin.activities.store'), ['title' => 'HM Day', ...$forBshm(), ...$on($date, '13:00', '15:00')])
+        ->assertSessionHasErrors(['schedule' => "{$label} is already taken by “Foundation Week” for 1st Year, 2nd Year of BSHM. Still open that day: 3rd Year, 4th Year."]);
+    $this->actingAs($head)->post(route('admin.activities.store'), ['title' => 'HM Day', ...$forBshm([3, 4]), ...$on($date, '13:00', '15:00')])->assertSessionHasNoErrors();
+
+    // and the other way round: the program head holds every year level of BSHM on another day,
+    // so an activity for every program cannot use it (one for the other programs can)
+    $other = now()->addDays(11)->toDateString();
+    $this->actingAs($head)->post(route('admin.activities.store'), ['title' => 'HM Fair', ...$forBshm(), ...$on($other)])->assertSessionHasNoErrors();
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), ['title' => 'Assembly', ...$on($other)])
+        ->assertSessionHasErrors(['schedule' => now()->addDays(11)->format('M d').' is already taken by “HM Fair” for every year level of BSHM. Every year level of BSHM is taken that day: leave it out or choose another date.']);
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), ['title' => 'IT Talk', 'program_scope' => 'specific', 'program_ids' => [$this->program->id], ...$on($other)])->assertSessionHasNoErrors();
+
+    // editing keeps its own day; a cancelled day frees it
+    $fair = Activity::where('title', 'HM Fair')->firstOrFail();
+    $this->actingAs($head)->put(route('admin.activities.update', $fair), ['title' => 'HM Fair (renamed)', ...$forBshm(), ...$on($other, '09:00', '12:00')])->assertSessionHasNoErrors();
+    $fair->schedules()->update(['status' => 'cancelled']);
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), ['title' => 'Assembly', ...$on($other)])
+        ->assertSessionHasErrors(); // IT Talk still holds BSIT that day
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), ['title' => 'HM Assembly', ...$forBshm(), ...$on($other)])->assertSessionHasNoErrors();
+});
+
+it('marks a Time In more than 15 minutes after the start as late, which still counts as attended', function () {
+    $this->travelTo(now()->startOfDay()->addHours(7));
+    $start = now()->addHour(); // 8:00
+    $activity = makeActivity([
+        'title' => 'Morning Assembly', 'organizer_id' => $this->organizer->id, 'status' => 'active', 'qr_code' => 'assembly',
+        'start_date' => $start, 'end_date' => $start->copy()->addHours(2),
+        'program_scope' => 'specific', 'program_ids' => [$this->program->id],
+    ]);
+    $late = User::factory()->participant()->inProgram($this->program)->create();
+    $scan = fn (User $user) => $this->actingAs($user)->postJson(route('activities.attendance.scan', $activity), [
+        'source' => 'qr', 'qr_code' => 'assembly', 'face_photo' => UploadedFile::fake()->image('me.jpg'), ...atCampus(),
+    ]);
+
+    // 15 minutes after the start is still on time; 16 is late
+    $this->travelTo($start->copy()->addMinutes(15));
+    $scan($this->participant)->assertOk();
+    $this->travelTo($start->copy()->addMinutes(16));
+    $scan($late)->assertOk();
+
+    expect(Attendance::where('activity_id', $activity->id)->where('user_id', $this->participant->id)->value('status'))->toBe('present')
+        ->and(Attendance::where('activity_id', $activity->id)->where('user_id', $late->id)->value('status'))->toBe('late');
+
+    // Time Out keeps the late status; both count as attended
+    $this->travelTo($start->copy()->addHours(2)->addMinutes(5));
+    $scan($late)->assertOk();
+    expect(Attendance::where('activity_id', $activity->id)->where('user_id', $late->id)->value('status'))->toBe('late');
+    $this->actingAs($this->organizer)->get(route('admin.reports.attendance'))
+        ->assertInertia(fn (Assert $page) => $page->where('summary.late', 1)->where('summary.present', fn ($present) => $present >= 2));
+});
+
+it('broadcasts each Time In on the activity private channel, for its live log and kiosk (Reverb)', function () {
+    Event::fake([AttendanceEvent::class]);
+
+    $this->actingAs($this->participant)->postJson(route('activities.attendance.scan', $this->activity), [
+        'source' => 'qr', 'qr_code' => 'abc123', 'face_photo' => UploadedFile::fake()->image('me.jpg'), ...atCampus(),
+    ])->assertOk();
+
+    Event::assertDispatched(AttendanceEvent::class, function ($event) {
+        $channel = $event->broadcastOn()[0];
+
+        return $event->mode === 'time-in'
+            && $channel instanceof PrivateChannel
+            && $channel->name === 'private-activities.'.$this->activity->getRouteKey()
+            // and the kiosk's public channel (a secret name)
+            && $event->broadcastOn()[1]->name === KioskLink::channel($this->activity)
+            && $event->broadcastAs() === 'attendance.recorded'
+            && array_keys($event->broadcastWith()) === ['attendance_id', 'date', 'mode'];
+    });
+});
+
+it('tells the bells of the people a Time In is for, live (Reverb)', function () {
+    Event::fake([NotificationEvent::class]);
+    $other = User::factory()->participant()->inProgram($this->program)->create();
+
+    $this->actingAs($this->participant)->postJson(route('activities.attendance.scan', $this->activity), [
+        'source' => 'qr', 'qr_code' => 'abc123', 'face_photo' => UploadedFile::fake()->image('me.jpg'), ...atCampus(),
+    ])->assertOk();
+
+    // every bell told (one event per kind of recipient): the administrator, the activity's organizer and the
+    // student; not another student
+    $channels = Event::dispatched(NotificationEvent::class)
+        ->flatMap(fn ($call) => collect($call[0]->broadcastOn())->map->name)
+        ->unique();
+    expect($channels)->toContain('private-App.Models.User.'.$this->admin->id)
+        ->toContain('private-App.Models.User.'.$this->organizer->id)
+        ->toContain('private-App.Models.User.'.$this->participant->id)
+        ->not->toContain('private-App.Models.User.'.$other->id);
+    Event::assertDispatched(NotificationEvent::class, fn ($event) => $event->broadcastAs() === 'notification.created' && str_ends_with($event->title, 'timed in'));
+});
+
+it('lets activity organizers see every activity but change only their own', function () {
+    $other = makeActivity([
+        'title' => 'Admin Assembly', 'organizer_id' => $this->admin->id, 'status' => 'pending', 'qr_code' => 'assembly',
+        'start_date' => now()->addDays(3), 'end_date' => now()->addDays(3)->addHours(2),
+    ]);
+
+    $this->actingAs($this->organizer)->get(route('admin.activities.index'))
+        ->assertInertia(fn (Assert $page) => $page->has('activities', 2)
+            ->where('activities', fn ($list) => collect($list)->firstWhere('title', 'Admin Assembly')['can_manage'] === false
+                && collect($list)->firstWhere('id', $this->activity->getRouteKey())['can_manage'] === true));
+    $this->actingAs($this->organizer)->get(route('admin.activities.show', $other))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->where('activity.can_manage', false));
+    $this->actingAs($this->organizer)->get(route('admin.activities.edit', $other))->assertForbidden();
+    $this->actingAs($this->organizer)->post(route('admin.activities.cancel', $other))->assertForbidden();
+    $this->actingAs($this->organizer)->delete(route('admin.activities.destroy', $other))->assertForbidden();
+    expect($other->fresh())->not->toBeNull();
+
+    $this->actingAs($this->admin)->get(route('admin.activities.show', $this->activity))
+        ->assertInertia(fn (Assert $page) => $page->where('activity.can_manage', true));
 });
 
 it('renders the participant pages', function () {
@@ -187,7 +355,7 @@ it('renders the participant pages', function () {
 it('serves every role its dashboard at /dashboard and redirects the old addresses there', function () {
     expect(route('dashboard', absolute: false))->toBe('/dashboard');
 
-    $this->actingAs($this->manager)->get('/admin')->assertRedirect('/dashboard');
+    $this->actingAs($this->organizer)->get('/admin')->assertRedirect('/dashboard');
     $this->actingAs($this->participant)->get('/participant')->assertRedirect('/dashboard');
     $this->actingAs($this->participant)->get('/admin')->assertForbidden();
 });
@@ -220,6 +388,49 @@ it('records a time in with a face photo and adds the user to the roster', functi
     $this->actingAs($this->participant)->postJson($url, [...$scan, 'preflight' => 1])->assertStatus(409);
 });
 
+it('takes attendance only within the activity day, never in advance or after it', function () {
+    $activity = makeActivity([
+        'title' => 'Seminar',
+        'organizer_id' => $this->organizer->id,
+        'start_date' => '2026-12-10 09:00:00',
+        'end_date' => '2026-12-10 11:00:00',
+        'qr_code' => 'seminar-qr',
+        'program_scope' => 'all',
+    ]);
+    $url = route('activities.attendance.scan', $activity);
+    $scan = ['source' => 'qr', 'qr_code' => 'seminar-qr', 'preflight' => 1, ...atCampus()];
+
+    // days before, and more than 30 minutes before it starts: not yet
+    foreach (['2026-12-08 09:00:00', '2026-12-10 08:00:00'] as $at) {
+        $this->travelTo(Carbon\Carbon::parse($at));
+        $this->actingAs($this->participant)->postJson($url, $scan)
+            ->assertStatus(422)->assertJsonPath('action_message', 'Time In is not yet available. Attendance opens at '.(str_starts_with($at, '2026-12-10') ? '8:30 AM.' : 'Dec 10, 8:30 AM.'));
+    }
+
+    // from 30 minutes before the start, and during the day (Time Out after it ends, the same day)
+    $this->travelTo(Carbon\Carbon::parse('2026-12-10 08:35:00'));
+    $this->actingAs($this->participant)->postJson($url, $scan)->assertOk()->assertJson(['mode' => 'time-in']);
+
+    // the day after: neither Time In nor Time Out
+    $this->travelTo(Carbon\Carbon::parse('2026-12-11 08:00:00'));
+    $this->actingAs($this->participant)->postJson($url, $scan)
+        ->assertStatus(422)->assertJsonPath('action_message', 'Attendance for this activity was only open on Dec 10, 2026.');
+
+    // an activity just after midnight does not open the evening before
+    $early = makeActivity([
+        'title' => 'Dawn Run',
+        'organizer_id' => $this->organizer->id,
+        'start_date' => '2026-12-12 00:10:00',
+        'end_date' => '2026-12-12 02:00:00',
+        'qr_code' => 'dawn-qr',
+        'program_scope' => 'all',
+    ]);
+    $this->travelTo(Carbon\Carbon::parse('2026-12-11 23:50:00'));
+    $this->actingAs($this->participant)->postJson(route('activities.attendance.scan', $early), [...$scan, 'qr_code' => 'dawn-qr'])->assertStatus(422);
+    $this->travelTo(Carbon\Carbon::parse('2026-12-12 00:00:00'));
+    $this->actingAs($this->participant)->postJson(route('activities.attendance.scan', $early), [...$scan, 'qr_code' => 'dawn-qr'])->assertOk();
+});
+
 it('refuses participants outside the targeted programs', function () {
     $outsider = User::factory()->create();
     $outsider->addRole('Participant');
@@ -229,7 +440,7 @@ it('refuses participants outside the targeted programs', function () {
 });
 
 it('creates and updates activities with program targeting', function () {
-    $this->actingAs($this->manager)->post(route('admin.activities.store'), [
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
         'title' => 'Seminar',
         'start_date' => now()->addDays(3)->setTime(9, 0)->format('Y-m-d\TH:i'),
         'end_date' => now()->addDays(3)->setTime(11, 0)->format('Y-m-d\TH:i'),
@@ -242,7 +453,7 @@ it('creates and updates activities with program targeting', function () {
     expect($seminar->programIds())->toBe([$this->program->id])
         ->and($seminar->isEligibleFor($this->participant))->toBeTrue();
 
-    $this->actingAs($this->manager)->put(route('admin.activities.update', $seminar), [
+    $this->actingAs($this->organizer)->put(route('admin.activities.update', $seminar), [
         'title' => 'Seminar (updated)',
         'start_date' => $seminar->start_date->format('Y-m-d\TH:i'),
         'end_date' => $seminar->end_date->format('Y-m-d\TH:i'),
@@ -251,7 +462,204 @@ it('creates and updates activities with program targeting', function () {
         'program_scope' => 'all',
     ])->assertRedirect(route('admin.activities.show', $seminar));
 
-    expect($seminar->fresh()->program_scope)->toBe('all')->and($seminar->fresh()->program_ids)->toBeNull();
+    expect($seminar->fresh()->program_scope)->toBe('all')->and($seminar->fresh()->programIds())->toBe([])
+        ->and(DB::table('activity_program')->where('activity_id', $seminar->id)->exists())->toBeFalse();
+});
+
+it('saves a schedule of separate days (Dec 5, 7, 10 and 20) and takes attendance only on them', function () {
+    $this->travelTo('2026-12-01 09:00');
+    $days = ['2026-12-05', '2026-12-07', '2026-12-10', '2026-12-20'];
+    // the orientation (set up for today) is out of the way: it would hold the BSIT students on its day
+    $this->activity->update(['archived_at' => now()]);
+
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
+        'title' => 'Workshop Series',
+        'start_date' => '2026-12-05T08:00',
+        'end_date' => '2026-12-20T12:00',
+        'schedule' => array_map(fn ($date) => ['date' => $date, 'start_time' => '08:00', 'end_time' => '12:00'], $days),
+        'program_scope' => 'all',
+        ...campusPin(),
+    ])->assertSessionHasNoErrors()->assertRedirect(route('admin.activities.index'));
+
+    $workshop = Activity::where('title', 'Workshop Series')->firstOrFail();
+    expect($workshop->dayDates())->toBe($days)->and($workshop->dayCount())->toBe(4);
+
+    // a skipped day (Dec 6) takes no new Time In: the check-in still belongs to Dec 5, which is over
+    $qr = $workshop->days()->first()->qr_code;
+    $this->travelTo('2026-12-06 09:00');
+    $this->actingAs($this->participant)->postJson(route('activities.attendance.scan', $workshop), ['source' => 'qr', 'qr_code' => $qr, 'preflight' => 1, ...atCampus()])
+        ->assertStatus(422)->assertJsonPath('action_message', 'Attendance for Day 1 (Dec 05) was only open on Dec 05, 2026.');
+
+    // a held day (Dec 7) does, with its own QR code
+    $this->travelTo('2026-12-07 08:10');
+    $dayTwoQr = $workshop->days()->firstWhere(fn ($day) => $day->dateString() === '2026-12-07')->qr_code;
+    $this->actingAs($this->participant)->postJson(route('activities.attendance.scan', $workshop), ['source' => 'qr', 'qr_code' => $dayTwoQr, 'preflight' => 1, ...atCampus()])
+        ->assertOk()->assertJson(['mode' => 'time-in']);
+});
+
+it('gives staff accounts a calendar colour: the role colour, each program head their own, or one chosen', function () {
+    $base = ['first_name' => 'Staff', 'last_name' => 'Member', 'password' => 'Secret-Password-123'];
+    $programs = Program::pluck('id')->take(1)->all();
+
+    // the seeded staff have their role's colour
+    expect($this->admin->fresh()->color)->toBe('#2563eb')
+        ->and($this->organizer->fresh()->color)->toBe('#dc2626')
+        ->and(User::where('email', 'participant@campustrack.test')->value('color'))->toBeNull();
+
+    // automatic: an activity organizer red; a new program head a colour no other program head has
+    $this->actingAs($this->admin)->post(route('admin.users.store'), [...$base, 'email' => 'am2@example.com', 'role' => 'Activity Organizer'])->assertSessionHasNoErrors();
+    expect(User::where('email', 'am2@example.com')->value('color'))->toBe('#dc2626');
+    $this->actingAs($this->admin)->post(route('admin.users.store'), [...$base, 'email' => 'ph2@example.com', 'role' => 'Program Head', 'program_ids' => $programs])->assertSessionHasNoErrors();
+    $heads = User::withRole('Program Head')->pluck('color');
+    expect($heads)->toHaveCount(2)->and($heads->unique())->toHaveCount(2);
+
+    // chosen, and checked
+    $this->actingAs($this->admin)->post(route('admin.users.store'), [...$base, 'email' => 'am3@example.com', 'role' => 'Activity Organizer', 'color' => '#ABCDEF'])->assertSessionHasNoErrors();
+    expect(User::where('email', 'am3@example.com')->value('color'))->toBe('#abcdef');
+    $this->actingAs($this->admin)->post(route('admin.users.store'), [...$base, 'email' => 'am4@example.com', 'role' => 'Activity Organizer', 'color' => 'red'])
+        ->assertSessionHasErrors(['color' => 'Choose a colour (a hex code such as #2563eb).']);
+
+    // an activity carries its creator's colour (the calendar)
+    $this->actingAs($this->organizer)->get(route('admin.activities.index'))
+        ->assertInertia(fn (Assert $page) => $page->where('activities.0.organizer.color', '#dc2626')->where('activities.0.organizer.role', 'Activity Organizer')
+            // the legend: by role, every program head on their own (by their programs) in their own colour
+            ->where('legend.0.role', 'Administrator')->where('legend.0.colors', ['#2563eb'])
+            ->where('legend.1.role', 'Activity Organizer')
+            ->where('legend', fn ($legend) => collect($legend)->where('role', 'Program Head')->count() === 2
+                && collect($legend)->where('role', 'Program Head')->pluck('colors.0')->unique()->count() === 2
+                && collect($legend)->contains('label', 'BSHM, BSTM')));
+});
+
+it('bulk updates students\' program and year level from a CSV: upload, review, then save the chosen rows', function () {
+    $this->travelTo('2026-10-01 09:00'); // inside the seeded 1st semester
+    $bshm = Program::where('abbreviation', 'BSHM')->firstOrFail();
+    app(EnrollmentService::class)->enrollCurrent($this->participant, $this->program->id, 1);
+    $same = User::factory()->participant()->create(['id_number' => '2026-20001']);
+    app(EnrollmentService::class)->enrollCurrent($same, $this->program->id, 2);
+
+    $csv = implode("\n", [
+        'ID Number,Program,Year Level',
+        $this->participant->id_number.',bshm,2nd Year',   // a change (program and year)
+        '2026-20001,BSIT,2',                              // no change
+        '9999-00000,BSIT,1',                              // no such account
+        'EMP-0002,BSIT,1',                                // not a student
+        ',BSIT,1',                                        // no ID number
+        '2026-20001,XYZ,7',                               // twice in the file, bad program and year
+    ]);
+    $file = UploadedFile::fake()->createWithContent('students.csv', $csv);
+
+    // students cannot; the upload needs the guidelines ticked
+    $this->actingAs($this->organizer)->post(route('admin.users.bulk-update'), ['bulk_file' => $file, 'guidelines_accepted' => 1])->assertForbidden();
+    $this->actingAs($this->admin)->post(route('admin.users.bulk-update'), ['bulk_file' => $file])->assertSessionHasErrors('guidelines_accepted');
+
+    $location = $this->actingAs($this->admin)->post(route('admin.users.bulk-update'), ['bulk_file' => $file, 'guidelines_accepted' => 1])
+        ->assertRedirect()->headers->get('Location');
+    $token = basename(parse_url($location, PHP_URL_PATH));
+
+    $this->actingAs($this->admin)->get($location)
+        ->assertInertia(fn (Assert $page) => $page->component('Admin/Users/BulkUpdatePreview', false)
+            ->where('counts', ['total' => 6, 'ready' => 1, 'unchanged' => 0, 'invalid' => 5])
+            ->where('rows.0.status', 'ready')
+            ->where('rows.0.name', $this->participant->name)
+            ->where('rows.0.current_program', 'BSIT')->where('rows.0.program', 'BSHM')->where('rows.0.year_level', 2)
+            ->where('rows.1.errors', ['This ID number is in the file more than once.'])
+            ->where('rows.2.errors', ['No account has this ID number.'])
+            ->where('rows.3.errors', ['This account is not a student (participant).'])
+            ->where('rows.4.errors', ['The ID number is missing.'])
+            ->where('rows.5.errors', ['This ID number is in the file more than once.', 'There is no program "XYZ" (use its abbreviation, e.g. BSIT).', 'The year level must be 1, 2, 3 or 4.']));
+
+    // nothing saved yet; then the chosen rows (an invalid one chosen anyway is skipped)
+    expect($this->participant->fresh()->currentEnrollment->year_level)->toBe(1);
+    $this->actingAs($this->admin)->post(route('admin.users.bulk-update.commit', $token), ['rows' => [2, 4]])
+        ->assertRedirect(route('admin.users.index'))
+        ->assertSessionHas('success', '1 student updated (program and year level in the current semester). 1 skipped: they changed since the review.');
+
+    $fresh = $this->participant->fresh();
+    expect($fresh->currentEnrollment->year_level)->toBe(2)
+        ->and($fresh->currentEnrollment->program_id)->toBe($bshm->id)
+        ->and($fresh->program_id)->toBe($bshm->id);
+
+    // the review is gone once saved
+    $this->actingAs($this->admin)->get($location)->assertNotFound();
+});
+
+it('reviews an unchanged student as no change, and refuses a file with the wrong header', function () {
+    $this->travelTo('2026-10-01 09:00');
+    app(EnrollmentService::class)->enrollCurrent($this->participant, $this->program->id, 3);
+
+    $good = UploadedFile::fake()->createWithContent('same.csv', "ID Number,Program,Year Level\n{$this->participant->id_number},BSIT,3rd Year");
+    $location = $this->actingAs($this->admin)->post(route('admin.users.bulk-update'), ['bulk_file' => $good, 'guidelines_accepted' => 1])->headers->get('Location');
+    $this->actingAs($this->admin)->get($location)->assertInertia(fn (Assert $page) => $page->where('counts.unchanged', 1)->where('rows.0.status', 'unchanged'));
+
+    $bad = UploadedFile::fake()->createWithContent('bad.csv', "Email,Program,Year\nx@example.com,BSIT,1");
+    $this->actingAs($this->admin)->post(route('admin.users.bulk-update'), ['bulk_file' => $bad, 'guidelines_accepted' => 1])
+        ->assertSessionHasErrors(['bulk_file' => 'The header row must be exactly: ID Number, Program, Year Level.']);
+
+    $this->actingAs($this->admin)->get(route('admin.users.bulk-update.template', 'csv'))->assertOk()->assertDownload('saat-student-bulk-update-template.csv');
+});
+
+it('narrows the lists to a school year or one of its semesters', function () {
+    $current = Semester::current();
+    $year = $current->schoolYear()->with('semesters')->first();
+    $other = $year->semesters->firstWhere('id', '!=', $current->id);
+    expect($other)->not->toBeNull();
+
+    // an activity in the other semester; the orientation is today (the current one)
+    $day = $other->start_date->copy()->addDays(3)->setTime(9, 0);
+    makeActivity(['title' => 'Other Term Talk', 'organizer_id' => $this->organizer->id, 'status' => 'pending', 'qr_code' => 'other-term', 'start_date' => $day, 'end_date' => $day->copy()->addHour()]);
+    $titles = fn (array $query) => collect($this->actingAs($this->organizer)->get(route('admin.activities.index', $query))->viewData('page')['props']['activities'])->pluck('title');
+
+    expect($titles([]))->toContain('Orientation')->toContain('Other Term Talk')
+        ->and($titles(['school_year' => $year->id]))->toContain('Orientation')->toContain('Other Term Talk')
+        ->and($titles(['school_year' => $year->id, 'semester' => $current->id]))->toContain('Orientation')->not->toContain('Other Term Talk')
+        ->and($titles(['school_year' => $year->id, 'semester' => $other->id]))->toContain('Other Term Talk')->not->toContain('Orientation');
+
+    // the dropdowns' data and what is picked
+    $this->actingAs($this->organizer)->get(route('admin.activities.index', ['school_year' => $year->id, 'semester' => $current->id]))
+        ->assertInertia(fn (Assert $page) => $page->where('selectedSchoolYear', $year->id)->where('selectedSemester', $current->id)
+            ->where('schoolYears', fn ($years) => collect($years)->contains(fn ($item) => $item['id'] === $year->id && count($item['semesters']) === 2)));
+
+    // users: the students enrolled in it (staff left out)
+    app(EnrollmentService::class)->enroll($this->participant, $current, $this->program->id, 2);
+    $users = fn (array $query) => collect($this->actingAs($this->admin)->get(route('admin.users.index', $query))->viewData('page')['props']['users'])->pluck('email');
+    expect($users(['semester' => $current->id, 'school_year' => $year->id]))->toContain($this->participant->email)->not->toContain($this->organizer->email)
+        ->and($users(['semester' => $other->id, 'school_year' => $year->id]))->not->toContain($this->participant->email)
+        ->and($users([]))->toContain($this->organizer->email);
+
+    // the report pages get the dropdowns too
+    $this->actingAs($this->organizer)->get(route('admin.reports.attendance', ['school_year' => $year->id]))->assertInertia(fn (Assert $page) => $page->where('selectedSchoolYear', $year->id));
+    $this->actingAs($this->organizer)->get(route('admin.reports.activities', ['school_year' => $year->id]))->assertInertia(fn (Assert $page) => $page->has('schoolYears'));
+    expect(Route::has('admin.reports.participation'))->toBeFalse();
+});
+
+it('shows a student profile: About for administrators, About and Analytics for organizers and program heads', function () {
+    $head = User::where('email', 'programhead@campustrack.test')->firstOrFail();
+    $bshm = Program::where('abbreviation', 'BSHM')->firstOrFail();
+    $hmStudent = User::factory()->participant()->inProgram($bshm)->create();
+    $url = route('students.profile', $this->participant);
+
+    // administrators: About only (no analytics), with a link to manage the account
+    $this->actingAs($this->admin)->get($url)->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('Shared/Students/Profile', false)
+            ->where('student.email', $this->participant->email)
+            ->where('student.program', 'BSIT')
+            ->has('enrollments')
+            // the attendance log is for every viewer (each check-in with where it was made); the analytics are not for administrators
+            ->has('attendanceLog')
+            ->where('analytics', null)
+            ->where('accountUrl', route('admin.users.show', $this->participant)));
+
+    // activity organizers: the students of their activities, with the Analytics tab
+    $this->actingAs($this->organizer)->get($url)->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->has('analytics.stats')->has('analytics.analysis.rolling_attendance')->has('analytics.analysisWindow')->missing('analytics.history')->where('accountUrl', null));
+
+    // program heads: the students of the programs they head
+    $this->actingAs($head)->get(route('students.profile', $hmStudent))->assertOk()->assertInertia(fn (Assert $page) => $page->has('analytics.stats'));
+    $this->actingAs($head)->get($url)->assertForbidden();
+
+    // not students' profiles; and not for students
+    $this->actingAs($this->admin)->get(route('students.profile', $this->organizer))->assertForbidden();
+    $this->actingAs($this->participant)->get(route('students.profile', $hmStudent))->assertForbidden();
 });
 
 it('manages users through profiles and the user_program table', function () {
@@ -283,10 +691,10 @@ it('manages users through profiles and the user_program table', function () {
         ->and($ana->currentEnrollment->year_level)->toBe(2)
         ->and($ana->currentEnrollment->semester->label())->toBe('1st Semester, SY 2026-2027');
 
-    // an activity manager (or administrator) has no program, even when one is sent
+    // an activity organizer (or administrator) has no program, even when one is sent
     $this->actingAs($this->admin)->post(route('admin.users.store'), [
         'first_name' => 'Leo', 'last_name' => 'Tan', 'email' => 'leo@example.com', 'password' => 'Secret-Password-123',
-        'role' => 'Activity Manager', 'program_id' => $this->program->id,
+        'role' => 'Activity Organizer', 'program_id' => $this->program->id,
     ])->assertSessionHasNoErrors();
     expect(User::where('email', 'leo@example.com')->firstOrFail()->program_id)->toBeNull();
 
@@ -301,12 +709,12 @@ it('gives a program head read-only attendance of the programs they hold', functi
 
     $bshm = Program::where('abbreviation', 'BSHM')->firstOrFail();
     $bstm = Program::where('abbreviation', 'BSTM')->firstOrFail();
-    $student = User::factory()->participant()->create(['name' => 'Hotel Student']);
+    $student = User::factory()->participant()->named('Hotel', 'Student')->create();
     $student->setProgram($bshm->id);
 
     $seminar = makeActivity([
         'title' => 'Hospitality Seminar',
-        'manager_id' => $this->manager->id,
+        'organizer_id' => $this->organizer->id,
         'start_date' => now()->subDays(2),
         'end_date' => now()->subDays(2)->addHours(2),
         'status' => 'completed',
@@ -342,6 +750,16 @@ it('gives a program head read-only attendance of the programs they hold', functi
     // narrowed to BSTM: nobody yet
     $this->actingAs($head)->get(route('program-head.students', ['program' => $bstm->id]))
         ->assertInertia(fn (Assert $page) => $page->where('selectedProgram', $bstm->id)->has('students', 0));
+    // narrowed to a year level (their enrollment in the current semester); a made-up one is ignored
+    $level = $student->fresh()->currentEnrollment?->year_level;
+    $other = $level === 4 ? 1 : 4;
+    $this->actingAs($head)->get(route('program-head.students', ['year_level' => $other]))
+        ->assertInertia(fn (Assert $page) => $page->where('selectedYearLevel', $other)->has('students', 0));
+    if ($level) {
+        $this->actingAs($head)->get(route('program-head.students', ['year_level' => $level]))->assertInertia(fn (Assert $page) => $page->has('students', 1));
+    }
+    $this->actingAs($head)->get(route('program-head.students', ['year_level' => 9]))
+        ->assertInertia(fn (Assert $page) => $page->where('selectedYearLevel', null)->has('students', 1));
 
     // their own analytics: the seminar in the trend, BSHM in the program breakdown
     $this->actingAs($head)->get(route('program-head.analytics'))
@@ -353,8 +771,9 @@ it('gives a program head read-only attendance of the programs they hold', functi
             ->has('byYearLevel', 4)
             ->where('byProgram.0.label', 'BSHM')
             ->has('needsAttention', 1)
-            ->where('predictions.0.user_id', $student->id)
-            ->has('predictions.0.predicted_attendance'));
+            ->where('analyses.0.user_id', $student->id)
+            ->has('analyses.0.rolling_attendance')
+            ->missing('analyses.0.predicted_attendance'));
     $this->actingAs($this->participant)->get(route('program-head.analytics'))->assertForbidden();
 
     $this->actingAs($head)->get(route('program-head.students.analytics', $student))->assertOk();
@@ -385,17 +804,13 @@ it('lets a program head create activities for the programs they head only', func
     $this->actingAs($head)->post(route('admin.activities.store'), ['title' => 'BSIT too', 'program_scope' => 'specific', 'program_ids' => [$this->program->id], ...$slot])
         ->assertSessionHasErrors('program_ids.0');
 
-    // the maximum participants left blank: the Settings page's default, which the form shows as its placeholder
-    Cache::put('max_participants_default', 150, now()->addDay());
-    $this->actingAs($head)->get(route('admin.activities.create'))->assertInertia(fn (Assert $page) => $page->where('defaults.max_participants', 150));
-
     $this->actingAs($head)->post(route('admin.activities.store'), ['title' => 'HM Night', 'program_scope' => 'specific', 'program_ids' => [$bshm->id], ...$slot])
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('admin.activities.index'));
     $night = Activity::where('title', 'HM Night')->firstOrFail();
-    expect($night->manager_id)->toBe($head->id)->and($night->programIds())->toBe([$bshm->id])->and($night->max_participants)->toBe(150);
+    expect($night->organizer_id)->toBe($head->id)->and($night->programIds())->toBe([$bshm->id]);
 
-    // they run it (list, page, edit) like an activity manager; only theirs are listed
+    // they run it (list, page, edit) like an activity organizer; only theirs are listed
     $this->actingAs($head)->get(route('admin.activities.index'))
         ->assertInertia(fn (Assert $page) => $page->has('activities', 1)->where('activities.0.title', 'HM Night'));
     $this->actingAs($head)->get(route('admin.activities.show', $night))->assertOk();
@@ -404,7 +819,7 @@ it('lets a program head create activities for the programs they head only', func
     expect($night->fresh()->title)->toBe('HM Night (moved)');
     $this->actingAs($head)->get(route('admin.activities.show', $this->activity))->assertForbidden();
 
-    // the activity manager's pages stay theirs
+    // the activity organizer's pages stay theirs
     $this->actingAs($head)->get(route('admin.reports.summary'))->assertForbidden();
     $this->actingAs($head)->get(route('admin.participants.index'))->assertForbidden();
 });
@@ -552,15 +967,15 @@ it('limits activities to year levels, for all programs or specific ones', functi
     ];
 
     // every program, but only 1st and 2nd year (saved sorted, without duplicates)
-    $this->actingAs($this->manager)->post(route('admin.activities.store'), [
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
         'title' => 'Freshman Orientation', 'program_scope' => 'all', 'year_levels' => [2, 1], ...$slot(3),
     ])->assertSessionHasNoErrors();
     // BSIT, only 3rd year
-    $this->actingAs($this->manager)->post(route('admin.activities.store'), [
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
         'title' => 'Capstone Briefing', 'program_scope' => 'specific', 'program_ids' => [$this->program->id], 'year_levels' => [3], ...$slot(4),
     ])->assertSessionHasNoErrors();
     // there is no 5th year
-    $this->actingAs($this->manager)->post(route('admin.activities.store'), [
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
         'title' => 'Nope', 'program_scope' => 'all', 'year_levels' => [5], ...$slot(5),
     ])->assertSessionHasErrors('year_levels.0');
 
@@ -584,7 +999,7 @@ it('uploads, shows, replaces and removes an activity poster and venue photo', fu
         ...campusPin(),
     ];
 
-    $this->actingAs($this->manager)->post(route('admin.activities.store'), [
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
         'title' => 'Poster Night', ...$slot,
         'poster' => UploadedFile::fake()->image('poster.jpg', 600, 800),
         'venue_photo' => UploadedFile::fake()->image('venue.png', 800, 450),
@@ -602,18 +1017,18 @@ it('uploads, shows, replaces and removes an activity poster and venue photo', fu
         ->assertInertia(fn (Assert $page) => $page->where('activity.poster_url', fn ($url) => str_contains($url, '/images/poster'))
             ->where('activity.venue_photo_url', fn ($url) => str_contains($url, '/images/venue')));
     $this->actingAs($this->participant)->get(route('activities.image', [$activity, 'poster']))->assertOk();
-    $this->actingAs($this->manager)->get(route('activities.image', [$activity, 'venue']))->assertOk();
+    $this->actingAs($this->organizer)->get(route('activities.image', [$activity, 'venue']))->assertOk();
     $this->get(route('activities.image', [$activity, 'other']))->assertNotFound();
 
     // not an image
-    $this->actingAs($this->manager)->post(route('admin.activities.update', $activity), [
+    $this->actingAs($this->organizer)->post(route('admin.activities.update', $activity), [
         '_method' => 'PUT', 'title' => 'Poster Night', 'status' => 'pending', ...$slot, 'poster' => UploadedFile::fake()->create('poster.pdf', 10),
     ])->assertSessionHasErrors('poster');
 
     // replace the poster (the old file is deleted) and remove the venue photo
     $oldPoster = $activity->imagePath($activity->poster);
     $oldVenue = $activity->imagePath($venue());
-    $this->actingAs($this->manager)->post(route('admin.activities.update', $activity), [
+    $this->actingAs($this->organizer)->post(route('admin.activities.update', $activity), [
         '_method' => 'PUT', 'title' => 'Poster Night', 'status' => 'pending', ...$slot,
         'poster' => UploadedFile::fake()->image('new-poster.jpg', 600, 800),
         'remove_venue_photo' => 1,
@@ -626,11 +1041,11 @@ it('uploads, shows, replaces and removes an activity poster and venue photo', fu
 
     // deleting the activity deletes its images
     $poster = $activity->imagePath($activity->poster);
-    $this->actingAs($this->manager)->delete(route('admin.activities.destroy', $activity));
+    $this->actingAs($this->organizer)->delete(route('admin.activities.destroy', $activity));
     Storage::disk('local')->assertMissing($poster);
 });
 
-it('predicts attendance with the rolling-average pipeline, counting missed activities as absences', function () {
+it('analyzes attendance with the rolling average, counting missed activities as absences (no prediction)', function () {
     $this->travelTo('2026-10-01 09:00');
     $student = User::factory()->participant()->create();
     app(EnrollmentService::class)->enroll($student, Semester::current(), $this->program->id, 2);
@@ -638,7 +1053,7 @@ it('predicts attendance with the rolling-average pipeline, counting missed activ
     // oldest first: present three times, then two activities missed (no check-in at all)
     foreach (['present', 'present', 'present', null, null] as $index => $status) {
         $past = makeActivity([
-            'title' => 'Week '.($index + 1), 'manager_id' => $this->manager->id, 'status' => 'completed', 'qr_code' => 'week-'.$index,
+            'title' => 'Week '.($index + 1), 'organizer_id' => $this->organizer->id, 'status' => 'completed', 'qr_code' => 'week-'.$index,
             'start_date' => now()->subDays(10 - $index), 'end_date' => now()->subDays(10 - $index)->addHour(),
         ]);
         if ($status) {
@@ -646,22 +1061,21 @@ it('predicts attendance with the rolling-average pipeline, counting missed activ
         }
     }
 
-    $prediction = app(AttendancePredictionService::class)->analyzeUser($student->fresh()->load(['program', 'currentEnrollment', 'attendances']));
+    $analysis = app(AttendanceAnalysisService::class)->analyzeUser($student->fresh()->load(['program', 'currentEnrollment', 'attendances']));
 
-    expect($prediction)
+    expect($analysis)
         ->activities_analyzed->toBe(5)
         ->rolling_attendance->toBe(60.0)                 // (1 + 1 + 1 + 0 + 0) / 5
         ->weighted_rolling_average->toBe(40.0)           // (1·1 + 1·2 + 1·3 + 0·4 + 0·5) / 15
         ->trend->toBe('declining')                       // newer half 33% vs older half 100%
-        ->trend_adjustment->toBe(-5.0)
-        ->predicted_attendance->toBe(35.0)
-        ->risk->toBe('high')
         ->confidence->toBe('high')
         ->consecutive_absences->toBe(2);
-    expect(collect($prediction['window'])->pluck('status')->all())->toBe(['present', 'present', 'present', 'absent', 'absent']);
+    expect(collect($analysis['window'])->pluck('status')->all())->toBe(['present', 'present', 'present', 'absent', 'absent'])
+        // data analytics only: no predicted attendance, risk or trend adjustment
+        ->and($analysis)->not->toHaveKeys(['predicted_attendance', 'risk', 'trend_adjustment']);
 
-    // stage 8: the moving average (100 + 100 + 100 + 0 + 0) / 5 = 60% is below the 75% threshold, and declining
-    expect($prediction)
+    // stage 7: the moving average (100 + 100 + 100 + 0 + 0) / 5 = 60% is below the 75% threshold, and declining
+    expect($analysis)
         ->threshold->toBe(75.0)
         ->below_threshold->toBeTrue()
         ->flag_reason->toBe('Moving average attendance of 60% over the last 5 activities is below the 75% threshold, and participation is declining.');
@@ -673,14 +1087,14 @@ it('predicts attendance with the rolling-average pipeline, counting missed activ
         ->assertInertia(fn (Assert $page) => $page->where('items', fn ($items) => ! collect($items)->contains(fn ($item) => $item['type'] === 'attendance-alert')));
 
     // the pages get it from the server (no ML API any more)
-    $this->actingAs($this->manager)->get(route('dashboard'))
+    $this->actingAs($this->organizer)->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page
             ->missing('mlApiUrl')
-            ->where('predictions', fn ($predictions) => collect($predictions)->contains(fn ($row) => $row['user_id'] === $student->id && $row['risk'] === 'high')));
-    $this->actingAs($this->manager)->get(route('admin.participants.analytics', $student))
+            ->where('analyses', fn ($analyses) => collect($analyses)->contains(fn ($row) => $row['user_id'] === $student->id && $row['below_threshold'] === true)));
+    $this->actingAs($this->organizer)->get(route('admin.participants.analytics', $student))
         ->assertInertia(fn (Assert $page) => $page->component('Shared/Analytics/Participant', false)
-            ->where('prediction.predicted_attendance', 35)
-            ->has('predictionWindow', 5));
+            ->where('analysis.rolling_attendance', 60)
+            ->has('analysisWindow', 5));
 
     expect(Route::has('admin.model.index'))->toBeFalse();
 
@@ -690,7 +1104,7 @@ it('predicts attendance with the rolling-average pipeline, counting missed activ
     foreach (Activity::where('title', 'like', 'Week %')->get() as $past) {
         Attendance::create(['activity_id' => $past->id, 'user_id' => $regular->id, 'check_in_time' => $past->start_date, 'status' => 'present']);
     }
-    expect(app(AttendancePredictionService::class)->analyzeUser($regular->fresh()->load(['program', 'currentEnrollment', 'attendances'])))
+    expect(app(AttendanceAnalysisService::class)->analyzeUser($regular->fresh()->load(['program', 'currentEnrollment', 'attendances'])))
         ->below_threshold->toBeFalse()
         ->flag_reason->toBeNull();
 });
@@ -698,7 +1112,7 @@ it('predicts attendance with the rolling-average pipeline, counting missed activ
 it('shows students every activity they attended in their attendance history', function () {
     foreach (range(1, 12) as $index) {
         $past = makeActivity([
-            'title' => 'Event '.$index, 'manager_id' => $this->manager->id, 'status' => 'completed', 'qr_code' => 'event-'.$index,
+            'title' => 'Event '.$index, 'organizer_id' => $this->organizer->id, 'status' => 'completed', 'qr_code' => 'event-'.$index,
             'start_date' => now()->subDays(20 - $index), 'end_date' => now()->subDays(20 - $index)->addHour(),
         ]);
         Attendance::create(['activity_id' => $past->id, 'user_id' => $this->participant->id, 'check_in_time' => $past->start_date, 'status' => 'present']);
@@ -715,7 +1129,7 @@ it('validates the report and user filters with form requests and shapes the rows
     Attendance::create(['activity_id' => $this->activity->id, 'user_id' => $this->participant->id, 'check_in_time' => now(), 'status' => 'present', 'verification_method' => 'geofence']);
 
     // filtered attendance report: AttendanceReportRequest + AttendanceReportResource
-    $this->actingAs($this->manager)->get(route('admin.reports.attendance', ['status' => 'present', 'method' => 'geofence', 'program_id' => $this->program->id]))
+    $this->actingAs($this->organizer)->get(route('admin.reports.attendance', ['status' => 'present', 'method' => 'geofence', 'program_id' => $this->program->id]))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('Shared/Reports/Attendance', false)
             ->has('attendances', 1)
@@ -725,17 +1139,17 @@ it('validates the report and user filters with form requests and shapes the rows
             ->where('filters', ['program_id' => (string) $this->program->id, 'status' => 'present', 'method' => 'geofence']));
 
     // bad filters are rejected, not silently ignored
-    $this->actingAs($this->manager)->from(route('admin.reports.attendance'))
+    $this->actingAs($this->organizer)->from(route('admin.reports.attendance'))
         ->get(route('admin.reports.attendance', ['status' => 'sleeping', 'date_from' => '2026-12-01', 'date_to' => '2026-11-01']))
         ->assertRedirect(route('admin.reports.attendance'))
         ->assertSessionHasErrors(['status', 'date_to']);
-    $this->actingAs($this->manager)->from(route('admin.reports.activities'))
+    $this->actingAs($this->organizer)->from(route('admin.reports.activities'))
         ->get(route('admin.reports.activities', ['status' => 'unknown']))->assertSessionHasErrors('status');
     $this->actingAs($this->admin)->from(route('admin.users.index'))
         ->get(route('admin.users.index', ['role' => 'Wizard']))->assertSessionHasErrors('role');
 
     // activities report (ActivityReportResource) and the users list filtered by role (UserResource)
-    $this->actingAs($this->manager)->get(route('admin.reports.activities', ['status' => 'active']))
+    $this->actingAs($this->organizer)->get(route('admin.reports.activities', ['status' => 'active']))
         ->assertInertia(fn (Assert $page) => $page->has('activities', 1)->where('activities.0.title', 'Orientation')->where('activities.0.attendances_count', 1));
     $this->actingAs($this->admin)->get(route('admin.users.index', ['role' => 'Participant']))
         ->assertInertia(fn (Assert $page) => $page->where('users', fn ($users) => collect($users)->isNotEmpty()
@@ -766,13 +1180,13 @@ it('never sends the activity QR code to students', function () {
             ->missing('activity.qr_generated'));
 
     // staff still get it (their QR card)
-    $this->actingAs($this->manager)->get(route('admin.activities.show', $this->activity))
+    $this->actingAs($this->organizer)->get(route('admin.activities.show', $this->activity))
         ->assertInertia(fn (Assert $page) => $page->where('activity.qr_code', 'abc123'));
 });
 
-it('accepts a rough location when even its worst case is inside the activity area', function () {
+it('accepts a rough location that places the participant inside the activity area', function () {
     $activity = makeActivity([
-        'title' => 'Big Area', 'manager_id' => $this->manager->id, 'status' => 'active', 'qr_code' => 'big-area',
+        'title' => 'Big Area', 'organizer_id' => $this->organizer->id, 'status' => 'active', 'qr_code' => 'big-area',
         'start_date' => now()->subMinutes(5), 'end_date' => now()->addHours(2),
         'latitude' => 6.9200, 'longitude' => 122.0700, 'geofence_radius' => 5000,
     ]);
@@ -780,12 +1194,14 @@ it('accepts a rough location when even its worst case is inside the activity are
     $scan = ['source' => 'qr', 'qr_code' => 'big-area', 'preflight' => 1];
     $north = fn (float $meters) => 6.9200 + $meters / 111320; // that many metres north of the venue
 
-    // 2.0 km away with ±279 m (the laptop reading): at most 2.28 km away, so certainly inside 5 km
+    // 2.0 km away with ±279 m (the laptop reading), and 4.9 km away with ±1.5 km: placed inside 5 km, so accepted
     $this->actingAs($this->participant)->postJson($url, [...$scan, 'latitude' => $north(2000), 'longitude' => 122.0700, 'accuracy' => 279])
         ->assertOk()->assertJson(['preflight' => true]);
+    $this->actingAs($this->participant)->postJson($url, [...$scan, 'latitude' => $north(4900), 'longitude' => 122.0700, 'accuracy' => 1500])
+        ->assertOk()->assertJson(['preflight' => true]);
 
-    // 4.9 km away with ±279 m could be on either side: too rough to decide
-    $this->actingAs($this->participant)->postJson($url, [...$scan, 'latitude' => $north(4900), 'longitude' => 122.0700, 'accuracy' => 279])
+    // 5.1 km away with ±279 m: placed outside, but too rough to say they are not inside
+    $this->actingAs($this->participant)->postJson($url, [...$scan, 'latitude' => $north(5100), 'longitude' => 122.0700, 'accuracy' => 279])
         ->assertStatus(422)->assertJsonFragment(['message' => 'Your location accuracy is too low to confirm you are at the activity. Move to an area with a clearer signal and try again.']);
 
     // a precise reading outside is still refused
@@ -793,39 +1209,88 @@ it('accepts a rough location when even its worst case is inside the activity are
         ->assertStatus(422)->assertJsonFragment(['message' => 'You are outside the attendance area. Please move closer to the activity location and try again.']);
 });
 
-it('lets users delete their notifications, one or all, without affecting anyone else', function () {
-    // the orientation started 10 minutes ago: the participant timed in, which notifies the manager and the admin
+it('stores notifications: each user their own rows, read and deleted one by one or all at once', function () {
+    // three students time in at the orientation: the organizer, the admin and each student are notified
     foreach (range(1, 3) as $index) {
         $student = User::factory()->participant()->create();
         $student->setProgram($this->program->id);
-        Attendance::create(['activity_id' => $this->activity->id, 'user_id' => $student->id, 'check_in_time' => now()->subMinutes($index), 'status' => 'present']);
+        $attendance = Attendance::create(['activity_id' => $this->activity->id, 'user_id' => $student->id, 'check_in_time' => now()->subMinutes($index), 'status' => 'present']);
+        Notifications::attendanceRecorded($attendance->load('user'), $this->activity, 'time-in');
     }
 
-    $ids = fn (User $user) => collect($this->actingAs($user)->get(route('notifications.index'))->viewData('page')['props']['items'])->pluck('id');
-    $mine = $ids($this->manager);
-    expect($mine)->toHaveCount(3);
+    $items = fn (User $user) => collect($this->actingAs($user)->get(route('notifications.index'))->viewData('page')['props']['items']);
+    $mine = $items($this->organizer)->pluck('id');
+    expect($mine)->toHaveCount(3)
+        ->and($items($this->organizer)->first())->toMatchArray(['type' => 'time-in', 'read' => false])
+        ->and($this->organizer->notifications()->count())->toBe(3);
+    $this->actingAs($this->organizer)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('notificationsUnread', 3));
 
-    // one (an API call: JSON with what was deleted and the bell's refreshed list)
-    $this->actingAs($this->manager)->deleteJson(route('notifications.destroy', $mine[0]))
+    // read: one (opening it), then all
+    $this->actingAs($this->organizer)->postJson(route('notifications.read', $mine[0]))->assertOk();
+    expect($this->organizer->unreadNotifications()->count())->toBe(2);
+    $this->actingAs($this->organizer)->postJson(route('notifications.read-all'))->assertOk();
+    expect($this->organizer->unreadNotifications()->count())->toBe(0)
+        ->and($this->admin->unreadNotifications()->count())->toBe(3);
+
+    // delete one (an API call: JSON with what was deleted and the bell's refreshed list)
+    $this->actingAs($this->organizer)->deleteJson(route('notifications.destroy', $mine[0]))
         ->assertOk()
         ->assertJson(['message' => 'Notification deleted.', 'deleted' => [$mine[0]]])
         ->assertJsonCount(2, 'notifications');
-    expect($ids($this->manager))->toHaveCount(2)->not->toContain($mine[0]);
 
-    // someone else's (or a made-up) notification cannot be deleted
-    $this->actingAs($this->manager)->deleteJson(route('notifications.destroy', 'attendance-999999-in'))->assertNotFound();
+    // someone else's (or a made-up) notification cannot be deleted or read
+    $adminsOwn = $items($this->admin)->first()['id'];
+    $this->actingAs($this->organizer)->deleteJson(route('notifications.destroy', $adminsOwn))->assertNotFound();
+    $this->actingAs($this->organizer)->postJson(route('notifications.read', 'made-up'))->assertNotFound();
 
-    // the admin still has all of them
-    expect($ids($this->admin)->intersect($mine))->toHaveCount(3);
-
-    // all
-    $this->actingAs($this->manager)->deleteJson(route('notifications.clear'))
+    // all of them: the rows are deleted; the admin's stay
+    $this->actingAs($this->organizer)->deleteJson(route('notifications.clear'))
         ->assertOk()
         ->assertJson(['message' => '2 notifications deleted.', 'notifications' => []]);
-    expect($ids($this->manager))->toBeEmpty();
+    expect($this->organizer->notifications()->count())->toBe(0)
+        ->and($items($this->admin))->toHaveCount(3);
+    $this->actingAs($this->organizer)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('notifications', []));
 
-    // and the bell (shared on every page) leaves them out too
-    $this->actingAs($this->manager)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('notifications', []));
+    // new ones still come in
+    $attendance = Attendance::create(['activity_id' => $this->activity->id, 'user_id' => $this->participant->id, 'check_in_time' => now(), 'status' => 'present']);
+    Notifications::attendanceRecorded($attendance->load('user'), $this->activity, 'time-in');
+    expect($items($this->organizer))->toHaveCount(1)
+        ->and($items($this->participant)->first())->toMatchArray(['title' => 'Your Time In was recorded']);
+});
+
+it('deletes every notification, more than the page lists', function () {
+    foreach (range(1, 120) as $index) {
+        $this->organizer->notify(new SaatNotification('time-in', "Student {$index} timed in", 'Orientation'));
+    }
+    $this->actingAs($this->organizer)->get(route('notifications.index'))->assertInertia(fn (Assert $page) => $page->has('items', 100));
+
+    $this->actingAs($this->organizer)->deleteJson(route('notifications.clear'))
+        ->assertOk()->assertJson(['message' => '120 notifications deleted.', 'notifications' => []]);
+    expect($this->organizer->notifications()->count())->toBe(0);
+});
+
+it('notifies about activity days starting within 24 hours, once per day', function () {
+    $start = now()->addHours(5)->startOfHour();
+    $soon = makeActivity([
+        'title' => 'Evening Forum', 'organizer_id' => $this->organizer->id, 'status' => 'pending', 'qr_code' => 'forum',
+        'start_date' => $start, 'end_date' => $start->copy()->addHour(),
+        'program_scope' => 'specific', 'program_ids' => [$this->program->id],
+    ]);
+    $this->participant->setProgram($this->program->id);
+    $outsider = User::factory()->participant()->create();
+    $outsider->setProgram(Program::where('abbreviation', 'BSHM')->value('id'));
+
+    expect(Notifications::remindUpcoming())->toBe(1);
+    $titles = fn (User $user) => $user->notifications()->get()->pluck('data.title');
+    expect($titles($this->organizer))->toContain('Evening Forum starts soon')
+        ->and($titles($this->admin))->toContain('Evening Forum starts soon')
+        ->and($titles($this->participant))->toContain('Evening Forum starts soon')
+        ->and($titles($outsider))->not->toContain('Evening Forum starts soon');
+
+    // once: running it again sends nothing more
+    expect(Notifications::remindUpcoming())->toBe(0)
+        ->and($this->organizer->notifications()->count())->toBe(1)
+        ->and($soon->days()->first()->fresh()->reminded_at)->not->toBeNull();
 });
 
 it('limits how often requests can be sent', function () {
@@ -848,14 +1313,14 @@ it('limits how often requests can be sent', function () {
 
     // any other submit (the web group's backstop): 60 a minute, then a 429 that says how long to wait
     foreach (range(1, 60) as $attempt) {
-        $this->actingAs($this->manager)->deleteJson(route('notifications.clear'))->assertOk();
+        $this->actingAs($this->organizer)->deleteJson(route('notifications.clear'))->assertOk();
     }
-    $this->actingAs($this->manager)->deleteJson(route('notifications.clear'))
+    $this->actingAs($this->organizer)->deleteJson(route('notifications.clear'))
         ->assertStatus(429)
         ->assertJson(['message' => 'Too many requests. Please wait 1 minute and try again.']);
 
     // page views are never counted
-    $this->actingAs($this->manager)->get(route('notifications.index'))->assertOk();
+    $this->actingAs($this->organizer)->get(route('notifications.index'))->assertOk();
 
     // each request class has its own window: 5 user imports in 10 minutes (ImportUsersRequest)
     foreach (range(1, 5) as $attempt) {
@@ -865,14 +1330,17 @@ it('limits how often requests can be sent', function () {
         ->assertRedirect(route('admin.users.index'))
         ->assertSessionHas('error', fn (string $message) => str_contains($message, 'Please wait 10 minutes'));
 
-    // the report page is not limited, its CSV export is (AttendanceReportRequest)
+    // the report page is not limited, its PDF export is (AttendanceReportRequest)
     foreach (range(1, 12) as $attempt) {
-        $this->actingAs($this->manager)->get(route('admin.reports.attendance'))->assertOk();
+        $this->actingAs($this->organizer)->get(route('admin.reports.attendance'))->assertOk();
     }
     foreach (range(1, 10) as $attempt) {
-        $this->actingAs($this->manager)->get(route('admin.reports.attendance.export'))->assertOk();
+        $response = $this->actingAs($this->organizer)->get(route('admin.reports.attendance.export'))->assertOk();
+        // the report is a PDF (no CSV)
+        expect($response->headers->get('Content-Type'))->toBe('application/pdf')
+            ->and(str_starts_with($response->getContent(), '%PDF'))->toBeTrue();
     }
-    $this->actingAs($this->manager)->getJson(route('admin.reports.attendance.export'))->assertStatus(429);
+    $this->actingAs($this->organizer)->getJson(route('admin.reports.attendance.export'))->assertStatus(429);
 });
 
 it('puts encrypted activity ids in page addresses, for staff and students', function () {
@@ -882,9 +1350,9 @@ it('puts encrypted activity ids in page addresses, for staff and students', func
     expect(route('participant.activities.show', $this->activity))->toEndWith('/participant/activities/'.$key);
 
     // the encrypted address opens the page; the plain number or a changed key is "not found"
-    $this->actingAs($this->manager)->get('/admin/activities/'.$key)->assertOk();
-    $this->actingAs($this->manager)->get('/admin/activities/'.$this->activity->id)->assertNotFound();
-    $this->actingAs($this->manager)->get('/admin/activities/'.substr($key, 0, -3).'abc')->assertNotFound();
+    $this->actingAs($this->organizer)->get('/admin/activities/'.$key)->assertOk();
+    $this->actingAs($this->organizer)->get('/admin/activities/'.$this->activity->id)->assertNotFound();
+    $this->actingAs($this->organizer)->get('/admin/activities/'.substr($key, 0, -3).'abc')->assertNotFound();
     $this->actingAs($this->participant)->get('/participant/activities/'.$key)->assertOk();
     $this->actingAs($this->participant)->get('/participant/activities/'.$this->activity->id)->assertNotFound();
 
@@ -911,11 +1379,11 @@ it('shows students their profile and lets them change only their profile picture
     $url = $this->actingAs($this->participant)->post(route('profile.photo.update'), ['photo' => UploadedFile::fake()->image('me.jpg', 400, 400)], ['Accept' => 'application/json'])
         ->assertOk()->assertJson(['message' => 'Profile picture updated.'])->json('avatar_url');
     $participant = $this->participant->fresh();
-    expect($participant->avatar)->not->toContain('/');
+    expect($participant->profile->avatar)->not->toContain('/');
     $path = $participant->avatarPath();
     Storage::disk('local')->assertExists($path);
     $this->actingAs($this->participant)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('auth.user.avatar_url', $url));
-    $this->actingAs($this->manager)->get($url)->assertOk();
+    $this->actingAs($this->organizer)->get($url)->assertOk();
     auth()->logout();
     $this->get($url)->assertRedirect(route('login'));
 
@@ -926,27 +1394,27 @@ it('shows students their profile and lets them change only their profile picture
     // removed: the file is deleted
     $this->actingAs($this->participant)->deleteJson(route('profile.photo.destroy'))->assertOk()->assertJson(['avatar_url' => null]);
     Storage::disk('local')->assertMissing($path);
-    expect($this->participant->fresh()->avatar)->toBeNull();
+    expect($this->participant->fresh()->profile->avatar)->toBeNull();
 });
 
 it('deletes an activity with no attendance, and archives one that has attendance records', function () {
     // no linked data: deleted
-    $empty = makeActivity(['title' => 'Empty Event', 'manager_id' => $this->manager->id, 'status' => 'pending', 'qr_code' => 'empty', 'start_date' => now()->addDay(), 'end_date' => now()->addDay()->addHour()]);
-    $this->actingAs($this->manager)->deleteJson(route('admin.activities.destroy', $empty))->assertOk()->assertJson(['archived' => false]);
+    $empty = makeActivity(['title' => 'Empty Event', 'organizer_id' => $this->organizer->id, 'status' => 'pending', 'qr_code' => 'empty', 'start_date' => now()->addDay(), 'end_date' => now()->addDay()->addHour()]);
+    $this->actingAs($this->organizer)->deleteJson(route('admin.activities.destroy', $empty))->assertOk()->assertJson(['archived' => false]);
     expect(Activity::find($empty->id))->toBeNull();
 
     // attendance linked: archived, the records kept
     Attendance::create(['activity_id' => $this->activity->id, 'user_id' => $this->participant->id, 'check_in_time' => now(), 'status' => 'present']);
-    $this->actingAs($this->manager)->deleteJson(route('admin.activities.destroy', $this->activity))
+    $this->actingAs($this->organizer)->deleteJson(route('admin.activities.destroy', $this->activity))
         ->assertOk()->assertJson(['archived' => true])->assertJsonPath('message', fn (string $message) => str_contains($message, 'archived'));
     expect($this->activity->fresh()->isArchived())->toBeTrue()
         ->and(Attendance::where('activity_id', $this->activity->id)->count())->toBe(1);
 
     // staff: out of the list, in the Archived tab
     $key = $this->activity->getRouteKey();
-    $this->actingAs($this->manager)->get(route('admin.activities.index'))
+    $this->actingAs($this->organizer)->get(route('admin.activities.index'))
         ->assertInertia(fn (Assert $page) => $page->where('view', 'active')->where('archivedCount', 1)->where('activities', fn ($rows) => ! collect($rows)->contains('id', $key)));
-    $this->actingAs($this->manager)->get(route('admin.activities.index', ['view' => 'archived']))
+    $this->actingAs($this->organizer)->get(route('admin.activities.index', ['view' => 'archived']))
         ->assertInertia(fn (Assert $page) => $page->where('view', 'archived')->where('activities', fn ($rows) => collect($rows)->contains('id', $key)));
 
     // students: not listed, not opened, no check-in
@@ -959,7 +1427,7 @@ it('deletes an activity with no attendance, and archives one that has attendance
     $this->actingAs($this->participant)->get(route('participant.history'))->assertInertia(fn (Assert $page) => $page->has('history', 1));
 
     // restored: back in the lists
-    $this->actingAs($this->manager)->postJson(route('admin.activities.restore', $this->activity))->assertOk();
+    $this->actingAs($this->organizer)->postJson(route('admin.activities.restore', $this->activity))->assertOk();
     expect($this->activity->fresh()->isArchived())->toBeFalse();
     $this->actingAs($this->participant)->get(route('participant.activities.show', $this->activity))->assertOk();
 });
@@ -968,11 +1436,11 @@ it('turns user accounts on and off with a switch, and hides the signed-in admin 
     // the list leaves out the signed-in administrator, and shows each account's status
     $this->actingAs($this->admin)->get(route('admin.users.index'))
         ->assertInertia(fn (Assert $page) => $page->where('users', fn ($users) => ! collect($users)->contains('id', $this->admin->id)
-            && collect($users)->firstWhere('id', $this->participant->id)['is_active'] === true));
+            && collect($users)->firstWhere('id', $this->participant->id)['activate'] === true));
 
     // off: the account cannot sign in, and is signed out if it was signed in
     $this->actingAs($this->admin)->patchJson(route('admin.users.active', $this->participant), ['active' => false])
-        ->assertOk()->assertJson(['is_active' => false]);
+        ->assertOk()->assertJson(['activate' => false]);
     // (the account as a request loads it: fresh from the database)
     $this->actingAs($this->participant->fresh())->get(route('dashboard'))->assertRedirect(route('login'));
     $this->assertGuest();
@@ -981,7 +1449,7 @@ it('turns user accounts on and off with a switch, and hides the signed-in admin 
     $this->assertGuest();
 
     // on again: signs in
-    $this->actingAs($this->admin)->patchJson(route('admin.users.active', $this->participant), ['active' => true])->assertOk()->assertJson(['is_active' => true]);
+    $this->actingAs($this->admin)->patchJson(route('admin.users.active', $this->participant), ['active' => true])->assertOk()->assertJson(['activate' => true]);
     auth()->logout();
     $this->post(route('login'), ['email' => $this->participant->email, 'password' => 'Password123!'])->assertRedirect();
     $this->assertAuthenticatedAs($this->participant);
@@ -989,7 +1457,7 @@ it('turns user accounts on and off with a switch, and hides the signed-in admin 
     // not one's own account, not by non-administrators, and the value must be a yes / no
     $this->actingAs($this->admin)->patchJson(route('admin.users.active', $this->admin), ['active' => false])->assertStatus(422);
     $this->actingAs($this->admin)->patchJson(route('admin.users.active', $this->participant), ['active' => 'maybe'])->assertStatus(422);
-    $this->actingAs($this->manager)->patchJson(route('admin.users.active', $this->participant), ['active' => false])->assertForbidden();
+    $this->actingAs($this->organizer)->patchJson(route('admin.users.active', $this->participant), ['active' => false])->assertForbidden();
 });
 
 it('deletes only accounts with nothing linked to them', function () {
@@ -1000,7 +1468,7 @@ it('deletes only accounts with nothing linked to them', function () {
     $this->actingAs($this->admin)->get(route('admin.users.index'))
         ->assertInertia(fn (Assert $page) => $page->where('users', fn ($users) => collect($users)->firstWhere('id', $fresh->id)['deletable'] === true
             && collect($users)->firstWhere('id', $this->participant->id)['deletable'] === false
-            && collect($users)->firstWhere('id', $this->manager->id)['deletable'] === false));
+            && collect($users)->firstWhere('id', $this->organizer->id)['deletable'] === false));
 
     // linked: refused (deactivate instead)
     $this->actingAs($this->admin)->delete(route('admin.users.destroy', $this->participant))

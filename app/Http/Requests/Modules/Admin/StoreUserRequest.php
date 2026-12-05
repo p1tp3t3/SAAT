@@ -30,6 +30,8 @@ class StoreUserRequest extends FormRequest
             'role' => ['required', 'exists:roles,name'],
             // only a participant has a program (and a year level in the current semester)
             'program_id' => ['nullable', 'exists:program,id', 'required_if:role,Participant'],
+            // a staff account's colour (its activities on the calendar); empty: its role's colour
+            'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
             // a Program Head monitors one or more programs
             'program_ids' => ['nullable', 'array', 'required_if:role,Program Head'],
             'program_ids.*' => ['integer', 'distinct', 'exists:program,id'],
@@ -49,6 +51,7 @@ class StoreUserRequest extends FormRequest
             'program_id.required_if' => 'Choose the program of this participant.',
             'program_ids.required_if' => 'Choose at least one program for this Program Head.',
             'year_level.required' => 'Choose the year level of this participant.',
+            'color.regex' => 'Choose a colour (a hex code such as #2563eb).',
         ];
     }
 

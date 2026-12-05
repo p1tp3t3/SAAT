@@ -14,8 +14,8 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class LogUserActivity
 {
-    /** Sign-in / sign-out are not changes by the user (sign-ins are logged by their own events). */
-    private const SKIPPED = ['login', 'logout'];
+    /** Sign-in / sign-out are not changes by the user (they are logged by their own events, as Sign-in). */
+    private const SKIPPED = ['login', 'login.store', 'logout'];
 
     public function handle(Request $request, Closure $next): Response
     {

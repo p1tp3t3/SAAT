@@ -7,9 +7,10 @@ import MuiLink from '@mui/material/Link';
 /**
  * Activities report.
  */
-export default function ActivityReportTable({ list, empty }) {
+export default function ActivityReportTable({ list, empty, filter }) {
     return (
         <DataTable
+            filter={filter}
             rows={list}
             searchPlaceholder="Search activities..."
             empty={empty}
@@ -23,7 +24,7 @@ export default function ActivityReportTable({ list, empty }) {
                         </MuiLink>
                     ),
                 },
-                { key: 'manager', label: 'Activity Manager' },
+                { key: 'organizer', label: 'Activity Organizer' },
                 { key: 'status', label: 'Status', render: (activity) => <StatusChip status={activity.status} /> },
                 { key: 'expected', label: 'Expected Participants', align: 'center' },
                 { key: 'attendances_count', label: 'Attendances', align: 'center' },

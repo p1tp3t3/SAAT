@@ -4,6 +4,7 @@ use App\Http\Requests\Auth\LoginRequest;
 use App\Models\ActivityLog;
 use App\Models\Program;
 use App\Models\User;
+use App\Services\BackupService;
 use Database\Seeders\DatabaseSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -16,7 +17,7 @@ beforeEach(function () {
     $this->seed(DatabaseSeeder::class);
 
     $this->admin = User::where('email', 'admin@campustrack.test')->first();
-    $this->manager = User::where('email', 'organizer@campustrack.test')->first();
+    $this->organizer = User::where('email', 'organizer@campustrack.test')->first();
 });
 
 it('deletes a program nothing uses and archives one in use', function () {
@@ -41,7 +42,7 @@ it('deletes a program nothing uses and archives one in use', function () {
             ->where('programs', fn ($programs) => ! collect($programs)->contains('abbreviation', 'USED')));
     $this->actingAs($this->admin)->get(route('admin.programs.index', ['view' => 'archived']))
         ->assertInertia(fn (Assert $page) => $page->where('view', 'archived')->has('programs', 1)->where('programs.0.abbreviation', 'USED'));
-    $this->actingAs($this->manager)->get(route('admin.activities.create'))
+    $this->actingAs($this->organizer)->get(route('admin.activities.create'))
         ->assertInertia(fn (Assert $page) => $page->where('programs', fn ($programs) => ! collect($programs)->contains('abbreviation', 'USED')));
 
     // restored
@@ -73,20 +74,27 @@ it('logs sign-ins, failed sign-ins and refused (deactivated) accounts', function
     $this->post(route('login'), ['email' => 'admin@campustrack.test', 'password' => 'Password123!']);
     $this->assertAuthenticatedAs($this->admin);
     expect(ActivityLog::where('action', 'login')->where('user_id', $this->admin->id)->count())->toBe(1);
+    // once, as a sign-in: the sign-in request itself is not logged again as a change
+    expect(ActivityLog::where('user_id', $this->admin->id)->where('category', '!=', 'auth')->count())->toBe(0);
     auth()->logout();
 
-    $this->manager->forceFill(['is_active' => false])->save();
+    // the same through the sign-in form's API call (JSON)
+    $this->postJson(route('login.store'), ['email' => 'admin@campustrack.test', 'password' => 'Password123!'])->assertOk();
+    expect(ActivityLog::where('user_id', $this->admin->id)->where('category', '!=', 'auth')->count())->toBe(0);
+    auth()->logout();
+
+    $this->organizer->forceFill(['activate' => false])->save();
     $this->post(route('login'), ['email' => 'organizer@campustrack.test', 'password' => 'Password123!'])->assertSessionHasErrors('email');
     $this->assertGuest();
-    expect(ActivityLog::where('action', 'login.refused')->where('user_id', $this->manager->id)->count())->toBe(1)
-        ->and(ActivityLog::where('action', 'login')->where('user_id', $this->manager->id)->count())->toBe(0);
+    expect(ActivityLog::where('action', 'login.refused')->where('user_id', $this->organizer->id)->count())->toBe(1)
+        ->and(ActivityLog::where('action', 'login')->where('user_id', $this->organizer->id)->count())->toBe(0);
 
     // the admin sees them on the dashboard, but single failures are not notified
     $this->actingAs($this->admin)->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page->component('Admin/Dashboard', false)
             ->where('stats.failed_sign_ins_today', 2)
             ->has('failedSignIns', 2)
-            ->missing('predictions'));
+            ->missing('analyses'));
     $this->actingAs($this->admin)->get(route('notifications.index'))
         ->assertInertia(fn (Assert $page) => $page->where('items', fn ($items) => collect($items)->where('type', 'security')->count() === 0));
 });
@@ -108,13 +116,83 @@ it('notifies the administrator only when failed sign-ins reach the limit', funct
     $wrong();
     $wrong();
     expect(ActivityLog::where('action', 'login.locked')->count())->toBe(1)
-        ->and(ActivityLog::where('action', 'login.locked')->value('user_id'))->toBe($this->manager->id);
+        ->and(ActivityLog::where('action', 'login.locked')->value('user_id'))->toBe($this->organizer->id);
     $this->expected = 1;
     $securityAlerts();
 });
 
+it('locks sign-in: an account for 5 minutes after 5 wrong passwords, a device after 20, and floods at 10 a minute', function () {
+    $try = fn (string $email, string $password = 'wrong-password') => $this->postJson(route('login.store'), ['email' => $email, 'password' => $password]);
+
+    // 5 wrong passwords, then the account is locked (even the right password), for 5 minutes
+    foreach (range(1, LoginRequest::MAX_ATTEMPTS) as $attempt) {
+        $try('organizer@campustrack.test')->assertStatus(422);
+    }
+    $try('organizer@campustrack.test', 'Password123!')
+        ->assertStatus(429)
+        ->assertJsonPath('errors.email.0', 'Too many failed sign-in attempts. Please try again in 5 minutes.')
+        ->assertJson(fn ($json) => $json->where('retry_after', fn ($seconds) => $seconds > 240 && $seconds <= 300)->etc());
+    $this->travel(2)->minutes();
+    $try('organizer@campustrack.test', 'Password123!')->assertStatus(429);
+    $this->travel(4)->minutes();
+    $try('organizer@campustrack.test', 'Password123!')->assertOk();
+    auth()->logout();
+
+    // a device trying many accounts: 20 wrong sign-ins with any email lock it (15 minutes; the 5 above count too),
+    // spread out so the 10-a-minute request limit is not what stops it
+    foreach (range(1, LoginRequest::MAX_IP_ATTEMPTS - LoginRequest::MAX_ATTEMPTS) as $attempt) {
+        if ($attempt % 8 === 0) {
+            $this->travel(61)->seconds();
+        }
+        $try("nobody{$attempt}@example.com")->assertStatus(422);
+    }
+    $this->travel(61)->seconds();
+    $try('admin@campustrack.test', 'Password123!')->assertStatus(429)
+        ->assertJsonPath('errors.email.0', fn ($message) => str_starts_with($message, 'Too many failed sign-in attempts. Please try again in') && str_ends_with($message, 'minutes.'));
+});
+
+it('limits sign-in requests to 10 a minute per device', function () {
+    foreach (range(1, 10) as $attempt) {
+        $this->postJson(route('login.store'), ['email' => "someone{$attempt}@example.com", 'password' => 'x'])->assertStatus(422);
+    }
+    $this->postJson(route('login.store'), ['email' => 'someone11@example.com', 'password' => 'x'])
+        ->assertStatus(429)
+        ->assertJson(fn ($json) => $json->has('retry_after')->etc());
+});
+
+it('backs up the database for administrators: made, listed, downloaded and deleted', function () {
+    $this->actingAs($this->organizer)->postJson(route('admin.backups.store'))->assertForbidden();
+
+    $name = $this->actingAs($this->admin)->postJson(route('admin.backups.store'), ['files' => 0])->assertOk()->json('name');
+    expect(BackupService::validName($name))->toBeTrue();
+    $path = app(BackupService::class)->path($name);
+
+    try {
+        // a zip with the database (every table, structure and rows) and what it holds
+        $zip = new ZipArchive;
+        expect($zip->open($path))->toBeTrue();
+        $sql = $zip->getFromName('database.sql');
+        expect($sql)->toContain('CREATE TABLE `users`')->toContain('INSERT INTO `users`')->toContain('admin@campustrack.test')
+            ->and(json_decode($zip->getFromName('backup.json'), true))->toMatchArray(['files' => 0, 'created_by' => $this->admin->name]);
+        $zip->close();
+
+        $this->actingAs($this->admin)->get(route('admin.backups.index'))
+            ->assertInertia(fn (Assert $page) => $page->component('Admin/Backups/Index', false)->where('backups.0.name', $name)->where('backups.0.contents', 'Database'));
+        $this->actingAs($this->admin)->get(route('admin.backups.download', $name))->assertOk()->assertDownload($name);
+
+        // only backup names: no other files or paths
+        $this->actingAs($this->admin)->get(route('admin.backups.download', '..env'))->assertNotFound();
+        $this->actingAs($this->organizer)->get(route('admin.backups.download', $name))->assertForbidden();
+
+        $this->actingAs($this->admin)->deleteJson(route('admin.backups.destroy', $name))->assertOk();
+        expect(file_exists($path))->toBeFalse();
+    } finally {
+        @unlink($path);
+    }
+});
+
 it('shows the activity log to administrators only, with validated filters', function () {
-    ActivityLog::create(['user_id' => $this->manager->id, 'category' => 'activities', 'action' => 'admin.activities.store', 'description' => 'Created activity "Fair"']);
+    ActivityLog::create(['user_id' => $this->organizer->id, 'category' => 'activities', 'action' => 'admin.activities.store', 'description' => 'Created activity "Fair"']);
     ActivityLog::create(['user_id' => $this->admin->id, 'category' => 'users', 'action' => 'admin.users.store', 'description' => 'Created user Ana']);
 
     $this->actingAs($this->admin)->get(route('admin.activity-logs.index', ['category' => 'activities']))
@@ -122,7 +200,7 @@ it('shows the activity log to administrators only, with validated filters', func
         ->assertInertia(fn (Assert $page) => $page->component('Admin/ActivityLogs/Index', false)
             ->has('entries', 1)
             ->where('entries.0.description', 'Created activity "Fair"')
-            ->where('entries.0.user.name', $this->manager->name)
+            ->where('entries.0.user.name', $this->organizer->name)
             ->where('filters', ['category' => 'activities']));
 
     $this->actingAs($this->admin)->get(route('admin.activity-logs.index', ['search' => 'Created user']))
@@ -132,16 +210,16 @@ it('shows the activity log to administrators only, with validated filters', func
         ->get(route('admin.activity-logs.index', ['category' => 'wizardry', 'date_from' => '2026-12-02', 'date_to' => '2026-12-01']))
         ->assertSessionHasErrors(['category', 'date_to']);
 
-    $this->actingAs($this->manager)->get(route('admin.activity-logs.index'))->assertForbidden();
+    $this->actingAs($this->organizer)->get(route('admin.activity-logs.index'))->assertForbidden();
 });
 
 it('narrows the users list to active or deactivated accounts (the dashboard cards)', function () {
-    $this->manager->forceFill(['is_active' => false])->save();
+    $this->organizer->forceFill(['activate' => false])->save();
 
     $this->actingAs($this->admin)->get(route('admin.users.index', ['status' => 'inactive']))
         ->assertInertia(fn (Assert $page) => $page->where('filters', ['status' => 'inactive'])
-            ->where('users', fn ($users) => collect($users)->pluck('id')->all() === [$this->manager->id]));
+            ->where('users', fn ($users) => collect($users)->pluck('id')->all() === [$this->organizer->id]));
     $this->actingAs($this->admin)->get(route('admin.users.index', ['status' => 'active']))
-        ->assertInertia(fn (Assert $page) => $page->where('users', fn ($users) => collect($users)->isNotEmpty() && collect($users)->every(fn ($user) => $user['is_active'])));
+        ->assertInertia(fn (Assert $page) => $page->where('users', fn ($users) => collect($users)->isNotEmpty() && collect($users)->every(fn ($user) => $user['activate'])));
     $this->actingAs($this->admin)->from(route('admin.users.index'))->get(route('admin.users.index', ['status' => 'sleeping']))->assertSessionHasErrors('status');
 });

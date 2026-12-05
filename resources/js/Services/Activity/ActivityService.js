@@ -41,7 +41,6 @@ export default class ActivityService extends Service {
         const payload = {
             ...rest,
             program_ids: data.program_scope === 'specific' ? data.program_ids.map(Number) : [],
-            max_participants: data.max_participants === '' ? null : data.max_participants,
             year_levels: data.year_levels ?? [],
             separate_locations: severalPlaces ? 1 : 0,
             ...ActivityService.placePayload(data),

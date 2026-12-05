@@ -3,14 +3,13 @@ import { useConfirm } from '@/Components/Modals/ConfirmProvider';
 import { useState } from 'react';
 import DangerButton from '@/Components/Buttons/DangerButton';
 import ActionCard from '@/Components/Cards/ActionCard';
-import SettingsForm from '@/Components/Forms/SettingsForm';
 import FlashMessages from '@/Components/Others/FlashMessages';
 import PageHeader from '@/Components/Others/PageHeader';
 import { router } from '@inertiajs/react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 
-export default function Index({ settings }) {
+export default function Index() {
     const confirm = useConfirm();
     const [clearing, setClearing] = useState(false);
 
@@ -29,20 +28,11 @@ export default function Index({ settings }) {
     return (
         <>
             <PageMeta title="Settings" />
-            <PageHeader title="Settings" subtitle="Configure application settings" />
+            <PageHeader title="Settings" subtitle="Maintenance: logs and the cache" />
 
             <FlashMessages keys={['success']} />
 
-            <Box sx={{ mb: 4, display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' } }}>
-                <ActionCard
-                    title="Application Settings"
-                    description="Configure application behavior"
-                    action={
-                        <Button variant="contained" size="small" href="#settings-form">
-                            Configure
-                        </Button>
-                    }
-                />
+            <Box sx={{ mb: 4, display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' } }}>
                 {/* A full page load (not an Inertia visit): the logs page is a Laravel error page. */}
                 <ActionCard
                     title="System Logs"
@@ -63,8 +53,6 @@ export default function Index({ settings }) {
                     }
                 />
             </Box>
-
-            <SettingsForm settings={settings} />
         </>
     );
 }

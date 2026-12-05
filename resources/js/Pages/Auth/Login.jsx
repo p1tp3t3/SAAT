@@ -3,9 +3,9 @@ import FormBusy, { useFormBusy } from '@/Components/Forms/FormBusy';
 import Checkbox from '@/Components/Inputs/Checkbox';
 import { useNotice } from '@/Components/Others/NoticeProvider';
 import { authService } from '@/Services/Auth/AuthService';
-import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import Button from '@mui/material/Button';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import { keyframes } from '@mui/material/styles';
@@ -99,6 +99,8 @@ function LineField({ id, label, error, icon: FieldIcon, end, value, onFocus, onB
                         '&.Mui-focused': { borderColor: error ? 'error.main' : NAVY, boxShadow: (theme) => `0 1px 0 ${error ? theme.palette.error.main : NAVY}` },
                         '& input': { p: 0, fontSize: '1rem' },
                         '& input:-webkit-autofill': { animation: `${autofill} 1ms` },
+                        // Edge's own show-password eye (the form has its own)
+                        '& input::-ms-reveal, & input::-ms-clear': { display: 'none' },
                     }}
                 />
             </Box>
@@ -120,22 +122,22 @@ export default function Login({ status, canResetPassword }) {
     const notify = useNotice();
     const [processing, setProcessing] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
+    // locked out (too many failed attempts): the seconds left, counted down; the button waits until then
+    const [lockedFor, setLockedFor] = useState(0);
 
-    const { flash = {}, errors: pageErrors = {} } = usePage().props;
-    // errors show under their fields; the top message is only for signing in on a second device (with "Ask Admin")
-    const firstError = Object.values(errors)[0];
-    // signed in on another device: the participant can ask an administrator to sign that device out
-    const [conflict, setConflict] = useState(null);
-    const conflictToken = conflict ?? flash.session_conflict;
-    const [asking, setAsking] = useState(false);
-    const askAdmin = () => router.post(route('session-requests.store'), { token: conflictToken }, { onStart: () => setAsking(true), onFinish: () => setAsking(false) });
+    useEffect(() => {
+        if (lockedFor <= 0) {
+            return undefined;
+        }
+        const timer = setTimeout(() => setLockedFor((seconds) => seconds - 1), 1000);
+        return () => clearTimeout(timer);
+    }, [lockedFor]);
 
     // signs in through AuthService (an API call): on success, a green "Signed in" message first, then the dashboard
     const submit = async (event) => {
         event.preventDefault();
         setProcessing(true);
         clearErrors();
-        setConflict(null);
         try {
             const result = await authService.login(data);
             notify(result.message, 'success', { position: 'top-right' });
@@ -143,9 +145,11 @@ export default function Login({ status, canResetPassword }) {
         } catch (error) {
             setProcessing(false);
             reset('password');
+            if (error.status === 429) {
+                setLockedFor(Number(error.data?.retry_after) || Number(error.data?.headers?.['retry-after']) || 60);
+            }
             const fieldErrors = Object.fromEntries(Object.entries(error.errors ?? {}).map(([field, messages]) => [field, Array.isArray(messages) ? messages[0] : messages]));
             setError(Object.keys(fieldErrors).length ? fieldErrors : { email: error.message || 'Sign-in failed. Please try again.' });
-            setConflict(error.data?.session_conflict ?? null);
         }
     };
 
@@ -154,32 +158,19 @@ export default function Login({ status, canResetPassword }) {
             <PageMeta
                 title="Login"
                 heading="Attendance records for every school activity"
-                blurb="Participants check in by scanning the activity's QR code. Activity managers, program heads and administrators review attendance and reports in one system."
+                blurb="Participants check in by scanning the activity's QR code. Activity organizers, program heads and administrators review attendance and reports in one system."
                 formTitle="Sign in to your account"
-                formSubtitle="Use the school email and password issued to you."
             />
-            <Stack spacing={1.5} sx={{ mb: 3 }}>
-                {status && <Alert severity="success">{status}</Alert>}
-                {firstError && conflictToken && (
-                    <Alert
-                        severity="error"
-                        action={
-                            conflictToken ? (
-                                <Button color="inherit" size="small" onClick={askAdmin} disabled={asking} sx={{ whiteSpace: 'nowrap', fontWeight: 600 }}>
-                                    {asking ? 'Sending...' : 'Ask Admin'}
-                                </Button>
-                            ) : undefined
-                        }
-                    >
-                        {firstError}
-                    </Alert>
-                )}
-                {pageErrors.token && <Alert severity="warning">{pageErrors.token}</Alert>}
-            </Stack>
+            {/* errors show under their fields */}
+            {status && (
+                <Alert severity="success" sx={{ mb: 3 }}>
+                    {status}
+                </Alert>
+            )}
 
             <Box component="form" onSubmit={submit} noValidate>
                 <FormBusy busy={processing}>
-                    <Stack spacing={3.5}>
+                    <Stack spacing={{ xs: 2.5, md: 3.5 }}>
                         <LineField
                             id="email"
                             type="email"
@@ -203,6 +194,7 @@ export default function Login({ status, canResetPassword }) {
                             end={
                                 <ButtonBase
                                     type="button"
+                                    centerRipple
                                     onClick={() => setShowPassword((shown) => !shown)}
                                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                                     sx={{
@@ -211,8 +203,11 @@ export default function Login({ status, canResetPassword }) {
                                         letterSpacing: '0.08em',
                                         textTransform: 'uppercase',
                                         color: '#64748b',
-                                        px: 0.5,
-                                        '&:hover': { color: NAVY },
+                                        p: 0.75,
+                                        borderRadius: '50%',
+                                        transition: 'background-color 0.2s, color 0.2s',
+                                        '&:hover': { color: NAVY, bgcolor: 'rgba(30, 58, 138, 0.08)' },
+                                        '&.Mui-focusVisible': { outline: `2px solid ${NAVY}`, outlineOffset: 2 },
                                     }}
                                 >
                                     {showPassword ? <EyeOff size={18} strokeWidth={1.75} /> : <Eye size={18} strokeWidth={1.75} />}
@@ -244,8 +239,8 @@ export default function Login({ status, canResetPassword }) {
                         <Button
                             type="submit"
                             variant="contained"
-                            disabled={processing}
-                            endIcon={!processing && <ArrowRight size={18} />}
+                            disabled={processing || lockedFor > 0}
+                            endIcon={!processing && !lockedFor && <ArrowRight size={18} />}
                             sx={{
                                 py: 1.5,
                                 borderRadius: '4px',
@@ -262,17 +257,15 @@ export default function Login({ status, canResetPassword }) {
                         >
                             <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1.5 }}>
                                 <LogIn size={18} strokeWidth={1.75} aria-hidden="true" />
-                                {processing ? 'Signing in...' : 'Sign In'}
+                                {processing
+                                    ? 'Signing in...'
+                                    : lockedFor > 0
+                                      ? `Try again in ${lockedFor >= 60 ? `${Math.floor(lockedFor / 60)}:${String(lockedFor % 60).padStart(2, '0')}` : `${lockedFor}s`}`
+                                      : 'Sign In'}
                             </Box>
                         </Button>
                     </Stack>
                 </FormBusy>
-            </Box>
-
-            <Box sx={{ mt: 5, pl: 2, borderLeft: '2px solid', borderColor: '#cbd5e1' }}>
-                <Typography variant="body2" sx={{ color: '#64748b', lineHeight: 1.6 }}>
-                    Accounts are issued by the system administrator. Contact the office if you cannot sign in.
-                </Typography>
             </Box>
         </>
     );

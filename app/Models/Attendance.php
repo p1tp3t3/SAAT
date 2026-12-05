@@ -44,6 +44,23 @@ class Attendance extends Model
     /** The folder of check-in photos on the "local" disk (the database keeps only the file names). */
     public const PHOTO_DIRECTORY = 'attendance-photos';
 
+    /** A Time In more than this many minutes after the day's start is late. */
+    public const LATE_AFTER_MINUTES = 15;
+
+    /** The statuses that count as attended (rates, reports, analyses): late counts in full. */
+    public const ATTENDED = ['present', 'late'];
+
+    /** present, or late when timed in more than LATE_AFTER_MINUTES after the day's start. */
+    public static function timeInStatus(ActivitySchedule $day, \DateTimeInterface $at): string
+    {
+        return $at > $day->starts_at->copy()->addMinutes(self::LATE_AFTER_MINUTES) ? 'late' : 'present';
+    }
+
+    public function attended(): bool
+    {
+        return in_array($this->status, self::ATTENDED, true);
+    }
+
     /** A check-in photo's path on the "local" disk (type: in | out), or null. */
     public function photoPath(string $type = 'in'): ?string
     {

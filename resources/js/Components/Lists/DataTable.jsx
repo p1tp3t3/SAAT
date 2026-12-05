@@ -59,7 +59,8 @@ export const numberCellSx = { width: 56, color: 'text.secondary', fontVariantNum
  *          without `render`, row[key] is shown. Sorting uses sortValue, else row[key], else the text the cell shows.
  * rows:    every row (the table filters and pages them); getRowKey picks the React key (default row.id).
  * empty:   text or node shown when there are no rows.
- * title / action: toolbar content on the left / right (next to the search box).
+ * title / action: toolbar content on the left / right (after the search box); filter: a control before the search box
+ * (e.g. the program picker).
  * countLabel: text in place of "N records" (e.g. when a row is a total).
  * searchable: show the search box (default on). searchText(row): the text a row is searched by (default: all its values).
  * pageSize: rows per page (default 10); `paginated={false}` shows every row.
@@ -74,6 +75,7 @@ export default function DataTable({
     empty = 'No records found.',
     title,
     action,
+    filter,
     searchable = true,
     searchPlaceholder = 'Search...',
     countLabel,
@@ -103,7 +105,7 @@ export default function DataTable({
     const offset = paginated ? currentPage * perPage : 0;
     const visible = paginated ? sorted.slice(offset, offset + perPage) : sorted;
 
-    const toolbar = (title || action || searchable) && (
+    const toolbar = (title || action || filter || searchable) && (
         <Box
             sx={{
                 display: 'flex',
@@ -130,6 +132,7 @@ export default function DataTable({
                 </Typography>
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', flex: { xs: '1 1 100%', sm: '0 1 auto' } }}>
+                {filter}
                 {searchable && (
                     <TextField
                         size="small"

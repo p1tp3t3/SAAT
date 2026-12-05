@@ -8,7 +8,7 @@ use App\Support\Present;
 use Illuminate\Http\Request;
 
 /**
- * The activity at the top of its analytics page: title, when and where it is held, its status and manager.
+ * The activity at the top of its analytics page: title, when and where it is held, its status and organizer.
  *
  * @mixin Activity
  */
@@ -24,7 +24,7 @@ class AnalyticsActivityResource extends Resource
             'days' => $this->resource->dayCount(),
             'location' => $this->resource->hasSeveralPlaces() ? 'Different location each day' : ($this->location ?: null),
             'status' => $this->status,
-            'manager' => $this->manager?->name,
+            'organizer' => $this->organizer?->name,
             'program_scope' => $this->program_scope,
         ];
     }

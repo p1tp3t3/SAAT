@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Usage: ->middleware('role:Participant') or 'role:Administrator|Activity Manager'.
+ * Usage: ->middleware('role:Participant') or 'role:Administrator|Activity Organizer'.
  */
 class EnsureUserHasRole
 {

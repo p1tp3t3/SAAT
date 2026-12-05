@@ -4,7 +4,7 @@ import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
 import { ActivityDetailsFields, AudienceFields, PlaceFields, emptyPlace, placeProblem } from '@/Components/Forms/ActivityFields';
 import ImageField, { imageFieldProps } from '@/Components/Inputs/ImageField';
-import ScheduleCalendar, { initialSchedule, scheduleDaysPayload, scheduleDaysStatus } from '@/Components/Forms/ScheduleCalendar';
+import ScheduleCalendar, { audienceClashes, heldDays, initialSchedule, scheduleDaysPayload, scheduleDaysStatus } from '@/Components/Forms/ScheduleCalendar';
 import { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
 import { activityService } from '@/Services/Activity/ActivityService';
 import useServiceForm, { submitErrorMessage } from '@/Hooks/useServiceForm';
@@ -23,12 +23,12 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
 import StepCarousel from '@/Components/Others/StepCarousel';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { checkForm, required } from '@/utils/validation';
 
 export { AudienceFields };
 
-const STEPS = ['Basic Information', 'Schedule', 'Location'];
+const STEPS = ['Activity Details', 'Schedule', 'Location'];
 
 /** The place fields of an activity day from the server (or the activity's current place). */
 const placeFrom = (source) => ({
@@ -49,7 +49,6 @@ export function initialActivityData(activity) {
     return {
         title: activity?.title ?? '',
         description: activity?.description ?? '',
-        max_participants: activity?.max_participants ?? '',
         program_scope: activity?.program_scope ?? 'all',
         program_ids: (activity?.program_ids ?? []).map(String),
         year_levels: activity?.year_levels ?? [],
@@ -81,10 +80,12 @@ function StepIndicator({ step }) {
 }
 
 /**
- * Three-step activity form (Basic Information -> Schedule -> Geofencing).
+ * Three-step activity form (Activity Details -> Schedule -> Location).
  *
  * variant "list": inside a DialogShell (create/edit modals); renders the dialog header (`title`), body and footer.
- * variant "edit": the full-page edit form. Status is not set here: each day has its own (automatic, or set on the activity page).
+ * variant "edit": the full page form (editing, or creating: then it opens the list once saved). Status is not set here:
+ * each day has its own (automatic, or set on the activity page).
+ * initialDate: a new activity starts on this date (Y-m-d, e.g. a date clicked on the activity calendar).
  */
 export default function ActivityWizard({
     activity = null,
@@ -96,9 +97,12 @@ export default function ActivityWizard({
     title,
     titleId = 'activityWizardTitle',
     onSaved,
+    initialDate = null,
 }) {
     const isEdit = !!activity;
-    const form = useServiceForm(initialActivityData(activity));
+    // what the form starts from: the activity, or for a new one the date it was started on (if any)
+    const seed = activity ?? (initialDate ? { schedule: [{ date: initialDate, start_time: '', end_time: '' }] } : null);
+    const form = useServiceForm(initialActivityData(seed));
     const { data, setData, errors } = form;
     const scheduleErrorKeys = (list) => Object.keys(list).filter(isScheduleError);
     const placeErrorKeys = (list) =>
@@ -115,12 +119,12 @@ export default function ActivityWizard({
 
     // One day or several, each with its own times (kept here so a date picked before the times is not lost);
     // the form sends the days (schedule) and the first start / last end (start_date / end_date).
-    const [schedule, setScheduleState] = useState(() => initialSchedule(activity));
+    const [schedule, setScheduleState] = useState(() => initialSchedule(seed));
 
     const setSchedule = (next) => {
         setForcedStatus(null);
         setScheduleState(next);
-        const days = next.days.filter((day) => day.date);
+        const days = heldDays(next);
         const first = days[0];
         const last = days[days.length - 1];
         setData((current) => ({
@@ -131,10 +135,34 @@ export default function ActivityWizard({
         }));
     };
 
-    const liveStatus = scheduleDaysStatus(schedule);
+    // who the activity is for (step 1): a day already taken for them cannot be used (first come, first served)
+    const audience = useMemo(
+        () => ({
+            programIds: data.program_scope === 'specific' ? data.program_ids.map(Number) : programs.map((program) => Number(program.id)),
+            yearLevels: (data.year_levels ?? []).map(Number),
+        }),
+        [data.program_scope, data.program_ids, data.year_levels, programs],
+    );
+    // the other activities' days (editing from the list: not this activity's own)
+    const otherDays = useMemo(() => (scheduleActivities ?? []).filter((entry) => !activity || String(entry.id) !== String(activity.id)), [scheduleActivities, activity]);
+    const dayClashes = audienceClashes(
+        otherDays,
+        heldDays(schedule).map((day) => day.date),
+        audience,
+    );
+    const clashDates = Object.keys(dayClashes).sort();
+    const clashStatus = clashDates.length
+        ? {
+              tone: 'error',
+              text: clashDates
+                  .map((date) => `${new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: '2-digit' })}: ${dayClashes[date].text}.`)
+                  .join(' '),
+          }
+        : null;
+    const liveStatus = clashStatus ?? scheduleDaysStatus(schedule);
 
     // where it is held: a place per day only for an activity of several days
-    const datedDays = schedule.days.filter((day) => day.date);
+    const datedDays = heldDays(schedule);
     const separate = data.separate_locations && datedDays.length > 1;
     const placeOf = (date) => data.places[date] ?? { ...placeFrom(data), venue_photo: data.venue_photo, venue_photo_url: null };
     const setPlaceOf = (date) => (key, value) =>
@@ -173,7 +201,7 @@ export default function ActivityWizard({
         }
 
         if (step === 2) {
-            const days = schedule.days.filter((day) => day.date);
+            const days = heldDays(schedule);
             if (!days.length || days.some((day) => !day.startTime || !day.endTime)) {
                 setForcedStatus({
                     tone: 'error',
@@ -215,7 +243,7 @@ export default function ActivityWizard({
         form.submit(() => (isEdit ? activityService.update(activity.id, form.data) : activityService.create(form.data)), {
             onSuccess: () => {
                 if (variant === 'edit') {
-                    router.visit(route('admin.activities.show', activity.id));
+                    router.visit(isEdit ? route('admin.activities.show', activity.id) : route('admin.activities.index'));
                     return;
                 }
                 onSaved?.();
@@ -281,7 +309,8 @@ export default function ActivityWizard({
                 <ScheduleCalendar
                     value={schedule}
                     onChange={setSchedule}
-                    scheduleActivities={scheduleActivities}
+                    scheduleActivities={otherDays}
+                    audience={audience}
                     status={forcedStatus ?? liveStatus}
                     errors={[...new Set(scheduleErrorKeys(errors).map((key) => errors[key]))].filter(Boolean)}
                 />

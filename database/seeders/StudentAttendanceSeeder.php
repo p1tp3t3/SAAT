@@ -13,7 +13,7 @@ use Illuminate\Database\Seeder;
  * Attendance of the test students (StudentSeeder) at the completed test activities (ActivitySeeder);
  * runs those two first when needed.
  *
- * Realistic patterns for the rolling-average predictions: each student has a habit (lower in higher year
+ * Realistic patterns for the rolling-average analyses: each student has a habit (lower in higher year
  * levels, nudged by program), and an absence makes the next one more likely.
  * Like the real system, only check-ins are stored (present); a missed activity has no record.
  * Attendance is per day: an activity of several days gets one record per day the student came.
@@ -108,7 +108,8 @@ class StudentAttendanceSeeder extends Seeder
     /** One day's check-in (from 15 minutes before the start to 40 after; everyone who checks in is present); most also check out. */
     private function checkIn(User $student, Activity $activity, ActivitySchedule $day, $now): array
     {
-        $checkIn = CarbonImmutable::parse($day->starts_at)->addMinutes(mt_rand(-15, 40));
+        // most time in around the start; about 1 in 5 more than 15 minutes after it (late)
+        $checkIn = CarbonImmutable::parse($day->starts_at)->addMinutes($this->random() < 0.8 ? mt_rand(-15, 15) : mt_rand(16, 40));
         // check-in always verifies the location: near the day's own pin
         $geofence = $day->hasPin();
 
@@ -118,7 +119,8 @@ class StudentAttendanceSeeder extends Seeder
             'attendance_date' => $day->dateString(),
             'check_in_time' => $checkIn,
             'check_out_time' => $this->random() < 0.9 ? CarbonImmutable::parse($day->ends_at)->addMinutes(mt_rand(0, 15)) : null,
-            'status' => 'present',
+            // late when more than 15 minutes after the start (the same rule as a real Time In)
+            'status' => $checkIn->gt(CarbonImmutable::parse($day->starts_at)->addMinutes(Attendance::LATE_AFTER_MINUTES)) ? 'late' : 'present',
             'latitude' => $geofence ? round($day->latitude + mt_rand(-40, 40) / 100000, 7) : null,
             'longitude' => $geofence ? round($day->longitude + mt_rand(-40, 40) / 100000, 7) : null,
             'accuracy' => $geofence ? round(mt_rand(400, 2500) / 100, 2) : null,

@@ -7,7 +7,6 @@ import SectionCard from '@/Components/Cards/SectionCard';
 import AttendanceResultDialog from '@/Components/Modals/AttendanceResultDialog';
 import FaceCaptureModal from '@/Components/Modals/FaceCaptureModal';
 import LocationFailedDialog from '@/Components/Modals/LocationFailedDialog';
-import QrScannerModal from '@/Components/Modals/QrScannerModal';
 import Icon from '@/Components/Others/Icon';
 import StatusChip from '@/Components/Others/StatusChip';
 import { Link, usePage } from '@inertiajs/react';
@@ -17,7 +16,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { attendanceService } from '@/Services/Attendance/AttendanceService';
 import { playBeep } from '@/utils/sound';
-import { distanceInMeters, formatDistance, geofenceStatus, locationVerdict } from '@/utils/geo';
+import { bestPosition, distanceInMeters, formatDistance, geofenceStatus, locationVerdict } from '@/utils/geo';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 // ServiceError already carries the server's action / distance message.
@@ -49,8 +48,7 @@ function NoImage({ icon, text }) {
 /**
  * Activity details, poster and venue. Students check in by scanning the activity's QR code: the scanner opens this
  * page with ?scan=1&code=... and the check-in starts by itself (eligibility / location check, the student's
- * half-body photo, then submit; Try Again after a failed attempt). Mark Attendance opens the scanner right here: only
- * this activity's QR code is accepted, then the same check-in runs.
+ * half-body photo, then submit; Try Again after a failed attempt). Opened any other way, the page points to the Scanner.
  */
 export default function Activity({ activity, maxGpsAccuracy }) {
     const { auth } = usePage().props;
@@ -62,8 +60,7 @@ export default function Activity({ activity, maxGpsAccuracy }) {
     // Opened from the activity's QR: the code it carried is checked by the server.
     const scannedCode = useRef(fromQr ? new URLSearchParams(window.location.search).get('code') : null);
 
-    const [buttonText, setButtonText] = useState(fromQr ? 'Try Again' : 'Mark Attendance');
-    const [scanOpen, setScanOpen] = useState(false);
+    const [buttonText, setButtonText] = useState('Try Again');
     // check-in is not offered once the activity is over or cancelled
     const canMark = !['completed', 'cancelled'].includes(activity.status);
     const [busy, setBusy] = useState(false);
@@ -213,6 +210,18 @@ export default function Activity({ activity, maxGpsAccuracy }) {
                 setStatus(summary);
                 const verdict = locationVerdict(distance, accuracy, radius, maxGpsAccuracy);
 
+                // a rough reading: watch the location for a few seconds for a better one before giving up
+                if (verdict === 'imprecise' && attempt < 2) {
+                    setStatus(`${summary} Improving the location reading...`);
+                    bestPosition()
+                        .then((better) => {
+                            lastFix.current = { ...better, at: Date.now() };
+                            requestLocation(attempt + 1);
+                        })
+                        .catch(() => requestLocation(attempt + 1));
+                    return;
+                }
+
                 if (verdict === 'imprecise') {
                     const message = 'Your GPS accuracy is too low to confirm you are at the activity. Move to an area with a clearer signal (or turn on Wi-Fi) and try again.';
                     setStatus(message);
@@ -268,30 +277,8 @@ export default function Activity({ activity, maxGpsAccuracy }) {
         }
     };
 
-    /** A QR read by the scanner on this page: it must be this activity's code, then the check-in starts. */
-    const onScanned = (value) => {
-        const scanned = attendanceService.parseQr(value);
-        setScanOpen(false);
-
-        if (!scanned) {
-            const message = "That isn't a SAAT activity QR code. Scan the code shown at the venue.";
-            setStatus(message);
-            flashFailure(message);
-            return;
-        }
-        if (String(scanned.activityId) !== String(activity.id)) {
-            const message = 'That QR code is for a different activity. Scan the code shown at this activity’s venue.';
-            setStatus(message);
-            flashFailure(message);
-            return;
-        }
-
-        scannedCode.current = scanned.code;
-        requestLocation();
-    };
-
-    /** Mark Attendance / Try Again: with a scanned code, check in again; without one, scan it first. */
-    const markAttendance = () => (scannedCode.current ? requestLocation() : setScanOpen(true));
+    /** Try Again after a failed QR check-in: the same scanned code, checked again. */
+    const markAttendance = () => requestLocation();
 
     const cancelCapture = () => {
         setFaceOpen(false);
@@ -392,7 +379,8 @@ export default function Activity({ activity, maxGpsAccuracy }) {
                         live={live}
                         radius={radius}
                         onRefresh={startWatch}
-                        onRetry={canMark ? markAttendance : null}
+                        open={canMark}
+                        onRetry={canMark && scannedCode.current ? markAttendance : null}
                         busy={busy}
                         buttonText={buttonText}
                         status={status}
@@ -401,7 +389,6 @@ export default function Activity({ activity, maxGpsAccuracy }) {
             </Box>
 
             <FaceCaptureModal show={faceOpen} label={activity.title} location={activity.location ?? ''} onConfirm={submitWithPhoto} onCancel={cancelCapture} />
-            <QrScannerModal open={scanOpen} onClose={() => setScanOpen(false)} onDetect={onScanned} />
             <LocationFailedDialog message={feedback} />
             <AttendanceResultDialog result={success} doneHref={route('participant.history')} />
         </>

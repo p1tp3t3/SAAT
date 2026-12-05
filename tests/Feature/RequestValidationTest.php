@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Activity;
 use App\Models\Program;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -16,7 +17,7 @@ beforeEach(function () {
     $this->seed(DatabaseSeeder::class);
 
     $this->admin = User::where('email', 'admin@campustrack.test')->first();
-    $this->manager = User::where('email', 'organizer@campustrack.test')->first();
+    $this->organizer = User::where('email', 'organizer@campustrack.test')->first();
     // seeded with the other default programs (ProgramSeeder)
     $this->program = Program::where('abbreviation', 'BSIT')->firstOrFail();
 
@@ -27,43 +28,56 @@ beforeEach(function () {
     ];
 });
 
-it('lets activities share the same schedule', function () {
+it('shares a day between activities for different year levels only: first come, first served', function () {
     makeActivity([
         'title' => 'Existing',
-        'manager_id' => $this->manager->id,
+        'organizer_id' => $this->organizer->id,
         'start_date' => now()->addDays(2)->setTime(9, 0),
         'end_date' => now()->addDays(2)->setTime(11, 0),
         'status' => 'pending',
         'qr_code' => 'existing',
+        'year_levels' => [1, 2],
     ]);
+    $date = now()->addDays(2)->format('M d');
 
-    $this->actingAs($this->manager)
-        ->post(route('admin.activities.store'), ['title' => 'Same time', ...($this->slot)(2, 9, 11)])
+    // the other year levels can use the day, even at the same time
+    $this->actingAs($this->organizer)
+        ->post(route('admin.activities.store'), ['title' => 'Same time', 'year_levels' => [3], ...($this->slot)(2, 9, 11)])
         ->assertSessionHasNoErrors();
 
-    $this->actingAs($this->manager)
-        ->post(route('admin.activities.store'), ['title' => 'Later', ...($this->slot)(2, 11, 12)])
+    // a year level already taken that day cannot, whatever the time
+    $this->actingAs($this->organizer)
+        ->post(route('admin.activities.store'), ['title' => 'Later', ...($this->slot)(2, 13, 14)])
+        ->assertSessionHasErrors(['schedule' => "{$date} is already taken by “Existing”, “Same time” for 1st Year, 2nd Year, 3rd Year of every program. Still open that day: 4th Year."]);
+    $this->actingAs($this->organizer)
+        ->post(route('admin.activities.store'), ['title' => 'Fourth years', 'year_levels' => [4], ...($this->slot)(2, 13, 14)])
         ->assertSessionHasNoErrors();
+    expect(Activity::where('title', 'Later')->exists())->toBeFalse();
+
+    // now every year level is taken: the day is full
+    $this->actingAs($this->organizer)
+        ->post(route('admin.activities.store'), ['title' => 'One more', 'year_levels' => [2], ...($this->slot)(2, 15, 16)])
+        ->assertSessionHasErrors(['schedule' => "{$date} is already taken by “Existing” for 2nd Year of every program. No year level is open that day: choose another date."]);
 });
 
 it('lets an activity keep its own time slot when edited', function () {
     $activity = makeActivity([
         'title' => 'Mine',
-        'manager_id' => $this->manager->id,
+        'organizer_id' => $this->organizer->id,
         'start_date' => now()->addDays(4)->setTime(9, 0),
         'end_date' => now()->addDays(4)->setTime(10, 0),
         'status' => 'pending',
         'qr_code' => 'mine',
     ]);
 
-    $this->actingAs($this->manager)
+    $this->actingAs($this->organizer)
         ->put(route('admin.activities.update', $activity), ['title' => 'Mine (renamed)', 'status' => 'pending', ...($this->slot)(4, 9, 10)])
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('admin.activities.show', $activity));
 });
 
 it('validates activity fields', function () {
-    $this->actingAs($this->manager)
+    $this->actingAs($this->organizer)
         ->post(route('admin.activities.store'), [
             'title' => '',
             'start_date' => now()->subDay()->format('Y-m-d\TH:i'),
@@ -81,17 +95,17 @@ it('validates activity fields', function () {
         ]);
 });
 
-it('only lets the owning activity manager update an activity', function () {
+it('only lets the owning activity organizer update an activity', function () {
     $activity = makeActivity([
         'title' => 'Admin owned',
-        'manager_id' => $this->admin->id,
+        'organizer_id' => $this->admin->id,
         'start_date' => now()->addDays(5)->setTime(9, 0),
         'end_date' => now()->addDays(5)->setTime(10, 0),
         'status' => 'pending',
         'qr_code' => 'admin-owned',
     ]);
 
-    $this->actingAs($this->manager)
+    $this->actingAs($this->organizer)
         ->put(route('admin.activities.update', $activity), ['title' => 'Hijacked', 'status' => 'pending', ...($this->slot)(5, 9, 10)])
         ->assertForbidden();
 
@@ -120,7 +134,7 @@ it('validates users and imports', function () {
         ->assertSessionHasErrors(['last_name', 'email', 'password', 'role']);
 
     $this->actingAs($this->admin)
-        ->put(route('admin.users.update', $this->manager), ['first_name' => 'Activity', 'last_name' => 'Manager', 'email' => 'organizer@campustrack.test', 'role' => 'Activity Manager'])
+        ->put(route('admin.users.update', $this->organizer), ['first_name' => 'Activity', 'last_name' => 'Organizer', 'email' => 'organizer@campustrack.test', 'role' => 'Activity Organizer'])
         ->assertSessionHasNoErrors();
 
     $this->actingAs($this->admin)
@@ -134,7 +148,7 @@ it('validates users and imports', function () {
 it('answers invalid scans with JSON errors', function () {
     $activity = makeActivity([
         'title' => 'Scan me',
-        'manager_id' => $this->admin->id,
+        'organizer_id' => $this->admin->id,
         'start_date' => now()->subMinutes(5),
         'end_date' => now()->addHour(),
         'status' => 'active',

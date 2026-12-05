@@ -8,13 +8,13 @@ use App\Support\Present;
 use Illuminate\Http\Request;
 
 /**
- * A row of a students / participants list (Program Head and Activity Manager): the student, their
- * attendance at the given activities (ProgramAttendanceService::studentStats) and their prediction.
+ * A row of a students / participants list (Program Head and Activity Organizer): the student, their
+ * attendance at the given activities (ProgramAttendanceService::studentStats) and their analysis.
  */
 class StudentAttendanceResource extends Resource
 {
     /**
-     * @param  array  $stats  one item of ProgramAttendanceService::studentStatsWithPredictions
+     * @param  array  $stats  one item of ProgramAttendanceService::studentStatsWithAnalysis
      */
     public function __construct(array $stats)
     {
@@ -37,7 +37,7 @@ class StudentAttendanceResource extends Resource
             'attended' => $item['attended'],
             'missed' => $item['missed'],
             'attendance_rate' => $item['attendance_rate'],
-            'prediction' => PredictionResource::one($item['prediction']),
+            'analysis' => RollingAverageResource::one($item['analysis']),
             'last_attended' => Present::date($item['last_attended']),
         ];
     }

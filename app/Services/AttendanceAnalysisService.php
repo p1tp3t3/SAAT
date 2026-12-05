@@ -1,0 +1,94 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Activity;
+use App\Models\User;
+use App\Services\RollingAverage\AnalysisContext;
+use App\Services\RollingAverage\Stages\CollectHistory;
+use App\Services\RollingAverage\Stages\ComputeRollingAverage;
+use App\Services\RollingAverage\Stages\ComputeWeightedAverage;
+use App\Services\RollingAverage\Stages\DetectTrend;
+use App\Services\RollingAverage\Stages\FlagBelowThreshold;
+use App\Services\RollingAverage\Stages\SummarizePattern;
+use App\Services\RollingAverage\Stages\TakeRollingWindow;
+use Illuminate\Pipeline\Pipeline;
+use Illuminate\Support\Collection;
+
+/**
+ * The rolling average analysis of each participant's attendance (config/attendance_analysis.php): data analytics
+ * of what already happened, no prediction.
+ *
+ *   history → rolling window → rolling (moving) average → weighted average → trend → pattern → below-threshold flag
+ *
+ * Each stage is a class in App\Services\RollingAverage\Stages that fills in the AnalysisContext.
+ */
+class AttendanceAnalysisService
+{
+    /** The stages, in order. */
+    public const PIPELINE = [
+        CollectHistory::class,
+        TakeRollingWindow::class,
+        ComputeRollingAverage::class,
+        ComputeWeightedAverage::class,
+        DetectTrend::class,
+        SummarizePattern::class,
+        FlagBelowThreshold::class,
+    ];
+
+    public function __construct(private Pipeline $pipeline) {}
+
+    /** One participant's analysis (see analyzeMany). */
+    public function analyzeUser(User $user, ?int $window = null): array
+    {
+        return $this->analyzeMany(collect([$user]), $window)->first();
+    }
+
+    /**
+     * The analysis of several participants (load their attendances, program and currentEnrollment beforehand).
+     */
+    public function analyzeMany(Collection $users, ?int $window = null): Collection
+    {
+        $window ??= max(1, (int) config('attendance_analysis.rolling_window', 5));
+        $ended = $this->endedActivities();
+
+        return $users->map(fn (User $user) => $this->pipeline
+            ->send(new AnalysisContext($user, $ended, $window))
+            ->through(self::PIPELINE)
+            ->thenReturn()
+            ->toArray())
+            ->values();
+    }
+
+    /**
+     * The participants with attendance history (for activity organizers: those their ended activities were open to).
+     */
+    public function dashboardAnalyses(?int $organizerId = null): Collection
+    {
+        $students = User::query()
+            ->with(['program', 'roles', 'userProgram', 'currentEnrollment', 'attendances'])
+            ->whereHas('roles', fn ($roles) => $roles->where('name', 'Participant'))
+            ->orderByName()
+            ->get();
+
+        if ($organizerId !== null) {
+            $theirs = $this->endedActivities()->where('organizer_id', $organizerId);
+            $students = $students->filter(fn (User $student) => $theirs->contains(fn (Activity $activity) => $activity->isEligibleFor($student)));
+        }
+
+        return $this->analyzeMany($students)->filter(fn (array $analysis) => $analysis['activities_analyzed'] > 0)->values();
+    }
+
+    /** Activities with at least one day that has ended, cancelled ones left out. */
+    protected function endedActivities(): Collection
+    {
+        // started ones too: an activity of several days counts its days that have ended (CollectHistory)
+        return Activity::query()
+            ->with('schedules')
+            ->status(['pending', 'active', 'completed'])
+            ->startedBefore(now())
+            ->get()
+            ->filter(fn (Activity $activity) => $activity->endedDays()->isNotEmpty())
+            ->values();
+    }
+}

@@ -26,11 +26,8 @@ const tinted = (color) => (theme) => ({
     bgcolor: alpha(theme.palette[color].main, theme.palette.mode === 'dark' ? 0.12 : 0.06),
 });
 
-/** Title, description and capacity (where it is held is set per day, with PlaceFields). */
+/** Title and description (where it is held is set per day, with PlaceFields). */
 export function ActivityDetailsFields({ data, setData, errors = {} }) {
-    // the default from the Settings page, used when the field is left blank
-    const defaultMax = usePage().props.defaults?.max_participants;
-
     return (
         <>
             <TextInput id="activityTitle" label="Activity Title" required value={data.title} onChange={(event) => setData('title', event.target.value)} error={errors.title} />
@@ -41,17 +38,6 @@ export function ActivityDetailsFields({ data, setData, errors = {} }) {
                 value={data.description ?? ''}
                 onChange={(value) => setData('description', value)}
                 error={errors.description}
-            />
-            <TextInput
-                id="activityMax"
-                label="Maximum Participants"
-                type="number"
-                placeholder={defaultMax ? `${defaultMax} (default)` : undefined}
-                helperText={defaultMax ? `Leave blank to use the default of ${defaultMax}.` : undefined}
-                slotProps={{ htmlInput: { min: 1 }, inputLabel: { shrink: true } }}
-                value={data.max_participants ?? ''}
-                onChange={(event) => setData('max_participants', event.target.value)}
-                error={errors.max_participants}
             />
         </>
     );
@@ -105,7 +91,7 @@ function PillGroup({ options, selected, onToggle, disabled, label }) {
 export function AudienceFields({ data, setData, programs, errors = {}, programError, onChange }) {
     const busy = useFormBusy();
     const { user } = usePage().props.auth;
-    const ownProgramsOnly = Boolean(user?.is_program_head && !user?.is_admin && !user?.is_manager);
+    const ownProgramsOnly = Boolean(user?.is_program_head && !user?.is_admin && !user?.is_organizer);
     const specific = ownProgramsOnly || data.program_scope === 'specific';
     const programIds = data.program_ids ?? [];
     const yearLevels = data.year_levels ?? [];

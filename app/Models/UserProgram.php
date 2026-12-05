@@ -9,6 +9,11 @@ class UserProgram extends Model
 {
     protected $table = 'user_program';
 
+    /** Keyed by user_id (no id column). */
+    protected $primaryKey = 'user_id';
+
+    public $incrementing = false;
+
     protected $fillable = ['user_id', 'program_id'];
 
     protected $casts = [

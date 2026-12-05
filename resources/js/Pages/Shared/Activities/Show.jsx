@@ -76,7 +76,8 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
         knownIds.current = new Set(attendanceLogs.map((row) => String(row.id)));
     }, [attendanceLogs]);
 
-    // Live attendance log: poll every 3 seconds, as the Blade page did.
+    // Live attendance log: refreshed as soon as a Time In / Time Out is broadcast (Reverb), with a slow poll as a
+    // fallback (every 3 seconds when live updates are not available)
     useEffect(() => {
         const refresh = async () => {
             try {
@@ -101,21 +102,25 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
         };
 
         refresh();
-        const interval = setInterval(refresh, 3000);
+        const stopListening = attendanceService.onAttendance(activity.id, refresh);
+        const interval = setInterval(refresh, stopListening ? 30000 : 3000);
 
-        return () => clearInterval(interval);
+        return () => {
+            clearInterval(interval);
+            stopListening?.();
+        };
     }, [activity.id]);
 
     const status = activity.status;
 
     // label / value pairs of the Details card
     const details = [
-        ['Activity Manager', activity.manager?.name ?? '—'],
+        ['Activity Organizer', activity.organizer?.name ?? '—'],
         ['Date', multiDay ? `${activity.start_day} – ${activity.end_day} (${days.length} days)` : (activity.start_day ?? 'Not set')],
         ['Time', multiDay ? 'Different each day (see schedule)' : [activity.start_time, activity.end_time].filter(Boolean).join(' – ') || 'Not set'],
         ['Location', activity.separate_locations ? 'Different each day (see schedule)' : activity.location || 'Not specified'],
         ['For', targetLabel(activity)],
-        ['Attended', activity.max_participants ? `${count} of ${activity.max_participants} max` : count],
+        ['Attended', count],
     ];
 
     const photoCell = (row, type) => {
@@ -156,7 +161,7 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                 subtitle={<StatusChip status={status} />}
                 action={
                     <>
-                        {activity.archived ? (
+                        {!activity.can_manage ? null : activity.archived ? (
                             <ActionButton
                                 color="primary"
                                 icon={<Icon name="restore" className="h-4 w-4" />}
@@ -274,7 +279,7 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
 
                 <Stack spacing={3}>
                     <QrCodeCard activity={activity} />
-                    {status !== 'completed' && !activity.archived && (
+                    {activity.can_manage && status !== 'completed' && !activity.archived && (
                         <ContentCard title="Status">
                             <ActivityStatusActions activity={activity} />
                         </ContentCard>

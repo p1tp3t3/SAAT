@@ -38,13 +38,14 @@ function navFor(user) {
                     { key: 'settings', label: 'Settings', href: route('admin.settings.index'), active: route().current('admin.settings.*') },
                     { key: 'school-years', label: 'School Years', href: route('admin.school-years.index'), active: route().current('admin.school-years.*') },
                     { key: 'activity-logs', label: 'Activity Logs', href: route('admin.activity-logs.index'), active: route().current('admin.activity-logs.*') },
+                    { key: 'backups', label: 'Backups', href: route('admin.backups.index'), active: route().current('admin.backups.*') },
                 ],
             },
         ];
     }
 
-    // activity managers run the activities, attendance and its analytics
-    if (user.is_manager) {
+    // activity organizers run the activities, attendance and its analytics
+    if (user.is_organizer) {
         return [
             { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
             { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
@@ -58,7 +59,6 @@ function navFor(user) {
                     { key: 'summary', label: 'Summary', href: route('admin.reports.summary'), active: route().current('admin.reports.summary') },
                     { key: 'attendance', label: 'Attendance', href: route('admin.reports.attendance'), active: route().current('admin.reports.attendance') },
                     { key: 'activity-reports', label: 'Activities', href: route('admin.reports.activities'), active: route().current('admin.reports.activities') },
-                    { key: 'participation', label: 'Participation', href: route('admin.reports.participation'), active: route().current('admin.reports.participation') },
                 ],
             },
         ];
@@ -112,7 +112,11 @@ export default function AuthenticatedLayout({ children }) {
     const home = { label: 'Dashboard', url: route('dashboard') };
     const heading = meta.heading ?? meta.title ?? '';
 
-    const sidebar = { items: navFor(user), home, caption: user.is_admin ? 'Admin' : user.is_manager ? 'Activity Manager' : user.is_program_head ? 'Program Head' : 'Participant' };
+    const sidebar = {
+        items: navFor(user),
+        home,
+        caption: user.is_admin ? 'Admin' : user.is_organizer ? 'Activity Organizer' : user.is_program_head ? 'Program Head' : 'Participant',
+    };
 
     return (
         <MetaProvider value={setMeta}>

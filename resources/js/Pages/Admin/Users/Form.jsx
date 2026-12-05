@@ -23,6 +23,7 @@ export default function Form({ user, roles, programs }) {
         program_id: user?.program_id ?? '',
         program_ids: user?.program_ids ?? [],
         year_level: user?.year_level ?? '',
+        color: user?.color ?? '',
     });
 
     const confirm = useConfirm();

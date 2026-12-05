@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 
 /**
  * An activity with how the Program Head's students attended it (ProgramAttendanceService::activityStats):
- * expected, present, absent and the attendance rate. Load the activity's manager beforehand.
+ * expected, present, absent and the attendance rate. Load the activity's organizer beforehand.
  */
 class ActivityAttendanceResource extends Resource
 {
@@ -30,7 +30,7 @@ class ActivityAttendanceResource extends Resource
             'title' => $activity->title,
             'location' => $activity->location,
             'status' => $activity->status,
-            'manager' => $activity->manager?->name,
+            'organizer' => $activity->organizer?->name,
             'start_day' => Present::date($activity->start_date),
             'start_time' => Present::date($activity->start_date, 'g:i A'),
             'ended' => $item['ended'],

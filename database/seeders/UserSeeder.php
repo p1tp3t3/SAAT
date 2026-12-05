@@ -7,32 +7,44 @@ use App\Models\User;
 use Illuminate\Database\Seeder;
 
 /**
- * The demo accounts, one per role (password: Password123!). Safe to run again: existing accounts are kept.
+ * The demo accounts, one per role (password: Password123!), each with an ID number (users.id_number) and its name
+ * on the profile (the account has no name column). Staff accounts get their role's colour (users.color: the
+ * administrator blue, the activity organizer red, a program head one of their own). Safe to run again: existing
+ * accounts are kept (one without a colour gets it).
  * Needs the roles (RoleSeeder) and the programs (ProgramSeeder) first.
  */
 class UserSeeder extends Seeder
 {
+    /** [email, first name, last name, role, ID number] */
     public const ACCOUNTS = [
-        ['admin@campustrack.test', 'Campus', 'Admin', 'Administrator'],
-        ['organizer@campustrack.test', 'Activity', 'Manager', 'Activity Manager'],
-        ['participant@campustrack.test', 'Campus', 'Participant', 'Participant'],
-        ['programhead@campustrack.test', 'Program', 'Head', 'Program Head'],
+        ['admin@campustrack.test', 'Campus', 'Admin', 'Administrator', 'EMP-0001'],
+        ['organizer@campustrack.test', 'Activity', 'Organizer', 'Activity Organizer', 'EMP-0002'],
+        ['participant@campustrack.test', 'Campus', 'Participant', 'Participant', '2026-10000'], // past the students' numbers (StudentSeeder: 1-100)
+        ['programhead@campustrack.test', 'Program', 'Head', 'Program Head', 'EMP-0003'],
     ];
 
-    /** The programs the demo Program Head holds. */
-    public const PROGRAM_HEAD_PROGRAMS = ['BSHM', 'BSTM'];
+    /** The programs each demo Program Head holds (each program head also has a colour of their own). */
+    public const PROGRAM_HEAD_PROGRAMS = [
+        'programhead@campustrack.test' => ['BSHM', 'BSTM'],
+    ];
 
     public function run(): void
     {
-        foreach (self::ACCOUNTS as [$email, $firstName, $lastName, $role]) {
+        foreach (self::ACCOUNTS as [$email, $firstName, $lastName, $role, $idNumber]) {
             $user = User::firstOrCreate(
                 ['email' => $email],
                 [
-                    'name' => $firstName.' '.$lastName,
+                    'id_number' => $idNumber,
                     'password' => 'Password123!',
+                    'activate' => true,
                     'email_verified_at' => now(),
                 ],
             );
+
+            // an account seeded before it had an ID number gets it
+            if ($user->id_number === null && User::where('id_number', $idNumber)->doesntExist()) {
+                $user->update(['id_number' => $idNumber]);
+            }
 
             $user->profile()->firstOrCreate([], [
                 'first_name' => $firstName,
@@ -43,9 +55,14 @@ class UserSeeder extends Seeder
                 $user->addRole($role);
             }
 
+            // the colour of the activities they create on the calendar (staff only)
+            if ($user->color === null && ($color = User::suggestedColor($role, $user->id))) {
+                $user->update(['color' => $color]);
+            }
+
             // a Program Head can hold several programs
             if ($role === 'Program Head' && $user->headedPrograms()->doesntExist()) {
-                $user->headedPrograms()->sync(Program::whereIn('abbreviation', self::PROGRAM_HEAD_PROGRAMS)->pluck('id'));
+                $user->headedPrograms()->sync(Program::whereIn('abbreviation', self::PROGRAM_HEAD_PROGRAMS[$email] ?? [])->pluck('id'));
             }
         }
     }

@@ -6,7 +6,6 @@ use App\Models\Activity;
 use App\Models\ActivityLog as Entry;
 use App\Models\Program;
 use App\Models\SchoolYear;
-use App\Models\SessionRevokeRequest;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -64,7 +63,9 @@ class ActivityLog
         'admin.users.import.commit' => ['imports', 'Started creating imported accounts'],
         'admin.users.import.cancel' => ['imports', 'Cancelled a user import'],
         'admin.users.import.batch.cancel' => ['imports', 'Stopped creating imported accounts'],
-        'admin.settings.update' => ['settings', 'Updated the settings'],
+        'admin.users.bulk-update.commit' => ['users', 'Bulk updated students\' program and year level'],
+        'admin.backups.store' => ['settings', 'Made a backup'],
+        'admin.backups.destroy' => ['settings', 'Deleted a backup'],
         'admin.settings.clear-cache' => ['settings', 'Cleared the cache'],
         'profile.photo.update' => ['profile', 'Changed their profile picture'],
         'profile.photo.destroy' => ['profile', 'Removed their profile picture'],
@@ -136,7 +137,6 @@ class ActivityLog
             $subject instanceof User => $subject->name,
             $subject instanceof Program => $subject->abbreviation,
             $subject instanceof SchoolYear => 'SY '.$subject->name,
-            $subject instanceof SessionRevokeRequest => (string) $subject->user?->name,
             default => class_basename($subject).' #'.$subject->getKey(),
         };
     }

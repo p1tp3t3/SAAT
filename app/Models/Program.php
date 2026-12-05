@@ -54,12 +54,10 @@ class Program extends Model
     }
 
     /**
-     * Activities limited to this program (program_scope = specific).
+     * Activities limited to this program (program_scope = specific; activity_program).
      */
-    public function activities(): Builder
+    public function activities(): BelongsToMany
     {
-        return Activity::query()
-            ->where('program_scope', 'specific')
-            ->whereJsonContains('program_ids', $this->id);
+        return $this->belongsToMany(Activity::class, 'activity_program')->withTimestamps();
     }
 }

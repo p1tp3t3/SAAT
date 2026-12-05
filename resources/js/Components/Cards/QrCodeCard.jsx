@@ -14,8 +14,8 @@ import Typography from '@mui/material/Typography';
 /**
  * An activity's attendance QR codes: each day has its own (a day's QR only checks students in on that day), with
  * a tab per day for an activity of several days, opened at today (else the first day). Shown larger on a screen
- * or downloaded to print; students scan it with their phones. Also analytics and a new code for the day shown
- * (that day's old one stops working).
+ * or downloaded to print, or on the attendance kiosk (a full screen for a display at the venue, in a new tab);
+ * students scan it with their phones. Also the activity's analytics.
  */
 export default function QrCodeCard({ activity }) {
     const isAdmin = Boolean(usePage().props.auth?.user?.is_admin);
@@ -107,7 +107,20 @@ export default function QrCodeCard({ activity }) {
 
             {/* one main action; the rest are quieter */}
             <Stack spacing={1} sx={{ mt: 2.5 }}>
-                {/* analytics are the activity manager's / program head's who run it, not the administrator's */}
+                {qrValue && (
+                    <Button
+                        variant={isAdmin ? 'contained' : 'outlined'}
+                        fullWidth
+                        component="a"
+                        href={route('admin.activities.kiosk', activity.id)}
+                        target="_blank"
+                        rel="noopener"
+                        startIcon={<Icon name="maximize" className="h-4 w-4" />}
+                    >
+                        Open Kiosk
+                    </Button>
+                )}
+                {/* analytics are the activity organizer's / program head's who run it, not the administrator's */}
                 {!isAdmin && (
                     <Button variant="contained" fullWidth component={Link} href={route('admin.activities.analytics', activity.id)}>
                         View Analytics

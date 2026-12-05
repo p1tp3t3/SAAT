@@ -17,7 +17,7 @@ export default function ProgramActivityTable({ list, query = {}, recent = false,
                     render: (activity) => (
                         <StackedCell
                             primary={activity.title}
-                            secondary={recent ? `${activity.start_day} · ${activity.start_time}` : activity.manager ? `by ${activity.manager}` : activity.location}
+                            secondary={recent ? `${activity.start_day} · ${activity.start_time}` : activity.organizer ? `by ${activity.organizer}` : activity.location}
                         />
                     ),
                 },

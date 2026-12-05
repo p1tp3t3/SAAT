@@ -1,51 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
-
-/** Read state of notifications: the time of the last "Mark all as read", per user, in this browser. */
-const seenKey = (userId) => `ct.notifications.seen.${userId}`;
-const EVENT = 'ct:notifications-seen';
-
-function readSeen(userId) {
-    try {
-        return Number(window.localStorage.getItem(seenKey(userId))) || 0;
-    } catch {
-        return 0;
-    }
-}
+import { notificationService } from '@/Services/Notification/NotificationService';
+import { router } from '@inertiajs/react';
+import { useCallback } from 'react';
 
 /**
- * Shared by the header bell and the notifications page, so marking read in one updates the other.
- * Returns { isUnread(item), countUnread(items), markAllRead(items) }.
+ * Read state of notifications, from the notifications table (each item's `read`). Shared by the header bell and the
+ * notifications page. Returns { isUnread(item), countUnread(items), markAllRead(), markRead(item) }.
  */
-export default function useNotificationSeen(userId) {
-    const [seen, setSeen] = useState(() => readSeen(userId));
+export default function useNotificationSeen() {
+    const isUnread = useCallback((item) => !item.read, []);
+    const countUnread = useCallback((items) => items.filter((item) => !item.read).length, []);
 
-    useEffect(() => {
-        setSeen(readSeen(userId));
-        const sync = () => setSeen(readSeen(userId));
-        window.addEventListener(EVENT, sync);
-        window.addEventListener('storage', sync); // other tabs
-        return () => {
-            window.removeEventListener(EVENT, sync);
-            window.removeEventListener('storage', sync);
-        };
-    }, [userId]);
+    /** Marks every notification read, then refreshes the bell (and the notifications page). */
+    const markAllRead = useCallback(async () => {
+        try {
+            await notificationService.markAllRead();
+        } finally {
+            router.reload({ only: route().current('notifications.index') ? ['notifications', 'notificationsUnread', 'items'] : ['notifications', 'notificationsUnread'] });
+        }
+    }, []);
 
-    const isUnread = useCallback((item) => new Date(item.time).getTime() > seen, [seen]);
-    const countUnread = useCallback((items) => items.filter(isUnread).length, [isUnread]);
+    /** Marks one read (when it is opened); the page it opens loads the fresh bell. */
+    const markRead = useCallback((item) => (item && !item.read ? notificationService.markRead(item.id).catch(() => null) : Promise.resolve()), []);
 
-    const markAllRead = useCallback(
-        (items) => {
-            const latest = Math.max(Date.now(), ...items.map((item) => new Date(item.time).getTime()));
-            try {
-                window.localStorage.setItem(seenKey(userId), String(latest));
-            } catch {
-                // storage blocked (private mode): only this view remembers
-            }
-            setSeen(latest);
-            window.dispatchEvent(new Event(EVENT));
-        },
-        [userId],
-    );
-
-    return { isUnread, countUnread, markAllRead };
+    return { isUnread, countUnread, markAllRead, markRead };
 }

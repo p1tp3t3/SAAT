@@ -32,8 +32,9 @@ class UserFactory extends Factory
         $last = fake()->lastName();
 
         return [
-            'name' => "$first $last",
             'email' => Str::lower(Str::ascii($first.'.'.$last)).fake()->unique()->numberBetween(1, 9999).'@example.com',
+            // the school id, e.g. 2024-00123
+            'id_number' => fake()->unique()->numerify(fake()->numberBetween(2021, 2025).'-#####'),
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
@@ -49,14 +50,25 @@ class UserFactory extends Factory
                     return;
                 }
 
-                $first = Str::beforeLast($user->name, ' ');
-                $last = Str::contains($user->name, ' ') ? Str::afterLast($user->name, ' ') : null;
+                // the name of the email (first.last123@example.com), else a made-up one
+                [$first, $last] = array_pad(explode('.', preg_replace('/\d+@.*$/', '', $user->email), 2), 2, null);
 
-                Profile::factory()->create(['user_id' => $user->id, 'first_name' => $first, 'last_name' => $last]);
+                Profile::factory()->create([
+                    'user_id' => $user->id,
+                    ...($first && $last ? ['first_name' => Str::headline($first), 'last_name' => Str::headline($last)] : []),
+                ]);
             });
         }
 
         parent::callAfterCreating($instances, $parent);
+    }
+
+    /** The user's name (on the profile: the name has no column on the account). */
+    public function named(string $first, string $last): static
+    {
+        return $this->afterCreating(function (User $user) use ($first, $last) {
+            $user->saveName(['first_name' => $first, 'last_name' => $last]);
+        });
     }
 
     /**
@@ -91,9 +103,9 @@ class UserFactory extends Factory
         return $this->withRole('Administrator', 'Admin');
     }
 
-    public function manager(): static
+    public function organizer(): static
     {
-        return $this->withRole('Activity Manager', 'Activity Manager');
+        return $this->withRole('Activity Organizer', 'Activity Organizer');
     }
 
     public function participant(): static
@@ -120,9 +132,9 @@ class UserFactory extends Factory
         return $this->afterCreating(function (User $user) use ($name, $displayName) {
             $user->addRole(Role::firstOrCreate(['name' => $name], ['display_name' => $displayName]));
 
-            // Staff don't carry a participant number.
-            if ($name !== 'Participant') {
-                $user->profile()->update(['participant_number' => null]);
+            // staff: the colour of their activities on the calendar
+            if ($user->color === null && ($color = User::suggestedColor($name, $user->id))) {
+                $user->update(['color' => $color]);
             }
         });
     }

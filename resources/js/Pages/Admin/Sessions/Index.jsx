@@ -9,9 +9,7 @@ import { useState } from 'react';
 
 /**
  * Session management (administrators): participants are signed in on one device at a time. Their signed-in
- * devices, when each session expires (unused for the session lifetime), and a participant who could not sign in
- * on a new one and asked is marked "Asked to sign out".
- * Signing out ends their sessions everywhere.
+ * devices and when each session expires (unused for the session lifetime). Signing out ends their sessions everywhere.
  */
 export default function Index({ sessions }) {
     const notify = useNotice();
@@ -42,7 +40,6 @@ export default function Index({ sessions }) {
 
             <ConfirmDialog open={!!revoking} title="Sign out participant" confirmLabel="Sign Out" onConfirm={revoke} onClose={() => setRevoking(null)} busy={busy}>
                 Sign <strong>{revoking?.user.name}</strong> out of every device? They can then sign in again on one device.
-                {revoking?.asked && ' They asked for this from a new device; make sure it is really them.'}
             </ConfirmDialog>
         </>
     );

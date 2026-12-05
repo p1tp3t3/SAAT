@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 
@@ -48,16 +49,14 @@ class Activity extends Model
         'program_scope' => 'all',
     ];
 
-    /** Its days come with it: its dates and places are kept there (activity_schedules). */
-    protected $with = ['schedules'];
+    /** Its days come with it (activity_schedules: its dates and places), and the programs it is limited to (activity_program). */
+    protected $with = ['schedules', 'programs'];
 
     protected $fillable = [
         'title',
         'description',
-        'manager_id',
-        'max_participants',
+        'organizer_id',
         'program_scope',
-        'program_ids',
         'poster',
         'year_levels',
         'archived_at',
@@ -65,14 +64,12 @@ class Activity extends Model
 
     protected $casts = [
         'archived_at' => 'datetime',
-        'max_participants' => 'integer',
-        'program_ids' => 'array',
         'year_levels' => 'array',
     ];
 
-    public function manager(): BelongsTo
+    public function organizer(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'manager_id');
+        return $this->belongsTo(User::class, 'organizer_id');
     }
 
     public function attendances(): HasMany
@@ -299,6 +296,12 @@ class Activity extends Model
         $this->unsetRelation('schedules');
     }
 
+    /** The programs the activity is limited to (program_scope = specific; none when it is open to all programs). */
+    public function programs(): BelongsToMany
+    {
+        return $this->belongsToMany(Program::class, 'activity_program')->withTimestamps()->orderBy('abbreviation');
+    }
+
     /**
      * Program ids this activity is limited to (empty when it is open to all programs).
      */
@@ -308,7 +311,7 @@ class Activity extends Model
             return [];
         }
 
-        return array_values(array_map('intval', $this->program_ids ?? []));
+        return $this->programs->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
     }
 
     /**
@@ -319,11 +322,15 @@ class Activity extends Model
         return array_values(array_map('intval', $this->year_levels ?? []));
     }
 
-    public function programs(): Collection
+    /**
+     * Saves the programs the activity is limited to (activity_program); none unless program_scope is specific.
+     *
+     * @param  array<int, int|string>  $programIds
+     */
+    public function syncPrograms(array $programIds): void
     {
-        $ids = $this->programIds();
-
-        return $ids === [] ? collect() : Program::whereIn('id', $ids)->orderBy('abbreviation')->get();
+        $this->programs()->sync(($this->program_scope ?? 'all') === 'specific' ? array_values(array_unique(array_map('intval', $programIds))) : []);
+        $this->unsetRelation('programs');
     }
 
     /**
@@ -349,15 +356,28 @@ class Activity extends Model
      *
      * @param  array<int, int>  $programIds
      */
+    /** Whether the user sees every activity on the staff pages (administrators and activity organizers; program heads see their own). */
+    public static function visibleToStaff(User $user): bool
+    {
+        return $user->hasRole(['Administrator', 'Activity Organizer']);
+    }
+
+    /** Whether the user may change the activity (edit, archive, status): administrators, and the organizer who created it. */
+    public static function canBeManagedBy(self $activity, User $user): bool
+    {
+        return $user->hasRole('Administrator')
+            || ($user->organizesActivities() && (int) $activity->organizer_id === (int) $user->id);
+    }
+
     public function scopeForPrograms(Builder $query, array $programIds): Builder
     {
         return $query->where(function (Builder $scope) use ($programIds) {
             $scope->whereNull('program_scope')->orWhere('program_scope', 'all');
 
-            foreach ($programIds as $programId) {
+            if ($programIds !== []) {
                 $scope->orWhere(fn (Builder $specific) => $specific
                     ->where('program_scope', 'specific')
-                    ->whereJsonContains('program_ids', (int) $programId));
+                    ->whereHas('programs', fn (Builder $programs) => $programs->whereIn('program.id', array_map('intval', $programIds))));
             }
         });
     }
@@ -376,7 +396,7 @@ class Activity extends Model
                 if ($programId !== null) {
                     $scope->orWhere(fn (Builder $specific) => $specific
                         ->where('program_scope', 'specific')
-                        ->whereJsonContains('program_ids', $programId));
+                        ->whereHas('programs', fn (Builder $programs) => $programs->where('program.id', $programId)));
                 }
             })
             // and not limited to year levels, or limited to theirs

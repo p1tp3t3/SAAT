@@ -1,18 +1,17 @@
 import RowActions from '@/Components/Buttons/RowActions';
 import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
-import StatusChip from '@/Components/Others/StatusChip';
 import { UserAvatar } from '@/Components/Others/UserMenu';
 import { pct } from '@/utils/format';
-import { riskOf } from '@/utils/predictions';
 import Box from '@mui/material/Box';
 
 /**
- * Participants with their attendance numbers and rolling-average risk (ProgramAttendanceService::studentRows).
- * analyticsHref(row) links to a participant's analytics; label names the first column.
+ * Participants with their attendance numbers (ProgramAttendanceService::studentRows).
+ * Each row opens the student's profile (its About and Analytics tabs); label names the first column.
  */
-export default function StudentAttendanceTable({ list, analyticsHref, label = 'Student', empty, searchPlaceholder }) {
+export default function StudentAttendanceTable({ list, label = 'Student', empty, searchPlaceholder, filter }) {
     return (
         <DataTable
+            filter={filter}
             columns={[
                 {
                     key: 'name',
@@ -31,13 +30,11 @@ export default function StudentAttendanceTable({ list, analyticsHref, label = 'S
                 { key: 'attended', label: 'Attended', align: 'center' },
                 { key: 'missed', label: 'Missed', align: 'center' },
                 { key: 'attendance_rate', label: 'Rate', align: 'center', render: (row) => pct(row.attendance_rate) },
-                // the rolling-average risk (only with enough attendance history)
-                { key: 'risk', label: 'Risk', render: (row) => (riskOf(row.prediction) ? <StatusChip status={riskOf(row.prediction)} /> : '—') },
                 {
                     key: 'actions',
                     label: 'Actions',
                     align: 'right',
-                    render: (row) => <RowActions actions={[{ label: 'Analytics', icon: 'chart', href: analyticsHref(row) }]} />,
+                    render: (row) => <RowActions actions={[{ label: 'View Profile', icon: 'eye', href: route('students.profile', row.id) }]} />,
                 },
             ]}
             rows={list}

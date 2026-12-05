@@ -12,7 +12,7 @@ class RoleSeeder extends Seeder
 {
     public const ROLES = [
         'Administrator' => 'System administrator with full access',
-        'Activity Manager' => 'User who creates and manages activities',
+        'Activity Organizer' => 'User who creates and organizes activities',
         'Program Head' => 'Monitors the attendance and analytics of their programs',
         'Participant' => 'Person who participates in activities',
     ];

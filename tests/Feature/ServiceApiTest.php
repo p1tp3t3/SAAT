@@ -14,7 +14,7 @@ use Database\Seeders\DatabaseSeeder;
 beforeEach(function () {
     $this->seed(DatabaseSeeder::class);
     $this->admin = User::where('email', 'admin@campustrack.test')->first();
-    $this->manager = User::where('email', 'organizer@campustrack.test')->first();
+    $this->organizer = User::where('email', 'organizer@campustrack.test')->first();
 });
 
 it('creates, updates and deletes programs as JSON', function () {
@@ -42,7 +42,7 @@ it('creates, updates and deletes programs as JSON', function () {
 
 it('archives a program in use instead of deleting it, with a JSON message', function () {
     $program = Program::where('abbreviation', 'BSIT')->firstOrFail(); // a seeded default program
-    $this->manager->setProgram($program->id);
+    $this->organizer->setProgram($program->id);
 
     $this->actingAs($this->admin)
         ->deleteJson(route('admin.programs.destroy', $program))
@@ -59,7 +59,7 @@ it('manages activities as JSON', function () {
         ...campusPin(),
     ];
 
-    $id = $this->actingAs($this->manager)
+    $id = $this->actingAs($this->organizer)
         ->postJson(route('admin.activities.store'), ['title' => 'Service Test', ...$slot])
         ->assertCreated()
         ->assertJson(['message' => 'Activity created successfully!'])
@@ -68,21 +68,21 @@ it('manages activities as JSON', function () {
     // the reply carries the activity's encrypted key (App\Support\RouteKey), never the plain id
     expect($id)->not->toBeNumeric();
     $activity = Activity::findOrFail(RouteKey::decode($id, 'activity'));
-    expect($activity->manager_id)->toBe($this->manager->id)->and($activity->status)->toBe('pending');
+    expect($activity->organizer_id)->toBe($this->organizer->id)->and($activity->status)->toBe('pending');
 
-    $this->actingAs($this->manager)
+    $this->actingAs($this->organizer)
         ->putJson(route('admin.activities.update', $activity), ['title' => 'Service Test (edited)', 'status' => 'pending', ...$slot])
         ->assertOk()
         ->assertJsonPath('activity.id', $activity->getRouteKey());
 
-    $this->actingAs($this->manager)->postJson(route('admin.activities.activate', $activity))->assertOk()->assertJsonPath('status', 'active');
+    $this->actingAs($this->organizer)->postJson(route('admin.activities.activate', $activity))->assertOk()->assertJsonPath('status', 'active');
     expect($activity->fresh()->status)->toBe('active');
 
-    // another activity manager's request is refused as JSON
-    $other = User::factory()->manager()->create();
+    // another activity organizer's request is refused as JSON
+    $other = User::factory()->organizer()->create();
     $this->actingAs($other)->putJson(route('admin.activities.update', $activity), ['title' => 'Nope', 'status' => 'pending', ...$slot])->assertForbidden();
 
-    $this->actingAs($this->manager)->deleteJson(route('admin.activities.destroy', $activity))->assertOk();
+    $this->actingAs($this->organizer)->deleteJson(route('admin.activities.destroy', $activity))->assertOk();
     expect(Activity::find($activity->id))->toBeNull();
 });
 
@@ -97,7 +97,7 @@ it('stores plain QR codes and checks the code a QR scan carries', function () {
     $participant = User::where('email', 'participant@campustrack.test')->first();
     $activity = makeActivity([
         'title' => 'QR Check',
-        'manager_id' => $this->manager->id,
+        'organizer_id' => $this->organizer->id,
         'start_date' => now()->subMinutes(5),
         'end_date' => now()->addHour(),
         'status' => 'active',

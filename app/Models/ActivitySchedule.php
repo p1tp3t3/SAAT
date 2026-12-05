@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
  */
 class ActivitySchedule extends Model
 {
-    /** Check-in opens this many minutes before a day starts. */
+    /** Check-in opens this many minutes before a day starts (never before the day itself). */
     public const OPENS_BEFORE_MINUTES = 30;
 
     public const STATUSES = ['pending', 'active', 'completed', 'cancelled'];
@@ -44,10 +44,25 @@ class ActivitySchedule extends Model
         return $this->date->format('Y-m-d');
     }
 
-    /** When check-in opens for this day. */
+    /** When check-in opens for this day: 30 minutes before it starts, but not before midnight of its date. */
     public function opensAt()
     {
-        return $this->starts_at->copy()->subMinutes(self::OPENS_BEFORE_MINUTES);
+        return $this->starts_at->copy()->subMinutes(self::OPENS_BEFORE_MINUTES)->max($this->startOfDate());
+    }
+
+    /**
+     * When attendance (Time In and Time Out) closes for this day: the end of its date, or its end time if that
+     * runs past midnight. Attendance is only taken within the day.
+     */
+    public function closesAt()
+    {
+        return $this->startOfDate()->endOfDay()->max($this->ends_at);
+    }
+
+    /** Midnight at the start of the day's date (in the app's timezone). */
+    private function startOfDate()
+    {
+        return $this->date->copy()->timezone(config('app.timezone'))->startOfDay();
     }
 
     /** The status the day's times give it at $at (a cancelled day stays cancelled). */

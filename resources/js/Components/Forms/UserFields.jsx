@@ -1,3 +1,4 @@
+import ColorField, { ROLE_COLORS } from '@/Components/Inputs/ColorField';
 import SelectInput from '@/Components/Inputs/SelectInput';
 import TextInput from '@/Components/Inputs/TextInput';
 import { programOptions, yearLevelOptions } from '@/utils/format';
@@ -54,7 +55,7 @@ function Section({ title, children }) {
 export default function UserFields({ form, roles, programs = [], isEdit = false, showProgram = true, autoFocus = true }) {
     const set = (key) => (event) => form.setData(key, event.target.value);
     const isHead = form.data.role === 'Program Head';
-    // only a participant has a program (and a year level); administrators and activity managers have none
+    // only a participant has a program (and a year level); administrators and activity organizers have none
     const isParticipant = form.data.role === 'Participant';
     const showYearLevel = showProgram && isParticipant;
 
@@ -66,6 +67,8 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
             ...current,
             role: next,
             program_ids: next === 'Program Head' ? (current.program_ids ?? []) : [],
+            // a role's own colour follows the role (AUTO); a colour picked on purpose stays
+            color: Object.values(ROLE_COLORS).includes(current.color) ? '' : current.color,
             program_id: next === 'Participant' ? current.program_id : '',
             year_level: next === 'Participant' ? current.year_level : '',
         }));
@@ -193,6 +196,23 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
                         error={form.errors.year_level}
                         helperText="Saved as the participant's enrollment in the current semester."
                         options={yearLevelOptions}
+                    />
+                )}
+                {/* staff: the colour of the activities they create, on the activity calendar */}
+                {form.data.role && !isParticipant && (
+                    <ColorField
+                        id="userColor"
+                        label="Calendar Colour"
+                        value={form.data.color ?? ''}
+                        onChange={(value) => {
+                            form.setData('color', value);
+                            form.clearErrors('color');
+                        }}
+                        error={form.errors.color}
+                        emptyLabel={
+                            isHead ? 'Automatic: a program-head colour no one else has' : `Automatic: the ${form.data.role} colour (${ROLE_COLORS[form.data.role] ?? 'grey'})`
+                        }
+                        helperText="The activities this person creates show in this colour on the activity calendar. AUTO uses the role's colour (each program head gets their own)."
                     />
                 )}
             </Section>

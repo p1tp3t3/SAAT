@@ -95,7 +95,9 @@ export default function Activity({ activity, summary, programBreakdown, days = [
                 </ContentCard>
             </Box>
 
-            <ActivityAttendanceTable list={attendances} />
+            <Box sx={{ mt: 3 }}>
+                <ActivityAttendanceTable list={attendances} />
+            </Box>
         </>
     );
 }

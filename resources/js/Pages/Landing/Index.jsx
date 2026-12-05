@@ -48,7 +48,7 @@ const roles = [
         items: ['Manage users and programs', 'Manage all activities', 'Review sign-ins and active sessions', 'See the activity log', 'Configure the system'],
     },
     {
-        title: 'Activity Manager',
+        title: 'Activity Organizer',
         subtitle: 'Plans activities and takes attendance',
         items: ['Create and schedule activities', 'Show or download the QR code', 'Monitor attendance live', 'View analytics', 'Download reports'],
         featured: true,
@@ -75,7 +75,7 @@ const benefits = [
     { title: 'Harder to Cheat', text: 'Location checks and one device per student make it difficult to check in for someone who is not there.' },
     { title: 'Clear, Accurate Records', text: 'Every activity has a complete record, ready whenever you need a report for a meeting or an audit.' },
     { title: 'Help Students Early', text: 'See which students are starting to miss activities while there is still time to reach out to them.' },
-    { title: 'Everyone Sees What They Need', text: 'Administrators, managers, program heads and students each get a dashboard made for their role.' },
+    { title: 'Everyone Sees What They Need', text: 'Administrators, organizers, program heads and students each get a dashboard made for their role.' },
 ];
 
 const faqs = [
@@ -109,7 +109,7 @@ const footerColumns = [
         title: 'For',
         links: [
             { label: 'Administrators', href: '#roles' },
-            { label: 'Activity Managers', href: '#roles' },
+            { label: 'Activity Organizers', href: '#roles' },
             { label: 'Program Heads', href: '#roles' },
             { label: 'Participants', href: '#roles' },
         ],
@@ -157,7 +157,7 @@ export default function Index() {
                     <Reveal delay={240}>
                         <Typography sx={{ mb: 5, mx: 'auto', maxWidth: 640, fontSize: '1.1rem', color: 'text.secondary', lineHeight: 1.75 }}>
                             A QR code-based attendance system for school activities. It records attendance at the venue and keeps complete, accurate records for administrators,
-                            activity managers and program heads.
+                            activity organizers and program heads.
                         </Typography>
                     </Reveal>
                     <Reveal delay={360}>

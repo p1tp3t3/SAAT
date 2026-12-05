@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography';
 /**
  * Attendance records report. onPhoto(photo) opens the photo viewer.
  */
-export default function AttendanceReportTable({ list, onPhoto, empty }) {
+export default function AttendanceReportTable({ list, onPhoto, empty, filter }) {
     const photoCell = (row) => {
         if (!row.has_photo) {
             return (
@@ -29,6 +29,7 @@ export default function AttendanceReportTable({ list, onPhoto, empty }) {
 
     return (
         <DataTable
+            filter={filter}
             rows={list}
             searchPlaceholder="Search attendance..."
             empty={empty}

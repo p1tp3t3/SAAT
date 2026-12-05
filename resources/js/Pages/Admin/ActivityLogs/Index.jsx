@@ -13,7 +13,7 @@ import { useState } from 'react';
 /**
  * The users' activity log (administrators): what everyone did and when, newest first, with filters.
  */
-export default function Index({ entries, total, limit, filters, categories, today }) {
+export default function Index({ entries, total, limit, filters, categories, totals }) {
     const [values, setValues] = useState({
         search: filters.search ?? '',
         category: filters.category ?? '',
@@ -35,9 +35,9 @@ export default function Index({ entries, total, limit, filters, categories, toda
             <PageHeader title="Activity Logs" subtitle="What every user did in the system, and when" />
 
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(3, minmax(0, 1fr))' }, mb: 3 }}>
-                <StatCard label="Changes today" value={today.changes} icon="pencil" description="Records people created, changed or deleted today" />
-                <StatCard label="Sign-ins today" value={today.sign_ins} icon="user" description="Successful sign-ins today" />
-                <StatCard label="Failed sign-ins today" value={today.failed_sign_ins} icon="warning" description="Wrong passwords and refused (deactivated) accounts today" />
+                <StatCard label="Total Changes" value={totals.changes} icon="pencil" description="Records people created, changed or deleted" />
+                <StatCard label="Total Sign-ins" value={totals.sign_ins} icon="user" description="Successful sign-ins" />
+                <StatCard label="Total Failed Sign-ins" value={totals.failed_sign_ins} icon="warning" description="Wrong passwords and refused (deactivated) accounts" />
             </Box>
 
             {/* filters: what kind, when, and who or what */}

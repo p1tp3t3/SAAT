@@ -8,6 +8,7 @@ use App\Http\Resources\Modules\Participant\ParticipantActivityResource;
 use App\Models\Activity;
 use App\Models\Attendance;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -37,7 +38,7 @@ class ParticipantController extends Controller
      */
     private function stats($user): array
     {
-        $attendances = Attendance::where('user_id', $user->id)->where('status', 'present')->get(['activity_id', 'attendance_date', 'status']);
+        $attendances = Attendance::where('user_id', $user->id)->whereIn('status', Attendance::ATTENDED)->get(['activity_id', 'attendance_date', 'status']);
         $attendedIds = $attendances->pluck('activity_id')->unique();
         // attendance is per day: each day of a completed activity is one expected check-in
         $completed = Activity::availableTo($user)->status('completed')->with('schedules')->get();
@@ -51,26 +52,49 @@ class ParticipantController extends Controller
         return [
             'attended' => $attendedIds->count(),
             'present' => $attendances->count(),
-            'missed' => max(0, $expectedDays - $attendedDays),
+            // activities, like the list the card opens (Activities, ?show=missed)
+            'missed' => $this->missedActivityIds($user)->count(),
             'upcoming' => Activity::availableTo($user)->status(['pending', 'active'])->count(),
             'rate' => $expectedDays ? (int) round($attendedDays / $expectedDays * 100) : null,
         ];
     }
 
     /**
+     * The completed activities (archived ones too) the participant was eligible for and missed at least one
+     * day of: the dashboard's Missed count and the list it opens.
+     */
+    private function missedActivityIds($user): Collection
+    {
+        $attendedDays = Attendance::where('user_id', $user->id)->whereIn('status', Attendance::ATTENDED)->get(['activity_id', 'attendance_date'])
+            ->groupBy('activity_id')
+            ->map(fn (Collection $records) => $records->map(fn (Attendance $attendance) => $attendance->attendance_date?->format('Y-m-d'))->filter()->unique()->values()->all());
+
+        return Activity::availableTo($user)->status('completed')->with('schedules')->get()
+            ->filter(fn (Activity $activity) => count(array_intersect($activity->dayDates(), $attendedDays->get($activity->id, []))) < $activity->dayCount())
+            ->pluck('id')
+            ->values();
+    }
+
+    /**
      * Every activity the participant is eligible for (newest first), with whether they attended it.
+     * ?show=missed: only the completed ones they missed (the dashboard's Missed card), archived ones included.
      */
     public function activities(Request $request): Response
     {
         $user = $request->user();
         $attended = Attendance::where('user_id', $user->id)->pluck('status', 'activity_id');
+        $missedOnly = $request->query('show') === 'missed';
 
-        $activities = Activity::availableTo($user)->notArchived()->orderByStart('desc')->get();
+        $activities = Activity::availableTo($user)
+            ->when($missedOnly, fn ($query) => $query->whereIn('id', $this->missedActivityIds($user)), fn ($query) => $query->notArchived())
+            ->orderByStart('desc')
+            ->get();
 
         return Inertia::render('Participant/Activities', [
             'activities' => $activities->map(fn (Activity $activity) => ParticipantActivityResource::one($activity, [
                 'my_status' => $attended[$activity->id] ?? null,
             ]))->values(),
+            'missedOnly' => $missedOnly,
         ]);
     }
 
@@ -99,7 +123,7 @@ class ParticipantController extends Controller
         // every activity they attended, newest first
         $history = Attendance::with('activity')
             ->where('user_id', $request->user()->id)
-            ->where('status', 'present')
+            ->whereIn('status', Attendance::ATTENDED)
             ->whereHas('activity')
             ->latest('check_in_time')
             ->get();

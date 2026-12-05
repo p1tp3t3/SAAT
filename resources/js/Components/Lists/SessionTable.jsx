@@ -1,6 +1,5 @@
 import RowActions from '@/Components/Buttons/RowActions';
 import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
-import StatusChip from '@/Components/Others/StatusChip';
 
 /** Participants' signed-in devices (session management). onSignOut(row) signs a participant out everywhere. */
 export default function SessionTable({ list, onSignOut }) {
@@ -16,11 +15,6 @@ export default function SessionTable({ list, onSignOut }) {
                 { key: 'last_active', label: 'Last active' },
                 // the session ends when unused this long (session lifetime): then they can sign in on another device
                 { key: 'expires_at', label: 'Expires', render: (row) => <StackedCell primary={row.expires_at} secondary={row.expires_in} /> },
-                {
-                    key: 'asked',
-                    label: 'Status',
-                    render: (row) => (row.asked ? <StatusChip label="Asked to sign out" tone="warning" /> : <StatusChip label="Signed in" tone="success" />),
-                },
                 {
                     key: 'actions',
                     label: 'Actions',

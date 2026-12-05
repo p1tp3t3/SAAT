@@ -1,3 +1,4 @@
+import { echo, echoIsConfigured } from '@laravel/echo-react';
 import axios from 'axios';
 
 /**
@@ -134,5 +135,33 @@ export default class Service {
         setTimeout(() => URL.revokeObjectURL(href), 1000);
 
         return name_;
+    }
+
+    /**
+     * Listens to a broadcast event over Reverb (Laravel Echo, configured in app.jsx with configureEcho).
+     * channel: the channel name (a private one, e.g. "activities.<key>", is authorized by routes/channels.php);
+     * event: the event name (a broadcastAs name starts with a dot, e.g. ".attendance.recorded").
+     * Returns a function that stops listening (call it when the page closes), or null when Echo is not
+     * available, so the page can fall back to polling.
+     */
+    broadcast(channel, event, callback, { private: isPrivate = false } = {}) {
+        if (!echoIsConfigured()) {
+            console.warn('Echo is not available. Make sure Laravel Echo is set up.');
+            return null;
+        }
+
+        try {
+            const instance = echo();
+            const echoChannel = isPrivate ? instance.private(channel) : instance.channel(channel);
+            echoChannel.listen(event, callback);
+
+            return () => {
+                echoChannel.stopListening(event);
+                instance.leave(channel);
+            };
+        } catch (error) {
+            console.warn('Could not listen for live updates.', error);
+            return null;
+        }
     }
 }

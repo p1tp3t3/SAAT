@@ -91,9 +91,9 @@ class ImportLegacyData extends Command
         $map = [];
 
         foreach ($legacy->table('roles')->get() as $row) {
-            // CampusTrack2's "Activity Organizer" is called "Activity Manager" here.
+            // CampusTrack2's "Activity Organizer" is called "Activity Organizer" here.
             $role = Role::updateOrCreate(
-                ['name' => $row->name === 'Activity Organizer' ? 'Activity Manager' : $row->name],
+                ['name' => $row->name === 'Activity Organizer' ? 'Activity Organizer' : $row->name],
                 ['display_name' => $row->display_name, 'description' => $row->description],
             );
             $map[$row->id] = $role->id;
@@ -137,7 +137,6 @@ class ImportLegacyData extends Command
             $name = $this->fixText($row->name);
 
             $attributes = [
-                'name' => $name,
                 'password' => $row->password, // already a bcrypt hash; written without re-hashing
                 'email_verified_at' => $row->email_verified_at,
                 'remember_token' => $row->remember_token,
@@ -185,7 +184,7 @@ class ImportLegacyData extends Command
 
         foreach ($legacy->table('activities')->orderBy('id')->get() as $row) {
             if (! isset($userIds[$row->organizer_id])) {
-                $this->warn("Skipped activity {$row->id}: activity manager {$row->organizer_id} was not imported.");
+                $this->warn("Skipped activity {$row->id}: activity organizer {$row->organizer_id} was not imported.");
 
                 continue;
             }
@@ -202,16 +201,23 @@ class ImportLegacyData extends Command
             $attributes = [
                 'title' => $row->title,
                 'description' => $row->description,
-                'manager_id' => $userIds[$row->organizer_id],
-                'max_participants' => $row->max_participants,
+                'organizer_id' => $userIds[$row->organizer_id],
                 'program_scope' => $scope,
-                'program_ids' => $scope === 'specific' ? json_encode($programIds) : null,
                 // The old system called program-enrolled participants "students".
                 'created_at' => $row->created_at,
                 'updated_at' => $row->updated_at,
             ];
 
             DB::table('activities')->updateOrInsert(['id' => $row->id], $attributes);
+
+            // the programs it is limited to (activity_program)
+            DB::table('activity_program')->where('activity_id', $row->id)->delete();
+            if ($scope === 'specific') {
+                DB::table('activity_program')->insert(array_map(
+                    fn ($programId) => ['activity_id' => $row->id, 'program_id' => $programId, 'created_at' => $row->created_at, 'updated_at' => $row->updated_at],
+                    array_values(array_unique($programIds)),
+                ));
+            }
 
             // its dates and place are kept on its (one) day; check-in always verifies the location (the campus without a pin)
             if ($row->start_date) {

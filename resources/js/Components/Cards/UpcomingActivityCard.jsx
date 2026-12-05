@@ -121,10 +121,10 @@ function DateTile({ activity }) {
 }
 
 /**
- * Participant dashboard: the activity running now or coming up next as a hero (with its poster), then the next
+ * Participant dashboard and scanner: the activity running now or coming up next as a hero (with its poster), then the next
  * few as a simple list. Uses the open / pending activities the dashboard already has; finished ones are left out.
  */
-export default function UpcomingActivityCard({ activities, limit = 4, sx }) {
+export default function UpcomingActivityCard({ activities, limit = 4, title = 'Upcoming Activities', empty = 'No upcoming activities right now.', sx }) {
     const [now, setNow] = useState(() => Date.now());
 
     useEffect(() => {
@@ -147,7 +147,7 @@ export default function UpcomingActivityCard({ activities, limit = 4, sx }) {
         <Paper sx={[{ overflow: 'hidden', boxShadow: 2, height: '100%', display: 'flex', flexDirection: 'column' }, ...(Array.isArray(sx) ? sx : [sx])]}>
             <Box sx={{ px: 3, py: 2, borderBottom: 1, borderColor: 'divider' }}>
                 <Typography variant="h6" component="h2" sx={{ fontWeight: 600, fontSize: '1rem' }}>
-                    Upcoming Activities
+                    {title}
                 </Typography>
             </Box>
 
@@ -156,7 +156,7 @@ export default function UpcomingActivityCard({ activities, limit = 4, sx }) {
                     <Box>
                         <Icon name="calendar" className="mx-auto h-7 w-7" />
                         <Typography variant="body2" sx={{ mt: 1 }}>
-                            No upcoming activities right now.
+                            {empty}
                         </Typography>
                     </Box>
                 </Box>

@@ -22,7 +22,7 @@ class TestDataSeeder extends Seeder
         );
 
         User::factory()->count(2)->admin()->create();
-        User::factory()->count(5)->manager()->create();
+        User::factory()->count(5)->organizer()->create();
         User::factory()->count(40)->participant()->inProgram($program)->create();
     }
 }

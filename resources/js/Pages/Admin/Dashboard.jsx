@@ -16,7 +16,7 @@ const who = (entry) => (entry.user ? <StackedCell primary={entry.user.name} seco
 
 /**
  * The administrator's dashboard: the system itself (accounts, security and the activity log).
- * Activities, attendance and its analytics are the activity managers'.
+ * Activities, attendance and its analytics are the activity organizers'.
  */
 export default function Dashboard({ stats, roles, recentActivity, failedSignIns }) {
     const [showFailed, setShowFailed] = useState(false);

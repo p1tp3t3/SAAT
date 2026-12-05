@@ -2,269 +2,160 @@
 
 namespace App\Support;
 
+use App\Events\NotificationEvent;
 use App\Models\Activity;
-use App\Models\ActivityLog;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
-use App\Models\DismissedNotification;
-use App\Models\SessionRevokeRequest;
 use App\Models\User;
-use Illuminate\Support\Carbon;
+use App\Notifications\SaatNotification;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Notification;
 
 /**
- * The header bell's notifications, built from what already happened (no notifications table):
- * - administrators / activity managers: recent Time In / Time Out and activities starting soon
- *   (activity managers only for their own activities); administrators also get a security alert when someone
- *   reaches the sign-in limit (single failed sign-ins are only in the activity log, not notified)
- * - program heads: Time In / Time Out of their program's students and activities open to it starting soon
- * - participants: activities they can join that start soon, and their own recorded attendance
+ * The header bell's notifications, stored in the notifications table (one row per user, with read_at), sent when
+ * something happens:
+ * - a Time In / Time Out: to the administrators, whoever created the activity, the program heads of the student's
+ *   program, and the student
+ * - a sign-in locked after too many failed attempts: to the administrators
+ * - an activity day starting within UPCOMING_HOURS (command notifications:upcoming, every 15 minutes): to the
+ *   administrators, its organizer, the program heads of its programs and the students it is open to
+ * Each send also tells the users' bells at once over Reverb (App\Events\NotificationEvent).
  */
 class Notifications
 {
+    /** How many the bell shows. */
     public const LIMIT = 10;
 
-    /** Recent activity is looked back this far. */
-    public const LOOKBACK_DAYS = 3;
-
-    /** The notifications page shows more, from further back. */
+    /** How many the notifications page shows. */
     public const PAGE_LIMIT = 100;
 
-    public const PAGE_LOOKBACK_DAYS = 30;
-
-    /** Activities starting within this many hours count as "starting soon". */
+    /** Activity days starting within this many hours are "starting soon". */
     public const UPCOMING_HOURS = 24;
 
     /**
-     * @return array<int, array{id: string, type: string, title: string, body: string, time: string, time_display: string, href: ?string}>
+     * The user's latest notifications: [{ id, type, title, body, href, time, time_display, read }].
+     *
+     * @return array<int, array<string, mixed>>
      */
-    public static function forUser(?User $user, int $limit = self::LIMIT, int $lookbackDays = self::LOOKBACK_DAYS): array
+    public static function forUser(?User $user, int $limit = self::LIMIT): array
     {
         if (! $user) {
             return [];
         }
 
-        // the ones the user deleted are left out (fetch that many more so the list stays full)
-        $dismissed = DismissedNotification::where('user_id', $user->id)->pluck('notification_id')->flip();
-        $fetch = $limit + $dismissed->count();
-
-        $items = match (true) {
-            $user->hasRole('Administrator') => self::forStaff($user, $fetch, $lookbackDays)->concat(self::forAdmin($fetch, $lookbackDays)),
-            $user->hasRole('Activity Manager') => self::forStaff($user, $fetch, $lookbackDays),
-            $user->hasRole('Program Head') => self::forProgramHead($user, $fetch, $lookbackDays),
-            default => self::forParticipant($user, $fetch, $lookbackDays),
-        };
-
-        return $items
-            ->reject(fn (array $item) => $dismissed->has($item['id']))
-            ->sortByDesc('time')
-            ->take($limit)
-            ->values()
-            ->map(fn (array $item) => [
-                ...$item,
-                'time' => $item['time']->toIso8601String(),
-                'time_display' => $item['time']->diffForHumans(),
+        return $user->notifications()->latest()->limit($limit)->get()
+            ->map(fn (DatabaseNotification $notification) => [
+                'id' => $notification->id,
+                'type' => $notification->data['type'] ?? 'info',
+                'title' => $notification->data['title'] ?? '',
+                'body' => $notification->data['body'] ?? '',
+                'href' => $notification->data['href'] ?? null,
+                'time' => $notification->created_at->toIso8601String(),
+                'time_display' => $notification->created_at->diffForHumans(),
+                'read' => $notification->read_at !== null,
             ])
+            ->values()
             ->all();
     }
 
-    /**
-     * Participants asking to sign their other device out, and sign-ins locked after too many failed attempts
-     * (someone guessing a password). Single failed or refused sign-ins are not notified.
-     */
-    private static function forAdmin(int $limit, int $lookbackDays): Collection
+    /** How many the user has not read. */
+    public static function unreadCount(?User $user): int
     {
-        $requests = SessionRevokeRequest::pending()
-            ->with('user:id,name')
-            ->latest('updated_at')
-            ->limit($limit)
-            ->get()
-            // the other device signed out meanwhile: nothing left to do
-            ->filter(fn (SessionRevokeRequest $request) => $request->user && UserSessions::hasActive($request->user))
-            ->map(fn (SessionRevokeRequest $request) => [
-                'id' => 'session-request-'.$request->id.'-'.$request->updated_at->getTimestamp(),
-                'type' => 'session',
-                'title' => ($request->user?->name ?? 'A participant').' asks to sign out their other device',
-                'body' => 'Could not sign in on '.UserSessions::device($request->user_agent),
-                'time' => Carbon::parse($request->updated_at),
-                'href' => route('admin.sessions.index'),
-            ]);
-
-        return $requests->concat(ActivityLog::query()
-            ->where('action', 'login.locked')
-            ->where('created_at', '>=', now()->subDays($lookbackDays))
-            ->latest('created_at')
-            ->latest('id')
-            ->limit($limit)
-            ->get()
-            ->map(fn (ActivityLog $entry) => [
-                'id' => 'security-'.$entry->id,
-                'type' => 'security',
-                'title' => 'Sign-in locked: too many failed attempts',
-                'body' => trim($entry->description.($entry->ip_address ? ' · '.$entry->ip_address : '')),
-                'time' => Carbon::parse($entry->created_at),
-                'href' => route('admin.activity-logs.index', ['category' => 'auth']),
-            ]));
-    }
-
-    private static function forStaff(User $user, int $limit, int $lookbackDays): Collection
-    {
-        $managerId = $user->hasRole('Administrator') ? null : $user->id;
-        $since = now()->subDays($lookbackDays);
-
-        $attendance = Attendance::query()
-            ->with(['user:id,name', 'activity:id,title'])
-            ->whereHas('activity', fn ($query) => $query->when($managerId, fn ($scope) => $scope->where('manager_id', $managerId)))
-            ->where(fn ($query) => $query->where('check_in_time', '>=', $since)->orWhere('check_out_time', '>=', $since))
-            ->latest('updated_at')
-            ->limit($limit)
-            ->get()
-            ->map(function (Attendance $row) {
-                $out = $row->check_out_time !== null;
-
-                return [
-                    'id' => 'attendance-'.$row->id.($out ? '-out' : '-in'),
-                    'type' => $out ? 'time-out' : 'time-in',
-                    'title' => ($row->user?->name ?? 'A participant').($out ? ' timed out' : ' timed in'),
-                    'body' => $row->activity?->title ?? 'Activity',
-                    'time' => Carbon::parse($out ? $row->check_out_time : $row->check_in_time),
-                    'href' => $row->activity ? route('admin.activities.show', RouteKey::encode((int) $row->activity_id, 'activity')) : null,
-                ];
-            });
-
-        $upcoming = Activity::query()
-            ->notArchived()
-            ->when($managerId, fn ($query) => $query->where('manager_id', $managerId))
-            ->startingBetween(now(), now()->addHours(self::UPCOMING_HOURS))
-            ->status(['pending', 'active'])
-            ->orderByStart()
-            ->limit(5)
-            ->get()
-            ->map(fn (Activity $activity) => [
-                'id' => 'upcoming-'.$activity->id,
-                'type' => 'upcoming',
-                'title' => $activity->title.' starts soon',
-                'body' => 'Starts '.self::nextDay($activity)->starts_at->format('M d, g:i A'),
-                'time' => self::enteredWindow($activity),
-                'href' => route('admin.activities.show', $activity),
-            ]);
-
-        return $attendance->concat($upcoming);
+        return $user ? $user->unreadNotifications()->count() : 0;
     }
 
     /**
-     * When an activity became "starting soon" (or was created, if later): a fixed time, so a
-     * read notification stays read on the next page load.
+     * A Time In / Time Out: to the administrators and whoever created the activity (its page), the program heads of
+     * the student's program (their activity page) and the student (their history).
      */
-    private static function enteredWindow(Activity $activity): Carbon
+    public static function attendanceRecorded(Attendance $attendance, Activity $activity, string $mode): void
     {
-        $windowStart = Carbon::parse(self::nextDay($activity)->starts_at)->subHours(self::UPCOMING_HOURS);
+        $student = $attendance->user;
+        $out = $mode === 'time-out';
+        $title = ($student?->name ?? 'A participant').($out ? ' timed out' : ' timed in');
 
-        return Carbon::parse($activity->created_at)->max($windowStart);
+        $staff = self::active()->where(fn ($query) => $query->whereHas('roles', fn ($roles) => $roles->where('name', 'Administrator'))->orWhereKey($activity->organizer_id))
+            ->whereKeyNot($attendance->user_id)->get();
+        $heads = $student?->program_id
+            ? self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Program Head'))
+                ->whereHas('headedPrograms', fn ($programs) => $programs->whereKey($student->program_id))
+                ->whereKeyNot($staff->pluck('id')->all())->get()
+            : collect();
+
+        self::send($staff, new SaatNotification($mode, $title, $activity->title, route('admin.activities.show', $activity)));
+        self::send($heads, new SaatNotification($mode, $title, $activity->title, route('program-head.activity', $activity)));
+        if ($student) {
+            self::send(collect([$student]), new SaatNotification($mode, $out ? 'Your Time Out was recorded' : 'Your Time In was recorded', $activity->title, route('participant.history')));
+        }
     }
 
-    /** The day of an activity that starts soon (its next day to start; an activity of several days has one per day). */
-    private static function nextDay(Activity $activity): ActivitySchedule
+    /** A sign-in locked after too many failed attempts: to the administrators. */
+    public static function signInLocked(string $description): void
     {
-        return $activity->days()->first(fn (ActivitySchedule $day) => $day->starts_at->gte(now())) ?? $activity->days()->last();
+        $admins = self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Administrator'))->get();
+
+        self::send($admins, new SaatNotification('security', 'Sign-in locked: too many failed attempts', $description, route('admin.activity-logs.index', ['category' => 'auth'])));
     }
 
-    /** Time In / Time Out of the students of the head's programs, and activities open to them that start soon. */
-    private static function forProgramHead(User $user, int $limit, int $lookbackDays): Collection
+    /**
+     * The activity days starting within UPCOMING_HOURS not reminded of yet (once per day): to the administrators,
+     * the activity's organizer, the program heads of its programs and the students it is open to. Returns how many
+     * days were reminded of.
+     */
+    public static function remindUpcoming(): int
     {
-        $programIds = $user->headedProgramIds();
-        if ($programIds === []) {
-            return collect();
+        $days = ActivitySchedule::query()
+            ->whereNull('reminded_at')
+            ->whereIn('status', ['pending', 'active'])
+            ->whereBetween('starts_at', [now(), now()->addHours(self::UPCOMING_HOURS)])
+            ->whereHas('activity', fn ($query) => $query->whereNull('archived_at'))
+            ->with('activity.programs')
+            ->get();
+
+        foreach ($days as $day) {
+            $activity = $day->activity;
+            $title = $activity->title.' starts soon';
+            $when = 'Starts '.$day->starts_at->format('M d, g:i A');
+
+            $staff = self::active()->where(fn ($query) => $query->whereHas('roles', fn ($roles) => $roles->where('name', 'Administrator'))->orWhereKey($activity->organizer_id))->get();
+            $programIds = $activity->programIds();
+            $heads = self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Program Head'))
+                ->when($programIds !== [], fn ($query) => $query->whereHas('headedPrograms', fn ($programs) => $programs->whereIn('program.id', $programIds)))
+                ->whereKeyNot($staff->pluck('id')->all())->get();
+            $students = self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Participant'))
+                ->with(['program', 'currentEnrollment'])->get()
+                ->filter(fn (User $student) => $activity->isEligibleFor($student));
+
+            self::send($staff, new SaatNotification('upcoming', $title, $when, route('admin.activities.show', $activity)));
+            self::send($heads, new SaatNotification('upcoming', $title, $when, route('program-head.activity', $activity)));
+            // where that day is held (each day can be somewhere else)
+            self::send($students, new SaatNotification('upcoming', $title, $when.($day->location ? ' · '.$day->location : ''), route('participant.activities.show', $activity)));
+
+            $day->forceFill(['reminded_at' => now()])->save();
         }
 
-        $since = now()->subDays($lookbackDays);
-
-        $attendance = Attendance::query()
-            ->with(['user:id,name', 'activity:id,title'])
-            ->whereHas('user', fn ($query) => $query->inPrograms($programIds))
-            ->where(fn ($query) => $query->where('check_in_time', '>=', $since)->orWhere('check_out_time', '>=', $since))
-            ->latest('updated_at')
-            ->limit($limit)
-            ->get()
-            ->map(function (Attendance $row) {
-                $out = $row->check_out_time !== null;
-
-                return [
-                    'id' => 'attendance-'.$row->id.($out ? '-out' : '-in'),
-                    'type' => $out ? 'time-out' : 'time-in',
-                    'title' => ($row->user?->name ?? 'A student').($out ? ' timed out' : ' timed in'),
-                    'body' => $row->activity?->title ?? 'Activity',
-                    'time' => Carbon::parse($out ? $row->check_out_time : $row->check_in_time),
-                    'href' => $row->activity ? route('program-head.activity', RouteKey::encode((int) $row->activity_id, 'activity')) : null,
-                ];
-            });
-
-        $upcoming = Activity::query()
-            ->notArchived()
-            ->forPrograms($programIds)
-            ->startingBetween(now(), now()->addHours(self::UPCOMING_HOURS))
-            ->status(['pending', 'active'])
-            ->orderByStart()
-            ->limit(5)
-            ->get()
-            ->map(fn (Activity $activity) => [
-                'id' => 'upcoming-'.$activity->id,
-                'type' => 'upcoming',
-                'title' => $activity->title.' starts soon',
-                'body' => 'Starts '.self::nextDay($activity)->starts_at->format('M d, g:i A'),
-                'time' => self::enteredWindow($activity),
-                'href' => route('program-head.activity', $activity),
-            ]);
-
-        return $attendance->concat($upcoming);
+        return $days->count();
     }
 
-    private static function forParticipant(User $user, int $limit, int $lookbackDays): Collection
+    private static function active()
     {
-        $since = now()->subDays($lookbackDays);
+        return User::query()->where('activate', true);
+    }
 
-        $upcoming = Activity::query()
-            ->notArchived()
-            ->availableTo($user)
-            ->startingBetween(now(), now()->addHours(self::UPCOMING_HOURS))
-            ->status(['pending', 'active'])
-            ->orderByStart()
-            ->limit(5)
-            ->get()
-            ->map(function (Activity $activity) {
-                $day = self::nextDay($activity);
+    /** Stores the notification for these users, then tells their bells over Reverb (a broadcast that fails is only reported). */
+    private static function send(Collection $users, SaatNotification $notification): void
+    {
+        if ($users->isEmpty()) {
+            return;
+        }
 
-                return [
-                    'id' => 'upcoming-'.$activity->id,
-                    'type' => 'upcoming',
-                    'title' => $activity->title.' starts soon',
-                    // where that day is held (each day can be somewhere else)
-                    'body' => 'Starts '.$day->starts_at->format('M d, g:i A').($day->location ? ' · '.$day->location : ''),
-                    'time' => self::enteredWindow($activity),
-                    'href' => route('participant.activities.show', $activity),
-                ];
-            });
+        Notification::send($users, $notification);
 
-        $attendance = Attendance::query()
-            ->with('activity:id,title')
-            ->where('user_id', $user->id)
-            ->where(fn ($query) => $query->where('check_in_time', '>=', $since)->orWhere('check_out_time', '>=', $since))
-            ->latest('updated_at')
-            ->limit($limit)
-            ->get()
-            ->map(function (Attendance $row) {
-                $out = $row->check_out_time !== null;
-
-                return [
-                    'id' => 'mine-'.$row->id.($out ? '-out' : '-in'),
-                    'type' => $out ? 'time-out' : 'time-in',
-                    'title' => $out ? 'Your Time Out was recorded' : 'Your Time In was recorded',
-                    'body' => $row->activity?->title ?? 'Activity',
-                    'time' => Carbon::parse($out ? $row->check_out_time : $row->check_in_time),
-                    'href' => route('participant.history'),
-                ];
-            });
-
-        return $upcoming->concat($attendance);
+        try {
+            NotificationEvent::dispatch($users->pluck('id')->map(fn ($id) => (int) $id)->all(), $notification->title, $notification->body);
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
     }
 }

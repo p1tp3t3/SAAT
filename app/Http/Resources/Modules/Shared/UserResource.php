@@ -33,7 +33,10 @@ class UserResource extends Resource
             ...$this->resource->nameParts(),
             'email' => $this->email,
             'avatar_url' => $this->avatarUrl(),
-            'is_active' => (bool) $this->is_active,
+            'activate' => (bool) $this->activate,
+            // a staff account's colour (its activities on the calendar)
+            'color' => $this->color,
+            'display_color' => $this->resource->displayColor(),
             // only an account with nothing linked to it can be deleted (the list loads the counts)
             'deletable' => isset($this->attendances_count) ? ! $this->resource->hasLinkedRecords() : null,
             'program_id' => $this->program_id,

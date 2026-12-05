@@ -3,17 +3,17 @@
 namespace App\Http\Controllers\Modules\Shared\Report;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\Modules\Shared\PredictionResource;
 use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\Report\AnalyticsActivityResource;
 use App\Http\Resources\Modules\Shared\Report\AnalyticsAttendanceResource;
+use App\Http\Resources\Modules\Shared\RollingAverageResource;
 use App\Models\Activity;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Program;
 use App\Models\User;
+use App\Services\AttendanceAnalysisService;
 use App\Services\AttendanceAnalyticsService;
-use App\Services\AttendancePredictionService;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -23,7 +23,7 @@ class AnalyticsController extends Controller
     public function activity(Activity $activity, AttendanceAnalyticsService $analytics): Response
     {
         $this->authorizeActivity($activity);
-        $activity->load('manager');
+        $activity->load('organizer');
 
         $attendances = Attendance::with('user.program', 'user.userProgram', 'user.roles')
             ->where('activity_id', $activity->id)
@@ -35,7 +35,7 @@ class AnalyticsController extends Controller
             ->values();
 
         $expected = $analytics->expectedCountForActivity($activity);
-        $attended = $attendances->where('status', 'present')->count();
+        $attended = $attendances->whereIn('status', Attendance::ATTENDED)->count();
         $absent = max(0, $expected - $attended);
         $durations = $attendances
             ->filter(fn (Attendance $item) => $item->check_in_time && $item->check_out_time)
@@ -61,13 +61,13 @@ class AnalyticsController extends Controller
         ]);
     }
 
-    public function participant(User $user, AttendancePredictionService $predictions, AttendanceAnalyticsService $analytics): Response
+    public function participant(User $user, AttendanceAnalysisService $analyses, AttendanceAnalyticsService $analytics): Response
     {
         $this->authorizeParticipant($user);
         $user->load('program', 'roles');
 
         $stats = $analytics->participantStats($user);
-        $prediction = $predictions->analyzeUser($user->fresh()->load(['program', 'userProgram', 'currentEnrollment', 'attendances.activity']));
+        $analysis = $analyses->analyzeUser($user->fresh()->load(['program', 'userProgram', 'currentEnrollment', 'attendances.activity']));
 
         return Inertia::render('Shared/Analytics/Participant', [
             'participant' => [
@@ -82,9 +82,9 @@ class AnalyticsController extends Controller
                 'attendance_rate' => $stats['attendance_rate'],
             ],
             'history' => AnalyticsAttendanceResource::many($stats['history'], true),
-            'prediction' => PredictionResource::one($prediction),
+            'analysis' => RollingAverageResource::one($analysis),
             // the activities the rolling-average pipeline used, oldest first
-            'predictionWindow' => $prediction['window'],
+            'analysisWindow' => $analysis['window'],
         ]);
     }
 
@@ -93,7 +93,7 @@ class AnalyticsController extends Controller
      */
     protected function activityDays(Activity $activity, Collection $attendances, int $expected): array
     {
-        $present = $attendances->where('status', 'present');
+        $present = $attendances->whereIn('status', Attendance::ATTENDED);
 
         return $activity->days()->values()->map(function (ActivitySchedule $day, int $index) use ($present, $expected) {
             $attended = $present->filter(fn (Attendance $item) => $item->attendance_date?->format('Y-m-d') === $day->dateString())->count();
@@ -120,7 +120,7 @@ class AnalyticsController extends Controller
     protected function checkInTimes(Collection $attendances): array
     {
         $minutes = $attendances
-            ->where('status', 'present')
+            ->whereIn('status', Attendance::ATTENDED)
             ->filter(fn (Attendance $item) => $item->check_in_time)
             ->map(fn (Attendance $item) => intdiv($item->check_in_time->hour * 60 + $item->check_in_time->minute, 15) * 15);
 
@@ -149,7 +149,7 @@ class AnalyticsController extends Controller
 
         return $participants->map(function (Collection $programParticipants) use ($attendances) {
             $userIds = $programParticipants->pluck('id');
-            $attendedCount = $attendances->whereIn('user_id', $userIds)->where('status', 'present')->count();
+            $attendedCount = $attendances->whereIn('user_id', $userIds)->whereIn('status', Attendance::ATTENDED)->count();
             $program = $programParticipants->first()->program;
 
             return [
@@ -161,12 +161,12 @@ class AnalyticsController extends Controller
         })->values();
     }
 
-    /** An activity's analytics: for the activity manager or program head who runs it (not administrators). */
+    /** An activity's analytics: for the activity organizer or program head who runs it (not administrators). */
     protected function authorizeActivity(Activity $activity): void
     {
         $user = auth()->user();
 
-        if ($user->organizesActivities() && (int) $activity->manager_id === (int) $user->id) {
+        if ($user->organizesActivities() && (int) $activity->organizer_id === (int) $user->id) {
             return;
         }
 
@@ -177,14 +177,14 @@ class AnalyticsController extends Controller
     {
         $user = auth()->user();
 
-        // student analytics are for activity managers (and program heads), not administrators
+        // student analytics are for activity organizers (and program heads), not administrators
         if ($participant->id === $user->id) {
             return;
         }
 
-        if ($user->hasRole('Activity Manager')
+        if ($user->hasRole('Activity Organizer')
             && $participant->hasRole('Participant')
-            && Activity::availableTo($participant)->where('manager_id', $user->id)->exists()) {
+            && Activity::availableTo($participant)->where('organizer_id', $user->id)->exists()) {
             return;
         }
 

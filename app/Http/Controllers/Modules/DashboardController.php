@@ -6,14 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Modules\Participant\ParticipantController;
 use App\Http\Controllers\Modules\ProgramHead\ProgramHeadController;
 use App\Http\Resources\Modules\Admin\ActivityLogResource;
-use App\Http\Resources\Modules\Shared\PredictionResource;
+use App\Http\Resources\Modules\Shared\RollingAverageResource;
 use App\Models\Activity;
 use App\Models\ActivityLog;
 use App\Models\Program;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\AttendanceAnalysisService;
 use App\Services\AttendanceAnalyticsService;
-use App\Services\AttendancePredictionService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -21,7 +21,7 @@ use Inertia\Response;
 class DashboardController extends Controller
 {
     /** Roles in priority order: someone with several roles gets the first one's dashboard. */
-    private const ROLES = ['Administrator', 'Activity Manager', 'Program Head', 'Participant'];
+    private const ROLES = ['Administrator', 'Activity Organizer', 'Program Head', 'Participant'];
 
     /**
      * /dashboard: the page depends on the signed-in user's role.
@@ -35,7 +35,7 @@ class DashboardController extends Controller
             case 'Administrator':
                 return $this->admin();
 
-            case 'Activity Manager':
+            case 'Activity Organizer':
                 return app()->call([$this, 'staff'], ['user' => $user]);
 
             case 'Program Head':
@@ -50,7 +50,7 @@ class DashboardController extends Controller
     }
 
     /**
-     * Administrator dashboard: the system, not the activities (those are the activity managers'):
+     * Administrator dashboard: the system, not the activities (those are the activity organizers'):
      * accounts by role, active / deactivated, sign-ins and failed sign-ins today, and the latest activity log.
      */
     public function admin(): Response
@@ -60,8 +60,8 @@ class DashboardController extends Controller
         return Inertia::render('Admin/Dashboard', [
             'stats' => [
                 'total_users' => User::count(),
-                'active_users' => User::where('is_active', true)->count(),
-                'inactive_users' => User::where('is_active', false)->count(),
+                'active_users' => User::where('activate', true)->count(),
+                'inactive_users' => User::where('activate', false)->count(),
                 'programs' => Program::count(),
                 'sign_ins_today' => $today()->where('action', 'login')->count(),
                 'failed_sign_ins_today' => $today()->whereIn('action', ['login.failed', 'login.refused'])->count(),
@@ -78,13 +78,13 @@ class DashboardController extends Controller
     }
 
     /**
-     * Activity manager dashboard: their own activities, attendance and predictions.
+     * Activity organizer dashboard: their own activities, attendance and analyses.
      */
-    public function staff(User $user, AttendanceAnalyticsService $analytics, AttendancePredictionService $predictionsService): Response
+    public function staff(User $user, AttendanceAnalyticsService $analytics, AttendanceAnalysisService $analysisService): Response
     {
-        $managerId = $user->id;
+        $organizerId = $user->id;
 
-        $activities = Activity::query()->where('manager_id', $user->id)->get();
+        $activities = Activity::query()->where('organizer_id', $user->id)->get();
 
         $eligibleParticipantCount = User::query()
             ->with('roles', 'userProgram')
@@ -95,25 +95,31 @@ class DashboardController extends Controller
             ))
             ->count();
 
-        $analyticsSummary = $analytics->globalSummary($managerId);
-        $programPerformance = $analytics->programPerformance($managerId);
+        $analyticsSummary = $analytics->globalSummary($organizerId);
+        $programPerformance = $analytics->programPerformance($organizerId);
         // the latest activities that have taken place (upcoming ones have no attendance to show yet)
-        $activityPerformance = $analytics->activityPerformance($managerId)->filter(fn (array $item) => $item['attendance_rate'] !== null)->take(5);
-        // the rolling-average prediction of each participant (the page counts the high-risk ones)
-        $predictions = PredictionResource::many($predictionsService->dashboardPredictions($managerId));
+        $heldActivities = $analytics->activityPerformance($organizerId)->filter(fn (array $item) => $item['attendance_rate'] !== null);
+        $activityPerformance = $heldActivities->take(5);
+        // the rolling average analysis of each participant (the page counts those below the threshold)
+        $analyses = RollingAverageResource::many($analysisService->dashboardAnalyses($organizerId));
 
-        return Inertia::render('ActivityManager/Dashboard', [
+        return Inertia::render('ActivityOrganizer/Dashboard', [
             'stats' => [
                 'total_activities' => $activities->count(),
-                'total_users' => User::count(),
-                'total_programs' => Program::count(),
-                'total_managers' => User::withRole('Activity Manager')->count(),
                 'participants' => $eligibleParticipantCount,
                 'attendance_rate' => $analyticsSummary['attendance_rate'],
             ],
             'analyticsSummary' => $analyticsSummary,
-            'predictions' => $predictions,
-            'attendanceTrend' => $analytics->trend($managerId)->values(),
+            'analyses' => $analyses,
+            // the attendance rate of the latest activities that have taken place, oldest first (a line chart)
+            'attendanceTrend' => $heldActivities->take(8)->reverse()->map(fn (array $item) => [
+                'id' => $item['activity']->id,
+                'title' => $item['activity']->title,
+                'date' => $item['activity']->start_date?->format('M d'),
+                'attendance_rate' => $item['attendance_rate'],
+                'present' => $item['present'],
+                'expected' => $item['expected'],
+            ])->values(),
             'programsNeedingAttention' => $programPerformance
                 ->filter(fn ($item) => $item['attendance_rate'] !== null)
                 ->sortBy('attendance_rate')

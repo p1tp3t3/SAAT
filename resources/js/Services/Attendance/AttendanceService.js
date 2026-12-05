@@ -1,7 +1,7 @@
 import Service from '@/Services/Service';
 
 /**
- * Attendance API: marking Time In / Time Out, the live feeds, photos and the CSV export.
+ * Attendance API: marking Time In / Time Out, the live feeds, photos and the PDF report.
  */
 export default class AttendanceService extends Service {
     /**
@@ -77,12 +77,30 @@ export default class AttendanceService extends Service {
         return this.fetch('admin.activities.attendance.updates', activityId);
     }
 
+    /**
+     * Calls `callback({ attendance_id, date, mode })` each time a Time In / Time Out is recorded for the activity
+     * (App\Events\AttendanceEvent over Reverb). Returns the function that stops it, or null without Echo.
+     */
+    onAttendance(activityId, callback) {
+        return this.broadcast(`activities.${activityId}`, '.attendance.recorded', callback, { private: true });
+    }
+
+    /** Calls `callback` when someone checks in, on the kiosk's public channel (no sign-in needed). */
+    onKioskAttendance(channel, callback) {
+        return this.broadcast(channel, '.attendance.recorded', callback);
+    }
+
+    /** The kiosk's live feed, from its signed link (the kiosk opens without signing in). */
+    fetchKioskFeed(url) {
+        return this.request({ method: 'get', url });
+    }
+
     /** URL of a captured attendance photo (for <img src>). */
     photoUrl(activityId, attendanceId) {
         return this.url('admin.activities.attendance.photo', [activityId, attendanceId]);
     }
 
-    /** Download the attendance report as CSV, with the same filters as the report page. */
+    /** Download the attendance report as a PDF, with the same filters as the report page. */
     exportReport(filters = {}) {
         const query = Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== '' && value !== null && value !== undefined));
         return this.downloadFile('admin.reports.attendance.export', {}, query);

@@ -26,7 +26,13 @@ export default function Dashboard({ activities, maxGpsAccuracy, stats }) {
                 {/* below the attendance threshold (rolling-average pipeline) */}
                 <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' } }}>
                     <StatCard label="Attended" href={route('participant.history')} value={stats.attended} icon="checkCircle" description="Activities you checked in to" />
-                    <StatCard label="Missed" value={stats.missed} icon="x" description="Completed activities you did not attend" />
+                    <StatCard
+                        label="Missed"
+                        href={route('participant.activities.index', { show: 'missed' })}
+                        value={stats.missed}
+                        icon="x"
+                        description="Completed activities you did not attend"
+                    />
                     <StatCard
                         label="Upcoming"
                         href={route('participant.activities.index')}

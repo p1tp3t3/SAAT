@@ -24,7 +24,7 @@ export default function AuthSplitLayout({ children }) {
                     <Box
                         sx={{
                             position: 'relative',
-                            flex: { md: '0 0 46%' },
+                            flex: { md: '0 0 58%' },
                             minWidth: 0,
                             display: 'flex',
                             flexDirection: 'column',
@@ -32,7 +32,8 @@ export default function AuthSplitLayout({ children }) {
                             gap: 4,
                             overflow: 'hidden',
                             px: { xs: 3, sm: 6, lg: 8 },
-                            py: { xs: 4, md: 6 },
+                            pt: { xs: 2, md: 6 },
+                            pb: { xs: 6, md: 6 },
                             color: 'common.white',
                             background: 'linear-gradient(160deg, #1e3a8a 0%, #1d4ed8 100%)',
                             // a faint ruled grid, for texture
@@ -72,18 +73,31 @@ export default function AuthSplitLayout({ children }) {
                         {/* keeps the text centered between the top and the copyright line */}
                         <Box aria-hidden="true" sx={{ display: { xs: 'none', md: 'block' }, height: 20 }} />
 
-                        <Box sx={{ position: 'relative', maxWidth: 480 }}>
-                            <Typography sx={{ fontSize: '0.75rem', fontWeight: 600, letterSpacing: '0.16em', textTransform: 'uppercase', opacity: 0.75, mb: 2 }}>
+                        {/* phones and tablets: the way back sits on the banner, out of the form's way */}
+                        <Box sx={{ position: 'relative', display: { xs: 'block', md: 'none' } }}>
+                            <BackHome sx={{ color: 'rgba(255,255,255,0.85)', '&:hover': { color: 'common.white' } }} />
+                        </Box>
+
+                        <Box sx={{ position: 'relative', maxWidth: 480, mx: { xs: 'auto', md: 0 }, textAlign: { xs: 'center', md: 'left' } }}>
+                            <Typography sx={{ fontSize: '0.75rem', fontWeight: 600, letterSpacing: '0.16em', textTransform: 'uppercase', opacity: 0.75, mb: { xs: 1.25, md: 2 } }}>
                                 School Activity Attendance Tracker
                             </Typography>
                             <Typography
                                 component="h1"
-                                sx={{ fontWeight: 700, fontSize: { xs: '1.75rem', md: '2.25rem' }, lineHeight: 1.2, mb: 2.5, overflowWrap: 'anywhere', textWrap: 'balance' }}
+                                sx={{
+                                    fontWeight: 700,
+                                    fontSize: { xs: '1.5rem', sm: '1.875rem', md: '2.25rem' },
+                                    lineHeight: 1.2,
+                                    mb: { xs: 0, md: 2.5 },
+                                    overflowWrap: 'anywhere',
+                                    textWrap: 'balance',
+                                }}
                             >
                                 {heading}
                             </Typography>
-                            <Box sx={{ width: 48, height: 3, bgcolor: 'rgba(255,255,255,0.6)', borderRadius: 2, mb: 2.5 }} />
-                            <Typography sx={{ fontSize: '1rem', lineHeight: 1.75, opacity: 0.85 }}>{blurb}</Typography>
+                            {/* on phones only the heading shows, so the form is reached without scrolling */}
+                            <Box sx={{ display: { xs: 'none', md: 'block' }, width: 48, height: 3, bgcolor: 'rgba(255,255,255,0.6)', borderRadius: 2, mb: 2.5 }} />
+                            <Typography sx={{ display: { xs: 'none', md: 'block' }, fontSize: '1rem', lineHeight: 1.75, opacity: 0.85 }}>{blurb}</Typography>
                         </Box>
 
                         <Typography sx={{ position: 'relative', fontSize: '0.8rem', opacity: 0.6, display: { xs: 'none', md: 'block' } }}>
@@ -92,23 +106,32 @@ export default function AuthSplitLayout({ children }) {
                     </Box>
 
                     {/* right: the form */}
-                    <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', bgcolor: 'common.white', px: { xs: 3, sm: 6 }, py: { xs: 3, md: 4 } }}>
-                        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-                            <MuiLink
-                                component={Link}
-                                href={route('home')}
-                                underline="hover"
-                                sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontSize: '0.875rem', fontWeight: 500, color: 'text.secondary' }}
-                            >
-                                <ArrowLeft size={16} /> Back to Home
-                            </MuiLink>
+                    <Box
+                        sx={{
+                            position: 'relative',
+                            flex: 1,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            bgcolor: 'common.white',
+                            px: { xs: 3, sm: 6 },
+                            py: { xs: 0, md: 4 },
+                            // small screens: a white sheet with rounded top corners over the banner's bottom edge
+                            mt: { xs: -3, md: 0 },
+                            borderRadius: { xs: '24px 24px 0 0', md: 0 },
+                        }}
+                    >
+                        <Box sx={{ display: { xs: 'none', md: 'flex' }, justifyContent: 'flex-end' }}>
+                            <BackHome sx={{ color: 'text.secondary' }} />
                         </Box>
 
-                        <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', py: 4 }}>
+                        <Box sx={{ flex: 1, display: 'flex', alignItems: { xs: 'flex-start', md: 'center' }, justifyContent: 'center', pt: 4, pb: { xs: 5, md: 4 } }}>
                             <Box sx={{ width: '100%', maxWidth: 400 }}>
                                 {formTitle && (
-                                    <Box sx={{ mb: 4 }}>
-                                        <Typography component="h2" sx={{ fontWeight: 700, fontSize: '1.625rem', mb: 1, color: '#0f172a', letterSpacing: '-0.01em' }}>
+                                    <Box sx={{ mb: { xs: 3, md: 4 }, textAlign: 'center' }}>
+                                        <Typography
+                                            component="h2"
+                                            sx={{ fontWeight: 700, fontSize: { xs: '1.375rem', sm: '1.625rem' }, mb: 1, color: '#0f172a', letterSpacing: '-0.01em' }}
+                                        >
                                             {formTitle}
                                         </Typography>
                                         <Typography sx={{ color: '#64748b', lineHeight: 1.6 }}>{formSubtitle}</Typography>
@@ -121,6 +144,20 @@ export default function AuthSplitLayout({ children }) {
                 </Box>
             </LightTheme>
         </MetaProvider>
+    );
+}
+
+/** The "Back to Home" link (on the banner on small screens, above the form on desktop). */
+function BackHome({ sx }) {
+    return (
+        <MuiLink
+            component={Link}
+            href={route('home')}
+            underline="hover"
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontSize: '0.875rem', fontWeight: 500, ...sx }}
+        >
+            <ArrowLeft size={16} /> Back to Home
+        </MuiLink>
     );
 }
 

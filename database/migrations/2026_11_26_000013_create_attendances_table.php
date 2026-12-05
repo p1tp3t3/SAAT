@@ -1,0 +1,43 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Attendance: a student's Time In / Time Out on a day of an activity (present, late or absent), with where
+ * they were and their photos.
+ */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('attendances', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('activity_id')->constrained('activities')->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+            $table->date('attendance_date')->nullable();
+            $table->dateTime('check_in_time');
+            $table->dateTime('check_out_time')->nullable();
+            $table->enum('status', ['present', 'late', 'absent'])->default('present');
+            $table->string('remarks')->nullable();
+            $table->decimal('latitude', 10, 7)->nullable();
+            $table->decimal('longitude', 10, 7)->nullable();
+            $table->decimal('accuracy', 10, 2)->nullable();
+            $table->decimal('distance_from_event', 10, 2)->nullable();
+            $table->string('verification_method')->nullable();
+            // the Time In / Time Out photos' file names (storage)
+            $table->string('face_photo')->nullable();
+            $table->string('face_photo_out')->nullable();
+            $table->dateTime('marked_at')->nullable();
+            $table->timestamps();
+
+            $table->unique(['activity_id', 'user_id', 'attendance_date'], 'attendances_activity_user_date_unique');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('attendances');
+    }
+};

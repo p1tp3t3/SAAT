@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Modules\Shared;
 
+use App\Events\AttendanceEvent;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Shared\ScanAttendanceRequest;
 use App\Http\Resources\Modules\Shared\AttendanceLogResource;
@@ -10,6 +11,7 @@ use App\Models\Activity;
 use App\Models\Attendance;
 use App\Models\User;
 use App\Services\GeofenceService;
+use App\Support\Notifications;
 use App\Support\Present;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Log;
@@ -22,15 +24,15 @@ class AttendanceController extends Controller
     public function __construct(protected GeofenceService $geofenceService) {}
 
     /**
-     * Live feed for the attendance log on the activity details page.
+     * Live feed for the attendance log on the activity details page (the kiosk has its own: KioskController).
      */
     public function updates(Activity $activity): JsonResponse
     {
-        $this->authorizeManagerAccess($activity);
+        $this->authorizeActivityView($activity);
 
         $attendances = Attendance::query()
             ->where('activity_id', $activity->id)
-            ->with('user:id,name,email')
+            ->with('user:id,email')
             ->latest('check_in_time')
             ->latest('id')
             ->limit(15)
@@ -44,7 +46,7 @@ class AttendanceController extends Controller
 
     public function photo(Activity $activity, Attendance $attendance, string $type = 'in')
     {
-        $this->authorizeManagerAccess($activity);
+        $this->authorizeActivityView($activity);
         abort_unless((int) $attendance->activity_id === (int) $activity->id, 404);
 
         return $this->attendancePhoto($attendance, $type);
@@ -66,7 +68,7 @@ class AttendanceController extends Controller
         $userId = (int) $authenticatedUser->id;
 
         if ($request->filled('user_id') && (int) $request->input('user_id') !== $userId) {
-            if (! $authenticatedUser->hasRole(['Administrator', 'Activity Manager'])) {
+            if (! $authenticatedUser->hasRole(['Administrator', 'Activity Organizer'])) {
                 return response()->json(['message' => 'You are not authorized to mark attendance for this user.'], 403);
             }
 
@@ -95,24 +97,8 @@ class AttendanceController extends Controller
             return response()->json(['message' => 'You are not eligible for this activity because your program is not included.'], 403);
         }
 
-        // attendance is per day: the day this check-in is for (an activity of several days has one per day)
-        $day = $activity->dayAt($now);
-
-        if (! $day) {
-            $firstDay = $activity->days()->first();
-            $attendanceOpensAt = $firstDay?->opensAt()->timezone(config('app.timezone'));
-
-            return response()->json([
-                'message' => 'Attendance is not currently available for this activity.',
-                'action_message' => $attendanceOpensAt
-                    ? 'Time In is not yet available. Attendance opens at '.$attendanceOpensAt->format(
-                        $attendanceOpensAt->isSameDay($now) ? 'g:i A' : 'M d, g:i A'
-                    ).'.'
-                    : 'This activity has no schedule yet.',
-                'attendance_opens_at' => $attendanceOpensAt?->toIso8601String(),
-            ], 422);
-        }
-
+        // attendance is per day: the day this check-in is for, within its hours (checked by ScanAttendanceRequest)
+        $day = $request->attendanceDay();
         $dayLabel = $activity->dayLabel($day);
         $attendanceDate = $day->dateString();
 
@@ -155,7 +141,7 @@ class AttendanceController extends Controller
         $checksLocation = $userId === (int) $authenticatedUser->id;
 
         if ($checksLocation && ! $day->hasPin()) {
-            return response()->json(['message' => 'This activity geofence is not configured correctly. Please contact the activity manager.'], 422);
+            return response()->json(['message' => 'This activity geofence is not configured correctly. Please contact the activity organizer.'], 422);
         }
 
         if ($checksLocation) {
@@ -191,10 +177,10 @@ class AttendanceController extends Controller
                 'inside' => $geofenceResult['inside'],
             ]);
 
-            // A rough reading still counts when even its worst case is inside the area
-            // (resources/js/utils/geo.js locationVerdict); it is refused only when it could fall on either side.
-            $certainlyInside = $radius >= $geofenceResult['distance'] + $accuracy;
-            if ($accuracy > (float) config('geofence.max_accuracy_meters', 100) && ! $certainlyInside) {
+            // A reading that places them inside the area counts however rough; a rough one outside it is refused as
+            // too imprecise to decide (resources/js/utils/geo.js locationVerdict)
+            $placedInside = $geofenceResult['distance'] <= $radius;
+            if ($accuracy > (float) config('geofence.max_accuracy_meters', 100) && ! $placedInside) {
                 return response()->json(['message' => 'Your location accuracy is too low to confirm you are at the activity. Move to an area with a clearer signal and try again.'], 422);
             }
 
@@ -254,8 +240,8 @@ class AttendanceController extends Controller
         if ($mode === 'time-in') {
             $attendance->fill([
                 'check_in_time' => $now,
-                // everyone who times in is present (there is no late status)
-                'status' => 'present',
+                // late when more than 15 minutes after the day's start (Attendance::LATE_AFTER_MINUTES)
+                'status' => Attendance::timeInStatus($day, $now),
                 'remarks' => 'Time In recorded.',
                 'latitude' => $request->input('latitude'),
                 'longitude' => $request->input('longitude'),
@@ -276,7 +262,8 @@ class AttendanceController extends Controller
         } else {
             $attendance->fill([
                 'check_out_time' => $now,
-                'status' => 'present',
+                // a late Time In stays late
+                'status' => $attendance->attended() ? $attendance->status : 'present',
                 'remarks' => $dayLabel ? 'Time out recorded after the day ended.' : 'Time out recorded after the activity ended.',
             ]);
 
@@ -295,7 +282,17 @@ class AttendanceController extends Controller
             throw $exception;
         }
 
-        $attendance->load('user:id,name,email');
+        $attendance->load('user:id,email');
+
+        // the activity's attendance log and kiosk refresh at once; a broadcast server that is down never
+        // stops the check-in (the pages still refresh on their own)
+        try {
+            AttendanceEvent::dispatch($activity, $attendance, $mode);
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+        // and the bells of the people it is a notification for
+        Notifications::attendanceRecorded($attendance, $activity, $mode);
 
         $response = [
             'success' => true,

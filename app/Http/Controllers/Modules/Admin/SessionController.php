@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Modules\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Admin\RevokeUserSessionsRequest;
-use App\Models\SessionRevokeRequest;
 use App\Models\User;
 use App\Support\UserSessions;
 use Illuminate\Http\JsonResponse;
@@ -14,8 +13,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Session management (administrators): the participants' signed-in devices (one at a time), marked when the
- * participant could not sign in on a new device and asked to sign this one out; and signing a participant out.
+ * Session management (administrators): the participants' signed-in devices (one at a time), and signing a
+ * participant out (so they can sign in on another device).
  */
 class SessionController extends Controller
 {
@@ -23,12 +22,10 @@ class SessionController extends Controller
     {
         $sessions = UserSessions::active()->orderByDesc('last_activity')->get();
         $users = User::with('roles', 'userProgram.program')->whereIn('id', $sessions->pluck('user_id')->unique())->get()->keyBy('id');
-        // participants who could not sign in on a new device and asked to sign this one out
-        $asked = SessionRevokeRequest::pending()->whereIn('user_id', $users->keys())->pluck('user_id')->flip();
 
         $rows = $sessions
             ->filter(fn ($session) => ($user = $users->get($session->user_id)) && UserSessions::limitedToOneDevice($user))
-            ->map(function ($session) use ($users, $asked) {
+            ->map(function ($session) use ($users) {
                 $user = $users->get($session->user_id);
 
                 return [
@@ -41,7 +38,6 @@ class SessionController extends Controller
                     // unused for the session lifetime, it ends (and the participant can sign in elsewhere)
                     'expires_at' => ($expires = Carbon::createFromTimestamp($session->last_activity)->addMinutes((int) config('session.lifetime', 120))->timezone(config('app.timezone')))->format('M d, Y g:i A'),
                     'expires_in' => $expires->diffForHumans(),
-                    'asked' => $asked->has($user->id),
                 ];
             })
             ->values();
@@ -51,11 +47,10 @@ class SessionController extends Controller
         ]);
     }
 
-    /** Signs the participant out of every device (and approves their pending request). */
+    /** Signs the participant out of every device. */
     public function destroy(RevokeUserSessionsRequest $request, User $user): RedirectResponse|JsonResponse
     {
         UserSessions::revoke($user);
-        SessionRevokeRequest::pending()->where('user_id', $user->id)->get()->each->resolve($request->user(), 'approved');
 
         return $this->done(back(), "{$user->name} was signed out. They can now sign in on their new device.");
     }

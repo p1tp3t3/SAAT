@@ -12,22 +12,19 @@ export const formatDistance = (distance) => (distance >= 1000 ? `${(distance / 1
 
 /**
  * Where a reading puts the participant: inside | edge | outside | imprecise.
- * A rough reading still counts when even its worst case (distance + accuracy) is inside the area; it is only
- * "imprecise" when it is rougher than maxAccuracy and could fall on either side. Same rule as the server
- * (AttendanceController::scan).
+ * A reading that places them inside the area counts, however rough (the accuracy is the device's own figure, so
+ * refusing it would only turn away people who are there). A reading outside the area that is rougher than
+ * maxAccuracy is "imprecise" (they may be inside: try again). Same rule as the server (AttendanceController::scan).
  */
 export function locationVerdict(distance, accuracy, radius, maxAccuracy) {
     if (!Number.isFinite(accuracy) || !Number.isFinite(distance)) {
         return 'imprecise';
     }
-    if (distance + accuracy <= radius) {
+    if (distance <= radius) {
         return 'inside';
     }
     if (accuracy > maxAccuracy) {
         return 'imprecise';
-    }
-    if (distance <= radius) {
-        return 'inside';
     }
 
     return distance <= radius + accuracy ? 'edge' : 'outside';

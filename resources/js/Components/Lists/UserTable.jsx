@@ -15,7 +15,7 @@ import Stack from '@mui/material/Stack';
  * User list (admin; the signed-in administrator is not listed). Each account has an Active toggle switch (a
  * deactivated account cannot sign in), and Delete only when no records are linked to it.
  */
-export default function UserTable({ list, currentUserId, onEdit, onDelete, title, action }) {
+export default function UserTable({ list, currentUserId, onEdit, onDelete, title, action, filter }) {
     const notify = useNotice();
     const [switching, setSwitching] = useState([]);
 
@@ -24,7 +24,7 @@ export default function UserTable({ list, currentUserId, onEdit, onDelete, title
         setSwitching((ids) => [...ids, user.id]);
         try {
             const data = await userService.setActive(user.id, active);
-            router.replaceProp('users', (rows) => rows.map((row) => (row.id === user.id ? { ...row, is_active: data.is_active } : row)));
+            router.replaceProp('users', (rows) => rows.map((row) => (row.id === user.id ? { ...row, activate: data.activate } : row)));
             notify(data.message);
         } catch (error) {
             notify(error.message || 'The account could not be changed.', 'error');
@@ -35,6 +35,7 @@ export default function UserTable({ list, currentUserId, onEdit, onDelete, title
 
     return (
         <DataTable
+            filter={filter}
             title={title}
             action={action}
             columns={[
@@ -81,13 +82,13 @@ export default function UserTable({ list, currentUserId, onEdit, onDelete, title
                     render: (user) => (
                         <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
                             {/* the account's switch: green when active, red when deactivated */}
-                            <Tooltip title={user.is_active ? 'Active: click to deactivate' : 'Deactivated: click to activate'}>
+                            <Tooltip title={user.activate ? 'Active: click to deactivate' : 'Deactivated: click to activate'}>
                                 <Switch
                                     size="small"
-                                    checked={Boolean(user.is_active)}
+                                    checked={Boolean(user.activate)}
                                     disabled={switching.includes(user.id) || user.id === currentUserId}
                                     onChange={(event) => toggleActive(user, event.target.checked)}
-                                    slotProps={{ input: { 'aria-label': `${user.name}'s account is ${user.is_active ? 'active' : 'deactivated'}` } }}
+                                    slotProps={{ input: { 'aria-label': `${user.name}'s account is ${user.activate ? 'active' : 'deactivated'}` } }}
                                     sx={{
                                         mr: 0.5,
                                         '& .MuiSwitch-switchBase.Mui-checked': { color: 'success.main' },
@@ -100,6 +101,13 @@ export default function UserTable({ list, currentUserId, onEdit, onDelete, title
                             <RowActions
                                 actions={[
                                     { label: 'View', icon: 'eye', href: route('admin.users.show', user.id) },
+                                    // a student's profile (About)
+                                    {
+                                        label: 'Student Profile',
+                                        icon: 'idCard',
+                                        href: route('students.profile', user.id),
+                                        hidden: !user.roles?.some((role) => role.name === 'Participant'),
+                                    },
                                     { label: 'Edit', icon: 'pencil', onClick: () => onEdit(user) },
                                     // only an account with nothing linked to it (attendance, activities, enrollments) can be deleted
                                     { label: 'Delete', icon: 'trash', danger: true, onClick: () => onDelete(user), hidden: user.id === currentUserId || !user.deletable },

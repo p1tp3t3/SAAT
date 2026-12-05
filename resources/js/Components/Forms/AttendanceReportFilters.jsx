@@ -27,8 +27,8 @@ export default function AttendanceReportFilters({ filters, activities, programs 
     const [exporting, setExporting] = useState(false);
     const [exportError, setExportError] = useState(null);
 
-    // The CSV uses the filters as applied on the page (the URL), not unsaved edits in the form.
-    const exportCsv = async () => {
+    // The PDF uses the filters as applied on the page (the URL), not unsaved edits in the form.
+    const exportPdf = async () => {
         setExporting(true);
         setExportError(null);
         try {
@@ -76,10 +76,10 @@ export default function AttendanceReportFilters({ filters, activities, programs 
             <Box sx={{ display: 'flex', gap: 1 }}>
                 <PrimaryButton type="submit">Apply</PrimaryButton>
                 <SecondaryButton href={route('admin.reports.attendance')}>Reset</SecondaryButton>
-                <Tooltip title="Download these records as CSV">
+                <Tooltip title="Download these records as a PDF report">
                     <span>
-                        <SecondaryButton onClick={exportCsv} loading={exporting} startIcon={<Icon name="download" className="h-4 w-4" />}>
-                            CSV
+                        <SecondaryButton onClick={exportPdf} loading={exporting} startIcon={<Icon name="download" className="h-4 w-4" />}>
+                            PDF
                         </SecondaryButton>
                     </span>
                 </Tooltip>

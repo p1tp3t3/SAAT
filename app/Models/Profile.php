@@ -12,14 +12,24 @@ class Profile extends Model
     /** @use HasFactory<ProfileFactory> */
     use HasFactory;
 
+    /** Keyed by user_id (no id column). */
+    protected $primaryKey = 'user_id';
+
+    public $incrementing = false;
+
     protected $fillable = [
         'user_id',
         'first_name',
         'middle_name',
         'last_name',
         'suffix',
-        'participant_number',
         'contact_number',
+        'avatar',
+    ];
+
+    protected $hidden = [
+        // a file name: pages get User::avatarUrl() instead
+        'avatar',
     ];
 
     public function user(): BelongsTo

@@ -16,6 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
  *   submits      60 / min   every POST / PUT / PATCH / DELETE (the web group): a backstop, also for the routes
  *                           without a request class (status buttons, deletes); page views are not counted
  *   live-feeds  120 / min   the live attendance and activity-log feeds (they refresh every few seconds)
+ *   login        10 / min   sign-in requests per IP, right or wrong (LoginRequest also locks after failed ones)
  *
  * Over a limit, an API call (JSON) gets a 429 with the wait in its message; a form goes back with that message.
  */
@@ -24,6 +25,7 @@ class RateLimits
     public const LIMITS = [
         'submits' => 60,
         'live-feeds' => 120,
+        'login' => 10,
     ];
 
     public static function register(): void
@@ -49,7 +51,7 @@ class RateLimits
         $message = 'Too many requests. Please wait '.self::duration($seconds).' and try again.';
 
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
-            return response()->json(['message' => $message], 429, $headers);
+            return response()->json(['message' => $message, 'retry_after' => $seconds], 429, $headers);
         }
 
         return back()->with('error', $message)->withHeaders($headers);
