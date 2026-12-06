@@ -68,6 +68,12 @@ return [
     'timezone' => env('APP_TIMEZONE', 'Asia/Manila'),
 
     /*
+    | The administrators' sign-in page, /admin/login/{password}: the hash of its key (php artisan admin:login-password).
+    | While it is set, administrators sign in only there (App\Support\AdminLogin).
+    */
+    'admin_login_password' => env('ADMIN_LOGIN_PASSWORD'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------

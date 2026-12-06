@@ -2,24 +2,15 @@
 
 namespace App\Http\Requests\Modules\Shared\Report;
 
-use App\Http\Requests\Concerns\ThrottlesRequest;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * Filters of the attendance report and its PDF export (all optional):
- * ?activity_id, program_id, status, method, date_from, date_to.
+ * Filters of the attendance report (all optional): ?activity_id, program_id, status, method, and the period
+ * (App\Support\TermFilter: ?school_year, ?semester, or ?period=dates with date_from, date_to).
  */
 class AttendanceReportRequest extends FormRequest
 {
-    use ThrottlesRequest;
-
-    /** The PDF export: at most 10 a minute (ThrottlesRequest); the report page itself is not limited. */
-    protected function rateLimit(): ?array
-    {
-        return $this->routeIs('admin.reports.attendance.export') ? [10, 60] : null;
-    }
-
     public const STATUSES = ['present', 'late', 'absent'];
 
     public const METHODS = ['geofence', 'manual'];
@@ -44,6 +35,15 @@ class AttendanceReportRequest extends FormRequest
     /** The filters that were given (empty ones left out). */
     public function filters(): array
     {
-        return array_filter($this->validated(), fn ($value) => $value !== null && $value !== '');
+        $filters = array_filter($this->validated(), fn ($value) => $value !== null && $value !== '');
+
+        // the ids as numbers (the filter bar matches them to its options)
+        foreach (['activity_id', 'program_id'] as $key) {
+            if (isset($filters[$key])) {
+                $filters[$key] = (int) $filters[$key];
+            }
+        }
+
+        return $filters;
     }
 }

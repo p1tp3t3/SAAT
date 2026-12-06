@@ -44,3 +44,13 @@
     box-shadow: none !important;
     outline: none;
 }
+
+/* The page-loading bar at the top (Inertia's progress bar): the theme's main blue, lighter on the dark theme so it
+   stands out on the dark header (the same blues as the MUI primary colour, resources/js/theme.js). */
+:root {
+    --progress-color: #2563eb;
+}
+
+html.dark {
+    --progress-color: #60a5fa;
+}

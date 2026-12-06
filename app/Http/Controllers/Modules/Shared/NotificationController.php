@@ -10,7 +10,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * The user's notifications (the notifications table): the page, marking them read, and deleting them.
+ * The user's notifications (the notifications table, App\Models\Notification): the page, marking them read, and deleting them.
  */
 class NotificationController extends Controller
 {
@@ -32,7 +32,7 @@ class NotificationController extends Controller
     }
 
     /** API: marks one notification as read (opening it). */
-    public function markRead(Request $request, string $notification): JsonResponse
+    public function markRead(Request $request, int $notification): JsonResponse
     {
         $found = $request->user()->notifications()->whereKey($notification)->first();
         abort_unless($found, 404);
@@ -42,7 +42,7 @@ class NotificationController extends Controller
     }
 
     /** API: deletes one notification of the user. */
-    public function destroy(Request $request, string $notification): JsonResponse
+    public function destroy(Request $request, int $notification): JsonResponse
     {
         abort_unless($request->user()->notifications()->whereKey($notification)->delete() > 0, 404);
 

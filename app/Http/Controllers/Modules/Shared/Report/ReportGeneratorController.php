@@ -1,0 +1,360 @@
+<?php
+
+namespace App\Http\Controllers\Modules\Shared\Report;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Modules\Shared\Report\StoreReportFilterRequest;
+use App\Http\Resources\Modules\Shared\ProgramResource;
+use App\Http\Resources\Modules\Shared\Report\ReportFilterResource;
+use App\Models\Activity;
+use App\Models\ActivitySchedule;
+use App\Models\Attendance;
+use App\Models\Enrollment;
+use App\Models\Program;
+use App\Models\ReportFilter;
+use App\Models\User;
+use App\Services\AttendanceAnalysisService;
+use App\Services\SystemReportService;
+use App\Support\PdfReport;
+use App\Support\TermFilter;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * Generate Report (administrators, activity organizers and program heads): each user saves report filters (the type of report, its
+ * period: a date range, or a school year / semester, and optionally a program) to their list, and generates any
+ * saved filter's report as a PDF. An activity organizer reports on the
+ * activities they organize, a program head on the activities open to the programs they head (and their students).
+ */
+class ReportGeneratorController extends Controller
+{
+    public function page(Request $request): Response
+    {
+        $user = $request->user();
+        abort_unless($user->hasRole(['Administrator', 'Activity Organizer', 'Program Head']), 403);
+
+        return Inertia::render('Shared/Reports/Generate', [
+            // the user's own types (an administrator: users, security; the others: attendance)
+            'types' => collect(ReportFilter::typesFor($user))->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
+            'programs' => ProgramResource::many($this->programs($user)),
+            // an administrator's reports are by role
+            'roles' => $user->hasRole('Administrator') ? SystemReportService::roleOptions() : null,
+            'adminTypes' => array_keys(ReportFilter::ADMIN_TYPES),
+            'programRoles' => ReportFilter::PROGRAM_ROLES,
+            'yearLevelRole' => ReportFilter::YEAR_LEVEL_ROLE,
+            'yearLevels' => SystemReportService::yearLevelOptions(),
+            'filters' => ReportFilterResource::many(
+                ReportFilter::query()->whereBelongsTo($user)->with(['program', 'schoolYear', 'semester.schoolYear'])->latest()->get()
+            ),
+            ...TermFilter::fromRequest($request)->props(),
+        ]);
+    }
+
+    /** Saves a filter to the user's list. */
+    public function store(StoreReportFilterRequest $request)
+    {
+        $filter = $request->user()->reportFilters()->create($request->filter());
+
+        return $this->done(back(), 'Report filter saved.', ['filter' => ReportFilterResource::one($filter->load(['program', 'schoolYear', 'semester.schoolYear']))], 201);
+    }
+
+    public function destroy(Request $request, ReportFilter $filter)
+    {
+        abort_unless($filter->user_id === $request->user()->id, 403);
+        $filter->delete();
+
+        return $this->done(back(), 'Report filter deleted.');
+    }
+
+    /** A saved filter's report, as a PDF (inline, for the Report tab; ?download=1 saves it). */
+    public function pdf(Request $request, ReportFilter $filter, AttendanceAnalysisService $analyses, SystemReportService $system)
+    {
+        $user = $request->user();
+        // their own filter, of a type they can still make
+        abort_unless($filter->user_id === $user->id && array_key_exists($filter->type, ReportFilter::typesFor($user)), 403);
+
+        // a PDF of a few thousand rows needs more than PHP's usual 128 MB
+        ini_set('memory_limit', '1024M');
+        set_time_limit(300);
+
+        $filter->load(['program', 'schoolYear', 'semester.schoolYear']);
+        [$from, $to, $periodLabel] = $filter->period();
+        $programId = $filter->program_id;
+        // a program head no longer heading the program
+        abort_if($programId && ! $this->programs($user)->contains('id', $programId), 403);
+
+        // an administrator's: the system (every account, the whole log)
+        if (array_key_exists($filter->type, ReportFilter::ADMIN_TYPES)) {
+            $common = [
+                'title' => $filter->typeLabel(),
+                'period' => $periodLabel,
+                'scope' => $filter->type === 'users' ? 'Every account' : 'The whole system',
+                'role' => ReportFilter::roleLabel($filter->role) ?? 'All roles',
+                // program heads and students: their program
+                'program' => $filter->program?->abbreviation,
+                'yearLevel' => $filter->year_level ? (Enrollment::YEAR_LEVELS[$filter->year_level] ?? null) : null,
+                'generatedAt' => now(),
+                'generatedBy' => $user->name,
+            ];
+            [$view, $data] = $filter->type === 'users'
+                ? ['reports.users', $system->users($from, $to, $filter->role, $programId, $filter->year_level)]
+                : ['reports.security', $system->security($from, $to, $filter->role, $programId, $filter->year_level)];
+
+            $pdf = PdfReport::make($view, [...$common, ...$data], 'landscape');
+            $name = $filter->type.'_report_'.now()->format('Y-m-d_H-i-s').'.pdf';
+
+            return $request->boolean('download') ? $pdf->download($name) : $pdf->stream($name);
+        }
+
+        $common = [
+            'title' => $filter->typeLabel(),
+            'period' => $periodLabel,
+            'scope' => $user->hasRole('Program Head') && ! $user->hasRole('Activity Organizer')
+                ? 'Activities open to '.$this->programs($user)->pluck('abbreviation')->implode(', ')
+                : 'Activities organized by '.$user->name,
+            'program' => $filter->program?->abbreviation,
+            'generatedAt' => now(),
+            'generatedBy' => $user->name,
+        ];
+
+        [$view, $data] = match ($filter->type) {
+            'attendance' => ['reports.attendance', $this->attendanceData($user, $from, $to, $programId)],
+            'activities' => ['reports.activities', $this->activitiesData($user, $from, $to, $programId)],
+            'students' => ['reports.students', $this->studentsData($user, $from, $to, $programId, $analyses)],
+            'analytics' => ['reports.analytics', $this->analyticsData($user, $from, $to, $programId, $analyses)],
+        };
+
+        $pdf = PdfReport::make($view, [...$common, ...$data], 'landscape');
+        $name = $filter->type.'_report_'.now()->format('Y-m-d_H-i-s').'.pdf';
+
+        return $request->boolean('download') ? $pdf->download($name) : $pdf->stream($name);
+    }
+
+    /** Attendance records: each check-in in the period, at the activities in scope. */
+    private function attendanceData(User $user, Carbon $from, Carbon $to, ?int $programId): array
+    {
+        $attendances = Attendance::query()
+            ->with(['activity.schedules', 'activity.organizer', 'user.program'])
+            ->whereIn('activity_id', $this->activities($user)->pluck('id'))
+            ->whereBetween('check_in_time', [$from, $to])
+            ->whereHas('user', fn ($query) => $this->students($query, $user, $programId))
+            ->orderBy('check_in_time')
+            // grouped by activity in the report (each in the order of its first check-in)
+            ->get();
+        $attended = $attendances->whereIn('status', Attendance::ATTENDED)->count();
+
+        return [
+            'attendances' => $attendances,
+            'activity' => null,
+            'totals' => [
+                'records' => $attendances->count(),
+                'present' => $attended,
+                'late' => $attendances->where('status', 'late')->count(),
+                'absent' => $attendances->where('status', 'absent')->count(),
+                'rate' => $attendances->isEmpty() ? '0%' : round($attended / $attendances->count() * 100, 1).'%',
+            ],
+        ];
+    }
+
+    /** Activity summary: each activity with a day in the period: its days, expected, attended, late, missed and rate. */
+    private function activitiesData(User $user, Carbon $from, Carbon $to, ?int $programId): array
+    {
+        $students = $this->studentList($user, $programId);
+        $activities = $this->activitiesIn($user, $from, $to);
+        $attendances = $this->attendancesIn($activities, $students, $from, $to)->groupBy('activity_id');
+
+        $rows = $activities->map(function (Activity $activity) use ($students, $attendances, $from, $to) {
+            $days = $this->daysIn($activity, $from, $to);
+            $held = $days->filter(fn (ActivitySchedule $day) => $day->ends_at->lte(now()))->count();
+            $expected = $students->filter(fn (User $student) => $activity->isEligibleFor($student))->count() * $held;
+            $records = $attendances->get($activity->id, collect());
+            $attended = $records->whereIn('status', Attendance::ATTENDED)->count();
+
+            return [
+                'title' => $activity->title,
+                'organizer' => $activity->organizer?->name,
+                'dates' => $days->first()->date->format('M d, Y').($days->count() > 1 ? ' - '.$days->last()->date->format('M d, Y') : ''),
+                'days' => $days->count(),
+                'expected' => $expected,
+                'attended' => $attended,
+                'late' => $records->where('status', 'late')->count(),
+                'missed' => max(0, $expected - $attended),
+                'rate' => $expected ? round(min(100, $attended / $expected * 100), 1).'%' : '—',
+            ];
+        })->values();
+
+        $expected = $rows->sum('expected');
+        $attended = $rows->sum('attended');
+
+        return [
+            'rows' => $rows,
+            'totals' => [
+                'activities' => $rows->count(),
+                'expected' => $expected,
+                'attended' => $attended,
+                'rate' => $expected ? round(min(100, $attended / $expected * 100), 1).'%' : '—',
+            ],
+        ];
+    }
+
+    /** Student summary: each student, their activity days in the period, attended, late, missed, rate and rolling average. */
+    private function studentsData(User $user, Carbon $from, Carbon $to, ?int $programId, AttendanceAnalysisService $analyses): array
+    {
+        $students = $this->studentList($user, $programId);
+        $activities = $this->activitiesIn($user, $from, $to);
+        $attendances = $this->attendancesIn($activities, $students, $from, $to)->groupBy('user_id');
+        $held = $activities->mapWithKeys(fn (Activity $activity) => [
+            $activity->id => $this->daysIn($activity, $from, $to)->filter(fn (ActivitySchedule $day) => $day->ends_at->lte(now()))->count(),
+        ]);
+        $analysis = $analyses->analyzeMany($students->load('attendances'))->keyBy(fn (array $item) => $item['user']->id);
+
+        $rows = $students->map(function (User $student) use ($activities, $held, $attendances, $analysis) {
+            $expected = $activities->filter(fn (Activity $activity) => $activity->isEligibleFor($student))->sum(fn (Activity $activity) => $held[$activity->id]);
+            $records = $attendances->get($student->id, collect());
+            $attended = $records->whereIn('status', Attendance::ATTENDED)->count();
+            $rolling = $analysis->get($student->id);
+
+            return [
+                'id_number' => $student->id_number,
+                'name' => $student->name,
+                'program' => $student->program?->abbreviation,
+                'year_level' => Enrollment::yearLevelLabel($student->currentEnrollment?->year_level),
+                'expected' => $expected,
+                'attended' => $attended,
+                'late' => $records->where('status', 'late')->count(),
+                'missed' => max(0, $expected - $attended),
+                'rate' => $expected ? round(min(100, $attended / $expected * 100), 1).'%' : '—',
+                'rolling' => $rolling && $rolling['rolling_attendance'] !== null ? round($rolling['rolling_attendance'], 1).'%' : '—',
+                'below' => (bool) ($rolling['below_threshold'] ?? false),
+            ];
+        })
+            // the students who had an activity day in the period
+            ->filter(fn (array $row) => $row['expected'] > 0 || $row['attended'] > 0)
+            ->sortBy('name')
+            ->values();
+
+        return [
+            'rows' => $rows,
+            'totals' => [
+                'students' => $rows->count(),
+                'below' => $rows->where('below', true)->count(),
+                'attended' => $rows->sum('attended'),
+                'missed' => $rows->sum('missed'),
+            ],
+        ];
+    }
+
+    /**
+     * Attendance analytics: the rolling average analysis of each student over the activity days in the period (the
+     * activities in scope): those below the 75% threshold, those whose participation is declining, and every student
+     * analysed.
+     */
+    private function analyticsData(User $user, Carbon $from, Carbon $to, ?int $programId, AttendanceAnalysisService $analyses): array
+    {
+        $students = $this->studentList($user, $programId)->load('attendances');
+        $activities = $this->activitiesIn($user, $from, $to);
+        $percent = fn (?float $value) => $value === null ? '—' : round($value, 1).'%';
+
+        $rows = $analyses->analyzeWithin($students, $activities, $from, $to)
+            ->filter(fn (array $analysis) => $analysis['activities_analyzed'] > 0)
+            ->map(fn (array $analysis) => [
+                'id_number' => $analysis['user']->id_number,
+                'name' => $analysis['user']->name,
+                'program' => $analysis['user']->program?->abbreviation,
+                'year_level' => Enrollment::yearLevelLabel($analysis['user']->currentEnrollment?->year_level),
+                'analyzed' => $analysis['activities_analyzed'],
+                'attended' => collect($analysis['window'])->where('score', '>', 0)->count(),
+                'rolling_value' => $analysis['rolling_attendance'],
+                'rolling' => $percent($analysis['rolling_attendance']),
+                'weighted' => $percent($analysis['weighted_rolling_average']),
+                'trend' => ucfirst($analysis['trend'] ?? 'stable'),
+                'declining' => $analysis['trend'] === 'declining',
+                'absences' => $analysis['consecutive_absences'],
+                'confidence' => ucfirst($analysis['confidence']),
+                'below' => (bool) $analysis['below_threshold'],
+                'reason' => $analysis['flag_reason'],
+            ])
+            ->sortBy('name')
+            ->values();
+
+        $average = $rows->whereNotNull('rolling_value')->avg('rolling_value');
+
+        return [
+            'rows' => $rows,
+            'below' => $rows->where('below', true)->sortBy('rolling_value')->values(),
+            'declining' => $rows->where('declining', true)->where('below', false)->values(),
+            'window' => max(1, (int) config('attendance_analysis.rolling_window', 5)),
+            'threshold' => (float) config('attendance_analysis.alert_threshold', 75),
+            'totals' => [
+                'students' => $rows->count(),
+                'below' => $rows->where('below', true)->count(),
+                'declining' => $rows->where('declining', true)->count(),
+                'average' => $percent($average),
+            ],
+        ];
+    }
+
+    /** The activities in the user's scope (an organizer's own; a program head's programs'). */
+    private function activities(User $user): Builder
+    {
+        return Activity::query()->when(
+            $user->hasRole('Activity Organizer'),
+            fn ($query) => $query->where('organizer_id', $user->id),
+            fn ($query) => $query->forPrograms($user->headedProgramIds()),
+        );
+    }
+
+    /** Those with a day in the period, with their days and organizer. */
+    private function activitiesIn(User $user, Carbon $from, Carbon $to): Collection
+    {
+        return $this->activities($user)
+            ->whereHas('schedules', fn ($days) => $days->whereBetween('date', [$from->toDateString(), $to->toDateString()]))
+            ->with(['schedules', 'organizer', 'programs'])
+            ->orderByStart()
+            ->get();
+    }
+
+    /** An activity's days in the period, cancelled ones left out. */
+    private function daysIn(Activity $activity, Carbon $from, Carbon $to): Collection
+    {
+        return $activity->days()->filter(fn (ActivitySchedule $day) => $day->status !== 'cancelled'
+            && $day->dateString() >= $from->toDateString() && $day->dateString() <= $to->toDateString())->values();
+    }
+
+    /** The check-ins at these activities in the period, by these students. */
+    private function attendancesIn(Collection $activities, Collection $students, Carbon $from, Carbon $to): Collection
+    {
+        return Attendance::query()
+            ->whereIn('activity_id', $activities->pluck('id'))
+            ->whereIn('user_id', $students->pluck('id'))
+            ->whereBetween('check_in_time', [$from, $to])
+            ->get();
+    }
+
+    /** The students in scope (a program head: their programs'), narrowed to a program. */
+    private function students(Builder $query, User $user, ?int $programId): Builder
+    {
+        return $query->withRole('Participant')
+            ->when(! $user->hasRole('Activity Organizer'), fn ($students) => $students->inPrograms($user->headedProgramIds()))
+            ->when($programId, fn ($students) => $students->inProgram($programId));
+    }
+
+    private function studentList(User $user, ?int $programId): Collection
+    {
+        return $this->students(User::query(), $user, $programId)->with(['program', 'userProgram', 'currentEnrollment', 'roles'])->get();
+    }
+
+    /** The programs the user can report on (a program head: theirs). */
+    private function programs(User $user): Collection
+    {
+        return Program::query()
+            // a program head: theirs (administrators and activity organizers: every program)
+            ->when(! $user->hasRole(['Activity Organizer', 'Administrator']), fn ($query) => $query->whereIn('id', $user->headedProgramIds()))
+            ->orderBy('abbreviation')
+            ->get();
+    }
+}

@@ -3,6 +3,7 @@
 namespace App\Services\RollingAverage;
 
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
@@ -38,8 +39,9 @@ class AnalysisContext
 
     /**
      * @param  Collection  $endedActivities  activities that have ended, cancelled ones left out
+     * @param  array{0: Carbon, 1: Carbon}|null  $period  only the days in this period count (a report's period); null: every day
      */
-    public function __construct(public User $user, public Collection $endedActivities, public int $window)
+    public function __construct(public User $user, public Collection $endedActivities, public int $window, public ?array $period = null)
     {
         $this->history = collect();
         $this->records = collect();

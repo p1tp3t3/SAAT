@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Admin\StudentBulkUpdateRequest;
 use App\Models\Program;
 use App\Services\StudentBulkUpdateService;
+use App\Support\StudentBulkUpdateBatch;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -18,7 +19,8 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 /**
  * Users > Bulk Update: students' program and year level from a CSV / Excel file (ID Number, Program, Year Level),
- * like the user import: upload, review every row, then save the chosen ones (StudentBulkUpdateService).
+ * like the user import: upload, review every row, then save the chosen ones on the queue, one job per student
+ * (StudentBulkUpdateService, StudentBulkUpdateBatch).
  */
 class StudentBulkUpdateController extends Controller
 {
@@ -71,21 +73,79 @@ class StudentBulkUpdateController extends Controller
         ]);
     }
 
-    /** Step 3: saves the chosen rows (checked again) and goes back to the users. */
+    /**
+     * Step 3: the chosen rows (checked again) go on the queue, one UpdateStudentEnrollmentJob per student in a job
+     * batch, and the progress page follows it.
+     */
     public function commit(Request $request, string $token): RedirectResponse
     {
         $pending = $this->pending($request, $token);
         $chosen = $request->validate(['rows' => ['required', 'array', 'min:1'], 'rows.*' => ['integer']], ['rows.required' => 'Choose at least one row to update.'])['rows'];
 
-        $result = $this->service->apply($pending['rows'], $chosen);
+        $plan = $this->service->plan($pending['rows'], $chosen);
         Cache::forget(self::CACHE_PREFIX.$token);
 
+        if ($plan['update'] === []) {
+            return redirect()->route('admin.users.index')->with('info', $this->summary(['updated' => 0, 'skipped' => $plan['skipped'], 'failed' => 0, 'failures' => [], 'not_run' => 0]));
+        }
+
+        $batch = StudentBulkUpdateBatch::start($request->user(), $plan);
+
+        return redirect()->route('admin.users.bulk-update.progress', $batch->id);
+    }
+
+    /** Progress of a queued bulk update (the page reloads this every second while the batch runs). */
+    public function progress(Request $request, string $batch): Response
+    {
+        $found = StudentBulkUpdateBatch::find($batch, $request->user());
+        abort_unless($found, 404, 'This bulk update has finished or does not exist.');
+
+        return Inertia::render('Admin/Users/BulkUpdateProgress', ['batch' => StudentBulkUpdateBatch::status($found)]);
+    }
+
+    /** Stops a queued bulk update: students already updated stay updated, the rest are left as they are. */
+    public function stop(Request $request, string $batch): RedirectResponse
+    {
+        $found = StudentBulkUpdateBatch::find($batch, $request->user());
+        abort_unless($found, 404);
+
+        if (! $found->finished()) {
+            $found->cancel();
+        }
+
+        return back()->with('info', 'Bulk update stopped. Students already updated were kept.');
+    }
+
+    /** When the batch is done (or stopped): the summary on the users page. */
+    public function finish(Request $request, string $batch): RedirectResponse
+    {
+        $found = StudentBulkUpdateBatch::find($batch, $request->user());
+        abort_unless($found, 404, 'This bulk update has finished or does not exist.');
+
+        if (! $found->finished() && ! $found->cancelled()) {
+            return redirect()->route('admin.users.bulk-update.progress', $found->id);
+        }
+
+        $result = StudentBulkUpdateBatch::result($found);
+
+        return redirect()->route('admin.users.index')->with($result['failed'] ? 'error' : 'success', $this->summary($result));
+    }
+
+    private function summary(array $result): string
+    {
         $message = "{$result['updated']} student".($result['updated'] === 1 ? '' : 's').' updated (program and year level in the current semester).';
         if ($result['skipped']) {
             $message .= " {$result['skipped']} skipped: they changed since the review.";
         }
+        if ($result['failed']) {
+            $listed = collect($result['failures'])->take(5)->map(fn (array $failure) => ($failure['id_number'] ?? 'Row '.$failure['row']).': '.$failure['error'])->implode('; ');
+            $message .= " {$result['failed']} could not be updated ({$listed}".($result['failed'] > 5 ? '; ...' : '').').';
+        }
+        if ($result['not_run']) {
+            $message .= " {$result['not_run']} left as they were (stopped).";
+        }
 
-        return redirect()->route('admin.users.index')->with('success', $message);
+        return $message;
     }
 
     public function cancel(Request $request, string $token): RedirectResponse

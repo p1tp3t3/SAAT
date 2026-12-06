@@ -11,13 +11,18 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 use Illuminate\Foundation\Auth\User as Authenticatable;
-use Illuminate\Notifications\Notifiable;
+use Illuminate\Notifications\RoutesNotifications;
 use Illuminate\Support\Str;
 
 class User extends Authenticatable
 {
-    /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    /**
+     * RoutesNotifications: the emails Laravel sends (password reset, email verification). The header bell's
+     * notifications are SAAT's own notifications table (notifications()).
+     *
+     * @use HasFactory<UserFactory>
+     */
+    use HasFactory, RoutesNotifications;
 
     protected $fillable = [
         'email',
@@ -153,6 +158,29 @@ class User extends Authenticatable
         return $this->hasMany(Attendance::class);
     }
 
+    /** Sees attendance (counts, logs, check-in photos): activity organizers and program heads, not administrators. */
+    public function seesAttendance(): bool
+    {
+        return $this->hasRole(['Activity Organizer', 'Program Head']);
+    }
+
+    /** Their header bell's notifications (App\Support\Notifications). */
+    public function notifications(): HasMany
+    {
+        return $this->hasMany(Notification::class);
+    }
+
+    public function unreadNotifications(): HasMany
+    {
+        return $this->notifications()->whereNull('read_at');
+    }
+
+    /** The report filters they saved (Generate Report). */
+    public function reportFilters(): HasMany
+    {
+        return $this->hasMany(ReportFilter::class);
+    }
+
     /**
      * The id of the user's program (null when none is assigned).
      */
@@ -270,6 +298,15 @@ class User extends Authenticatable
     public function headedProgramIds(): array
     {
         return $this->headedPrograms->pluck('id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    /**
+     * Whether the account has its own page under Users (View): students and program heads. The administrator and
+     * the activity organizer do not: the system has one of each.
+     */
+    public function hasAccountPage(): bool
+    {
+        return ! $this->hasRole(['Administrator', 'Activity Organizer']);
     }
 
     /** Creates and runs activities (their own): activity organizers and program heads. */

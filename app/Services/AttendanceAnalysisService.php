@@ -13,6 +13,7 @@ use App\Services\RollingAverage\Stages\FlagBelowThreshold;
 use App\Services\RollingAverage\Stages\SummarizePattern;
 use App\Services\RollingAverage\Stages\TakeRollingWindow;
 use Illuminate\Pipeline\Pipeline;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
@@ -54,6 +55,23 @@ class AttendanceAnalysisService
 
         return $users->map(fn (User $user) => $this->pipeline
             ->send(new AnalysisContext($user, $ended, $window))
+            ->through(self::PIPELINE)
+            ->thenReturn()
+            ->toArray())
+            ->values();
+    }
+
+    /**
+     * The analysis of these participants over these activities' days in a period only (a report: the activities in
+     * the user's scope, the report's period). Load their attendances, program and currentEnrollment beforehand.
+     */
+    public function analyzeWithin(Collection $users, Collection $activities, Carbon $from, Carbon $to, ?int $window = null): Collection
+    {
+        $window ??= max(1, (int) config('attendance_analysis.rolling_window', 5));
+        $ended = $activities->filter(fn (Activity $activity) => $activity->status !== 'cancelled' && $activity->endedDays()->isNotEmpty())->values();
+
+        return $users->map(fn (User $user) => $this->pipeline
+            ->send(new AnalysisContext($user, $ended, $window, [$from, $to]))
             ->through(self::PIPELINE)
             ->thenReturn()
             ->toArray())

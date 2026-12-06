@@ -6,6 +6,7 @@ import LocationCheckCard from '@/Components/Cards/LocationCheckCard';
 import SectionCard from '@/Components/Cards/SectionCard';
 import AttendanceResultDialog from '@/Components/Modals/AttendanceResultDialog';
 import FaceCaptureModal from '@/Components/Modals/FaceCaptureModal';
+import CheckInPayload from '@/Payloads/Attendance/CheckInPayload';
 import LocationFailedDialog from '@/Components/Modals/LocationFailedDialog';
 import Icon from '@/Components/Others/Icon';
 import StatusChip from '@/Components/Others/StatusChip';
@@ -79,7 +80,9 @@ export default function Activity({ activity, maxGpsAccuracy }) {
         setTimeout(() => setFeedback(null), 2600);
     };
 
-    const formData = (location, preflight, photo = null) => attendanceService.checkInData({ userId: auth.user.id, code: scannedCode.current, location, photo, preflight });
+    // with the photo goes the student's confirmation that they are at the activity (ticked in the photo dialog)
+    const checkInPayload = (location, preflight, photo = null) =>
+        new CheckInPayload({ userId: auth.user.id, code: scannedCode.current, location, photo, preflight, agreed: Boolean(photo) });
 
     const post = (params) => attendanceService.scan(activity.id, params);
 
@@ -133,7 +136,7 @@ export default function Activity({ activity, maxGpsAccuracy }) {
         setStatus('Checking your activity eligibility, schedule, and location...');
 
         try {
-            const data = await post(formData(location, true));
+            const data = await post(checkInPayload(location, true));
             if (!data.success || !data.preflight) {
                 throw new Error(data.message || 'Attendance is not currently available.');
             }
@@ -261,7 +264,7 @@ export default function Activity({ activity, maxGpsAccuracy }) {
 
     const submitWithPhoto = async (photo) => {
         try {
-            const data = await post(formData(pending.current, false, photo));
+            const data = await post(checkInPayload(pending.current, false, photo));
             if (!data.success) {
                 throw new Error(data.message || 'Attendance could not be recorded.');
             }

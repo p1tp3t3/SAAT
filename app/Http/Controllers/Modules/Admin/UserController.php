@@ -98,6 +98,9 @@ class UserController extends Controller
 
     public function show(User $user): Response
     {
+        // the administrator and the activity organizer have no page of their own (one of each)
+        abort_unless($user->hasAccountPage(), 404);
+
         $user->load('roles', 'program', 'organizedActivities', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program');
 
         $eligibleActivitiesCount = $user->hasRole('Participant')
@@ -135,8 +138,8 @@ class UserController extends Controller
         $validated = $request->validated();
 
         DB::transaction(function () use ($user, $validated) {
+            // the name and the ID number cannot be edited
             $user->update(['email' => $validated['email'], 'color' => $this->colorFor($validated, $user)]);
-            $user->saveName($validated);
 
             if (! empty($validated['password'])) {
                 $user->update(['password' => $validated['password']]);
@@ -146,7 +149,7 @@ class UserController extends Controller
             $this->savePrograms($user, $validated);
         });
 
-        return redirect()->route('admin.users.show', $user)->with('success', 'User updated successfully!');
+        return redirect()->route($user->hasAccountPage() ? 'admin.users.show' : 'admin.users.index', $user->hasAccountPage() ? $user : [])->with('success', 'User updated successfully!');
     }
 
     /**

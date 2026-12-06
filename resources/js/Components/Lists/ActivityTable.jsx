@@ -9,8 +9,9 @@ import MuiLink from '@mui/material/Link';
 
 /**
  * Activity list (admin / activity organizer). archived: the archived activities, which can be viewed and restored.
+ * showAttended: the Attended column (not for administrators, who do not see attendance).
  */
-export default function ActivityTable({ list, onEdit, onDelete, title, action, filter, archived = false }) {
+export default function ActivityTable({ list, onEdit, onDelete, title, action, filter, archived = false, showAttended = true }) {
     const notify = useNotice();
 
     const restore = async (activity) => {
@@ -37,7 +38,7 @@ export default function ActivityTable({ list, onEdit, onDelete, title, action, f
                     label: 'End',
                     render: (activity) => (activity.end_day ? <StackedCell primary={activity.end_day} secondary={activity.end_time} /> : <StackedCell secondary="No end time" />),
                 },
-                { key: 'attendances_count', label: 'Attended', align: 'center' },
+                ...(showAttended ? [{ key: 'attendances_count', label: 'Attended', align: 'center' }] : []),
                 { key: 'status', label: 'Status', render: (activity) => <StatusChip status={activity.status} /> },
                 {
                     key: 'actions',

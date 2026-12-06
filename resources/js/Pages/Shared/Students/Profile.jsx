@@ -1,4 +1,5 @@
 import BackButton from '@/Components/Buttons/BackButton';
+import GenerateReportButton from '@/Components/Buttons/GenerateReportButton';
 import { AboutList, AboutRow, EnrollmentHistoryTable, ProfileHeader, ProfileTabs } from '@/Components/Cards/ProfileSections';
 import RollingAverageAnalysis from '@/Components/Cards/RollingAverageAnalysis';
 import StatCard from '@/Components/Cards/StatCard';
@@ -21,11 +22,15 @@ function backHref(user) {
 }
 
 /** Analytics: attendance numbers, and the rolling average analysis step by step. */
-function Analytics({ analytics }) {
+function Analytics({ analytics, studentId }) {
     const { stats, analysis, analysisWindow } = analytics;
 
     return (
         <>
+            {/* the student's report: their attendance and rolling average analysis, as a PDF */}
+            <Box sx={{ mb: 2, display: 'flex', justifyContent: 'flex-end' }}>
+                <GenerateReportButton href={route('reports.student.pdf', studentId)} />
+            </Box>
             <Box sx={{ mb: 4, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' } }}>
                 <StatCard label="Eligible Activities" value={stats.eligible} icon="calendar" description="Ended activities open to the student" />
                 <StatCard label="Attended" value={stats.attended} icon="checkCircle" description="Checked in (on time or late)" />
@@ -104,7 +109,7 @@ export default function Profile({ student, enrollments, attendanceLog = [], anal
                     },
                     { value: 'enrollments', label: 'Enrollment History', content: <EnrollmentHistoryTable enrollments={enrollments} /> },
                     { value: 'log', label: 'Attendance Log', content: <StudentAttendanceLog list={attendanceLog} studentName={student.name} /> },
-                    ...(analytics ? [{ value: 'analytics', label: 'Analytics', content: <Analytics analytics={analytics} /> }] : []),
+                    ...(analytics ? [{ value: 'analytics', label: 'Analytics', content: <Analytics analytics={analytics} studentId={student.id} /> }] : []),
                 ]}
             />
         </>

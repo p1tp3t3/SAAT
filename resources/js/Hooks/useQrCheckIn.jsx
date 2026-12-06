@@ -96,12 +96,12 @@ export default function useQrCheckIn({ activities = [], maxGpsAccuracy = 100, on
         setPhotoFor(activity ?? { title });
     };
 
-    /** The photo was taken: record the attendance (an Error keeps the photo dialog open with its message). */
+    /** The photo was taken and the student confirmed they are there: record the attendance (an Error keeps the photo dialog open). */
     const submit = async (photo) => {
         const { activityId, ...details } = pending.current;
         let data;
         try {
-            data = await attendanceService.checkIn(activityId, { ...details, photo });
+            data = await attendanceService.checkIn(activityId, { ...details, photo, agreed: true });
         } catch (error) {
             throw new Error(error?.message || 'Attendance could not be recorded. Please try again.');
         }

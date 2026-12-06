@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Models\Activity;
 use App\Models\User;
 use App\Support\ActivityLog;
+use App\Support\MailSettings;
 use App\Support\RateLimits;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
@@ -26,6 +27,9 @@ class AppServiceProvider extends ServiceProvider
     {
         Vite::prefetch(concurrency: 3);
 
+        // the email (SMTP) settings saved on Settings replace .env's MAIL_* values
+        MailSettings::apply();
+
         // request limits (throttle:submits, attendance-scan, imports, exports, live-feeds)
         RateLimits::register();
 
@@ -37,14 +41,19 @@ class AppServiceProvider extends ServiceProvider
             'auth',
             'login.failed',
             'Failed sign-in for '.Str::limit((string) ($event->credentials['email'] ?? 'an unknown account'), 120),
+            null,
+            ['email' => Str::limit(Str::lower((string) ($event->credentials['email'] ?? '')), 120, '')],
         ));
 
         Gate::define('viewAdmin', fn (User $user) => $user->hasRole('Administrator'));
 
+        // the programs (list and view): administrators manage them, activity organizers only view them
+        Gate::define('viewPrograms', fn (User $user) => $user->hasRole(['Administrator', 'Activity Organizer']));
+
         // activities (and their attendance): administrators, activity organizers, and program heads (for their programs)
         Gate::define('viewOrganizerAccess', fn (User $user) => $user->hasRole(['Administrator', 'Activity Organizer', 'Program Head']));
 
-        // participants, analytics and reports: activity organizers only (administrators run the system:
+        // participants and analytics: activity organizers only (administrators run the system:
         // users, programs, security, maintenance and logs)
         Gate::define('viewActivityOrganizer', fn (User $user) => $user->hasRole('Activity Organizer'));
 

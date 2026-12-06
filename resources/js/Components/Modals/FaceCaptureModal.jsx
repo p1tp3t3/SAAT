@@ -5,6 +5,8 @@ import Alert from '@mui/material/Alert';
 import AlertTitle from '@mui/material/AlertTitle';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -14,7 +16,7 @@ const MAX_HEIGHT = 1280;
 
 const HINTS = {
     capture: 'Hold the phone at arm’s length so your head and upper body fit the outline, with the venue behind you, then capture.',
-    review: 'Check that your upper body and the venue are both clearly visible. Retake it or confirm to submit your attendance.',
+    review: 'Check that your upper body and the venue are both clearly visible, then tick the confirmation below to submit your attendance.',
 };
 
 /** The centre of the video cut to a portrait, mirrored like the preview the student saw. */
@@ -76,7 +78,8 @@ function HalfBodyGuide() {
 
 /**
  * The attendance photo: the student's half-body picture from the front camera, stamped with the activity and
- * the time. onConfirm(blob) must return a promise; reject it with an Error to show the message and allow a retry.
+ * the time. Once captured, the student ticks that they are at the activity before they can submit.
+ * onConfirm(blob) must return a promise; reject it with an Error to show the message and allow a retry.
  * label: the activity's name for the stamp; location: its venue (named in the disclaimer); onCancel() closes without submitting.
  */
 export default function FaceCaptureModal({ show, label = '', location = '', onConfirm, onCancel }) {
@@ -86,6 +89,7 @@ export default function FaceCaptureModal({ show, label = '', location = '', onCo
     const [photo, setPhoto] = useState(null);
     const [previewUrl, setPreviewUrl] = useState(null);
     const [submitting, setSubmitting] = useState(false);
+    const [agreed, setAgreed] = useState(false);
     const [message, setMessage] = useState(HINTS.capture);
 
     // The dialog mounts its content a moment after it opens: attach the stream whenever the <video> appears.
@@ -135,6 +139,7 @@ export default function FaceCaptureModal({ show, label = '', location = '', onCo
 
     const clearPhoto = () => {
         setPhoto(null);
+        setAgreed(false);
         setPreviewUrl((url) => {
             if (url) {
                 URL.revokeObjectURL(url);
@@ -193,7 +198,7 @@ export default function FaceCaptureModal({ show, label = '', location = '', onCo
     };
 
     const confirm = async () => {
-        if (!photo || submitting) {
+        if (!photo || !agreed || submitting) {
             return;
         }
         setSubmitting(true);
@@ -231,6 +236,27 @@ export default function FaceCaptureModal({ show, label = '', location = '', onCo
                 <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1.5, minHeight: 20 }} role="status">
                     {message}
                 </Typography>
+                {/* after the capture: the student confirms they are at the activity (required to submit) */}
+                {photo && (
+                    <Box sx={{ mt: 1.5, px: 1.5, py: 1, border: 1, borderColor: agreed ? 'primary.main' : 'divider', borderRadius: '5px', transition: 'border-color 150ms' }}>
+                        <FormControlLabel
+                            sx={{ alignItems: 'flex-start', m: 0 }}
+                            control={<Checkbox checked={agreed} disabled={submitting} onChange={(event) => setAgreed(event.target.checked)} sx={{ p: 0.5, mr: 1 }} />}
+                            label={
+                                <Typography variant="body2" sx={{ pt: 0.5 }}>
+                                    I confirm that I am <strong>physically present</strong> at {label ? <strong>{label}</strong> : 'this activity'}
+                                    {location ? (
+                                        <>
+                                            {' '}
+                                            in <strong>{location}</strong>
+                                        </>
+                                    ) : null}
+                                    , that this photo was taken of me just now, and that the attendance I submit is true.
+                                </Typography>
+                            }
+                        />
+                    </Box>
+                )}
                 {/* what the photo must show, shown under the camera */}
                 <Alert severity="warning" icon={<Icon name="camera" className="h-5 w-5" />} sx={{ mt: 1.5, borderRadius: '5px' }}>
                     <AlertTitle sx={{ fontWeight: 700 }}>Show yourself and the venue</AlertTitle>
@@ -247,7 +273,7 @@ export default function FaceCaptureModal({ show, label = '', location = '', onCo
                         <Button variant="outlined" disabled={submitting} onClick={retake}>
                             Retake
                         </Button>
-                        <PrimaryButton disabled={submitting} onClick={confirm}>
+                        <PrimaryButton disabled={submitting || !agreed} onClick={confirm}>
                             Submit Attendance
                         </PrimaryButton>
                     </>

@@ -1,4 +1,5 @@
 import BackButton from '@/Components/Buttons/BackButton';
+import GenerateReportButton from '@/Components/Buttons/GenerateReportButton';
 import RichText from '@/Components/Others/RichText';
 import PageMeta from '@/Components/Others/PageMeta';
 import ActionButton from '@/Components/Buttons/ActionButton';
@@ -48,18 +49,20 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
         }
     };
 
-    const { errors } = usePage().props;
+    const { errors, auth } = usePage().props;
     const [editOpen, setEditOpen] = useState(() => Object.keys(errors).length > 0);
     const [deleting, setDeleting] = useState(null);
     const [photo, setPhoto] = useState(null);
     // a log row whose check-in location is shown on the map
     const [located, setLocated] = useState(null);
-    const [rows, setRows] = useState(attendanceLogs);
+    // administrators see no attendance (attendanceLogs is null)
+    const seesAttendance = attendanceLogs !== null && attendanceLogs !== undefined;
+    const [rows, setRows] = useState(attendanceLogs ?? []);
     const [count, setCount] = useState(activity.attendances_count);
     const [notice, setNotice] = useState(null);
     // the page's tabs: the activity itself, or its attendance log
     const [tab, setTab] = useState('overview');
-    const knownIds = useRef(new Set(attendanceLogs.map((row) => String(row.id))));
+    const knownIds = useRef(new Set((attendanceLogs ?? []).map((row) => String(row.id))));
 
     // an activity of several days: the log has a tab per day (today's when it is one of them, else the first)
     const days = activity.schedule ?? [];
@@ -72,13 +75,16 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
     const dayRows = multiDay ? rows.filter((row) => row.date === selectedDay) : rows;
 
     useEffect(() => {
-        setRows(attendanceLogs);
-        knownIds.current = new Set(attendanceLogs.map((row) => String(row.id)));
+        setRows(attendanceLogs ?? []);
+        knownIds.current = new Set((attendanceLogs ?? []).map((row) => String(row.id)));
     }, [attendanceLogs]);
 
     // Live attendance log: refreshed as soon as a Time In / Time Out is broadcast (Reverb), with a slow poll as a
     // fallback (every 3 seconds when live updates are not available)
     useEffect(() => {
+        if (!seesAttendance) {
+            return undefined;
+        }
         const refresh = async () => {
             try {
                 const data = await attendanceService.fetchLog(activity.id);
@@ -109,7 +115,7 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
             clearInterval(interval);
             stopListening?.();
         };
-    }, [activity.id]);
+    }, [activity.id, seesAttendance]);
 
     const status = activity.status;
 
@@ -120,7 +126,7 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
         ['Time', multiDay ? 'Different each day (see schedule)' : [activity.start_time, activity.end_time].filter(Boolean).join(' – ') || 'Not set'],
         ['Location', activity.separate_locations ? 'Different each day (see schedule)' : activity.location || 'Not specified'],
         ['For', targetLabel(activity)],
-        ['Attended', count],
+        ...(seesAttendance ? [['Attended', count]] : []),
     ];
 
     const photoCell = (row, type) => {
@@ -199,6 +205,8 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                                 )}
                             </>
                         )}
+                        {/* the activity's report, as a PDF (activity organizers and program heads) */}
+                        {(auth.user.is_organizer || auth.user.is_program_head) && <GenerateReportButton href={route('reports.activity.pdf', activity.id)} />}
                         <BackButton href={route('admin.activities.index')} />
                     </>
                 }
@@ -215,7 +223,7 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
 
             <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label="Activity sections" sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}>
                 <Tab value="overview" label="Overview" sx={{ textTransform: 'none', fontWeight: 600 }} />
-                <Tab value="attendance" label={`Attendance Log (${count ?? 0})`} sx={{ textTransform: 'none', fontWeight: 600 }} />
+                {seesAttendance && <Tab value="attendance" label={`Attendance Log (${count ?? 0})`} sx={{ textTransform: 'none', fontWeight: 600 }} />}
             </Tabs>
 
             {/* Overview — left: what the activity is; right: what staff do with it (QR code, status, location) */}
@@ -289,49 +297,51 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
             </Box>
 
             {/* Attendance Log tab (kept mounted, so the live log keeps updating while the other tab is open) */}
-            <ContentCard title="Attendance Time Log" padding={false} hidden={tab !== 'attendance'} sx={{ '&[hidden]': { display: 'none' } }}>
-                <Box sx={{ px: 1, pb: 1 }}>
-                    {multiDay && (
-                        <Tabs
-                            value={selectedDay}
-                            onChange={(_, value) => setSelectedDay(value)}
-                            variant="scrollable"
-                            scrollButtons="auto"
-                            aria-label="Attendance by day"
-                            sx={{ px: 1, mb: 1, borderBottom: 1, borderColor: 'divider' }}
-                        >
-                            {days.map((day) => {
-                                const total = rows.filter((row) => row.date === day.date).length;
-                                return (
-                                    <Tab
-                                        key={day.date}
-                                        value={day.date}
-                                        sx={{ textTransform: 'none', alignItems: 'flex-start', minHeight: 56 }}
-                                        label={
-                                            <Box sx={{ textAlign: 'left' }}>
-                                                <Typography sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
-                                                    Day {day.day} · {total} {total === 1 ? 'record' : 'records'}
-                                                </Typography>
-                                                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                                                    {day.date_display} · {day.start_display} – {day.end_display}
-                                                </Typography>
-                                            </Box>
-                                        }
-                                    />
-                                );
-                            })}
-                        </Tabs>
-                    )}
-                    <AttendanceLogTable
-                        key={selectedDay ?? 'all'}
-                        list={dayRows}
-                        geofenceEnabled={activity.geofence_enabled}
-                        renderPhoto={photoCell}
-                        onShowLocation={setLocated}
-                        empty={multiDay ? 'No attendance has been recorded for this day yet.' : undefined}
-                    />
-                </Box>
-            </ContentCard>
+            {seesAttendance && (
+                <ContentCard title="Attendance Time Log" padding={false} hidden={tab !== 'attendance'} sx={{ '&[hidden]': { display: 'none' } }}>
+                    <Box sx={{ px: 1, pb: 1 }}>
+                        {multiDay && (
+                            <Tabs
+                                value={selectedDay}
+                                onChange={(_, value) => setSelectedDay(value)}
+                                variant="scrollable"
+                                scrollButtons="auto"
+                                aria-label="Attendance by day"
+                                sx={{ px: 1, mb: 1, borderBottom: 1, borderColor: 'divider' }}
+                            >
+                                {days.map((day) => {
+                                    const total = rows.filter((row) => row.date === day.date).length;
+                                    return (
+                                        <Tab
+                                            key={day.date}
+                                            value={day.date}
+                                            sx={{ textTransform: 'none', alignItems: 'flex-start', minHeight: 56 }}
+                                            label={
+                                                <Box sx={{ textAlign: 'left' }}>
+                                                    <Typography sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
+                                                        Day {day.day} · {total} {total === 1 ? 'record' : 'records'}
+                                                    </Typography>
+                                                    <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                                                        {day.date_display} · {day.start_display} – {day.end_display}
+                                                    </Typography>
+                                                </Box>
+                                            }
+                                        />
+                                    );
+                                })}
+                            </Tabs>
+                        )}
+                        <AttendanceLogTable
+                            key={selectedDay ?? 'all'}
+                            list={dayRows}
+                            geofenceEnabled={activity.geofence_enabled}
+                            renderPhoto={photoCell}
+                            onShowLocation={setLocated}
+                            empty={multiDay ? 'No attendance has been recorded for this day yet.' : undefined}
+                        />
+                    </Box>
+                </ContentCard>
+            )}
 
             <ActivityEditModal show={editOpen} onClose={() => setEditOpen(false)} activity={activity} programs={programs} scheduleActivities={scheduleActivities} />
             <DeleteActivityModal activity={deleting} onClose={() => setDeleting(null)} />

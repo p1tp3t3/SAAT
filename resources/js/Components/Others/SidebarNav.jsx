@@ -9,7 +9,7 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export const RAIL_WIDTH = 72;
 export const SIDEBAR_WIDTH = 256;
@@ -34,15 +34,14 @@ const itemSx = (theme) => ({
 
 const labelProps = { primary: { sx: { fontWeight: 500, fontSize: '0.95rem' } } };
 
-/** A menu item that opens its sub-menu (open from the start when one of its pages is the current one). */
-function NavGroup({ item }) {
+/** A menu item that opens its sub-menu. Only one is open at a time (SidebarNav keeps which). */
+function NavGroup({ item, open, onToggle }) {
     const active = item.children.some((child) => child.active);
-    const [open, setOpen] = useState(active);
 
     return (
         <>
             <ListItemButton
-                onClick={() => setOpen((value) => !value)}
+                onClick={onToggle}
                 aria-label={item.label}
                 aria-expanded={open}
                 sx={(theme) => ({
@@ -80,6 +79,11 @@ function NavGroup({ item }) {
  * otherwise always open (the phone drawer).
  */
 export default function SidebarNav({ items, home, caption, hoverExpand = false }) {
+    // one sub-menu open at a time (an accordion): the current page's group to start with, and again after each visit
+    const activeGroup = items.find((item) => item.children?.some((child) => child.active))?.key ?? null;
+    const [openGroup, setOpenGroup] = useState(activeGroup);
+    useEffect(() => setOpenGroup(activeGroup), [activeGroup]);
+
     return (
         <Box
             component="nav"
@@ -124,7 +128,7 @@ export default function SidebarNav({ items, home, caption, hoverExpand = false }
             <List sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', gap: 0.25, px: '12px', py: 1.5 }}>
                 {items.map((item) =>
                     item.children ? (
-                        <NavGroup key={item.key} item={item} />
+                        <NavGroup key={item.key} item={item} open={openGroup === item.key} onToggle={() => setOpenGroup((key) => (key === item.key ? null : item.key))} />
                     ) : (
                         <ListItemButton key={item.key} component={Link} href={item.href} selected={item.active} aria-label={item.label} sx={itemSx}>
                             <ListItemIcon sx={{ minWidth: 36, color: 'inherit' }}>

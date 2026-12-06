@@ -36,6 +36,8 @@ class ScanAttendanceRequest extends FormRequest
             'accuracy' => ['nullable', 'numeric', 'min:0'],
             'face_photo' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png', 'max:5120'],
             'preflight' => ['nullable', 'boolean'],
+            // the student ticked "I confirm I am at this activity" (required with their photo)
+            'agreed' => ['nullable', 'boolean'],
             'source' => ['nullable', 'in:manual,qr'],
             'qr_code' => ['nullable', 'string', 'max:2048'],
         ];

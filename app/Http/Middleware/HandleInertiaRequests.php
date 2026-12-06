@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Http\Resources\Auth\AuthUserResource;
+use App\Support\Maintenance;
 use App\Support\Notifications;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -38,6 +39,8 @@ class HandleInertiaRequests extends Middleware
             // The header bell (App\Support\Notifications), newest first.
             'notifications' => fn () => Notifications::forUser($user),
             'notificationsUnread' => fn () => Notifications::unreadCount($user),
+            // maintenance mode (App\Support\Maintenance): every page follows it (MaintenanceWatcher)
+            'maintenance' => fn () => Maintenance::props(),
             'flash' => fn () => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),

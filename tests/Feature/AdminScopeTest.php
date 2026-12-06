@@ -223,3 +223,66 @@ it('narrows the users list to active or deactivated accounts (the dashboard card
         ->assertInertia(fn (Assert $page) => $page->where('users', fn ($users) => collect($users)->isNotEmpty() && collect($users)->every(fn ($user) => $user['activate'])));
     $this->actingAs($this->admin)->from(route('admin.users.index'))->get(route('admin.users.index', ['status' => 'sleeping']))->assertSessionHasErrors('status');
 });
+
+it('shows a program to administrators and activity organizers, and lets only administrators change it', function () {
+    $program = Program::where('abbreviation', 'BSIT')->firstOrFail();
+
+    $this->actingAs($this->admin)->get(route('admin.programs.show', $program))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('Admin/Programs/Show', false)
+            ->where('program.abbreviation', 'BSIT')->where('canManage', true)
+            ->has('stats')->has('yearLevels', 5)->has('students')->has('activities')->has('programHead'));
+
+    // activity organizers: the list and the view, without the changes
+    $this->actingAs($this->organizer)->get(route('admin.programs.index'))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->component('Admin/Programs/Index', false)->where('canManage', false));
+    // no archived tab for them: the programs in use only
+    $this->actingAs($this->organizer)->get(route('admin.programs.index', ['view' => 'archived']))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->where('view', 'active'));
+    $this->actingAs($this->organizer)->get(route('admin.programs.show', $program))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->where('canManage', false)->where('stats.students', fn ($count) => $count >= 0));
+
+    $this->actingAs($this->organizer)->get(route('admin.programs.create'))->assertForbidden();
+    $this->actingAs($this->organizer)->postJson(route('admin.programs.store'), ['program_name' => 'New', 'abbreviation' => 'NEW'])->assertForbidden();
+    $this->actingAs($this->organizer)->putJson(route('admin.programs.update', $program), ['program_name' => 'X', 'abbreviation' => 'X'])->assertForbidden();
+    $this->actingAs($this->organizer)->deleteJson(route('admin.programs.destroy', $program))->assertForbidden();
+    $this->actingAs($this->organizer)->postJson(route('admin.programs.restore', $program))->assertForbidden();
+    expect($program->fresh()->program_name)->not->toBe('X');
+
+    // students and program heads: no programs pages
+    $participant = User::where('email', 'participant@campustrack.test')->first();
+    $this->actingAs($participant)->get(route('admin.programs.index'))->assertForbidden();
+    $this->actingAs($participant)->get(route('admin.programs.show', $program))->assertForbidden();
+});
+
+it('has no account page for the administrator and the activity organizer (one of each), only for the others', function () {
+    $head = User::where('email', 'programhead@campustrack.test')->first();
+
+    $this->actingAs($this->admin)->get(route('admin.users.show', $this->admin))->assertNotFound();
+    $this->actingAs($this->admin)->get(route('admin.users.show', $this->organizer))->assertNotFound();
+    $this->actingAs($this->admin)->get(route('admin.users.show', $head))->assertOk();
+
+    // the users list says which rows have a page (View)
+    $this->actingAs($this->admin)->get(route('admin.users.index'))->assertOk();
+    expect($this->organizer->hasAccountPage())->toBeFalse()
+        ->and($this->admin->hasAccountPage())->toBeFalse()
+        ->and($head->hasAccountPage())->toBeTrue();
+});
+
+it('keeps the name and the ID number when an account is edited', function () {
+    $student = User::where('email', 'participant@campustrack.test')->first();
+    $before = ['name' => $student->name, 'id_number' => $student->id_number];
+
+    $this->actingAs($this->admin)->get(route('admin.users.edit', $student))
+        ->assertInertia(fn (Assert $page) => $page->where('user.id_number', $before['id_number']));
+
+    $this->actingAs($this->admin)->put(route('admin.users.update', $student), [
+        'first_name' => 'Changed', 'last_name' => 'Name', 'id_number' => 'X-0000',
+        'email' => 'participant-new@campustrack.test', 'role' => 'Participant',
+    ])->assertSessionHasNoErrors();
+
+    $fresh = $student->fresh();
+    expect($fresh->name)->toBe($before['name'])
+        ->and($fresh->id_number)->toBe($before['id_number'])
+        ->and($fresh->email)->toBe('participant-new@campustrack.test');
+});

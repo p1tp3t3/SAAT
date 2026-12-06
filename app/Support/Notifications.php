@@ -3,27 +3,35 @@
 namespace App\Support;
 
 use App\Events\NotificationEvent;
+use App\Http\Resources\Modules\Shared\NotificationResource;
 use App\Models\Activity;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
+use App\Models\Notification;
 use App\Models\User;
-use App\Notifications\SaatNotification;
-use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Notification;
 
 /**
- * The header bell's notifications, stored in the notifications table (one row per user, with read_at), sent when
+ * The header bell's notifications, stored in the notifications table (App\Models\Notification: one row per user, with
+ * read_at), sent when
  * something happens:
  * - a Time In / Time Out: to the administrators, whoever created the activity, the program heads of the student's
  *   program, and the student
  * - a sign-in locked after too many failed attempts: to the administrators
+ * - maintenance mode turned on, scheduled or turned off: to every account but the administrators
  * - an activity day starting within UPCOMING_HOURS (command notifications:upcoming, every 15 minutes): to the
  *   administrators, its organizer, the program heads of its programs and the students it is open to
  * Each send also tells the users' bells at once over Reverb (App\Events\NotificationEvent).
  */
 class Notifications
 {
+    /** Maintenance mode (App\Support\Maintenance): to every active account but the administrators (who set it). */
+    public static function maintenance(string $title, string $body = ''): void
+    {
+        $users = self::active()->whereDoesntHave('roles', fn ($roles) => $roles->where('name', 'Administrator'))->get(['id']);
+        self::send($users, 'maintenance', $title, $body);
+    }
+
     /** How many the bell shows. */
     public const LIMIT = 10;
 
@@ -44,19 +52,7 @@ class Notifications
             return [];
         }
 
-        return $user->notifications()->latest()->limit($limit)->get()
-            ->map(fn (DatabaseNotification $notification) => [
-                'id' => $notification->id,
-                'type' => $notification->data['type'] ?? 'info',
-                'title' => $notification->data['title'] ?? '',
-                'body' => $notification->data['body'] ?? '',
-                'href' => $notification->data['href'] ?? null,
-                'time' => $notification->created_at->toIso8601String(),
-                'time_display' => $notification->created_at->diffForHumans(),
-                'read' => $notification->read_at !== null,
-            ])
-            ->values()
-            ->all();
+        return NotificationResource::many($user->notifications()->latest()->limit($limit)->get());
     }
 
     /** How many the user has not read. */
@@ -83,10 +79,10 @@ class Notifications
                 ->whereKeyNot($staff->pluck('id')->all())->get()
             : collect();
 
-        self::send($staff, new SaatNotification($mode, $title, $activity->title, route('admin.activities.show', $activity)));
-        self::send($heads, new SaatNotification($mode, $title, $activity->title, route('program-head.activity', $activity)));
+        self::send($staff, $mode, $title, $activity->title, route('admin.activities.show', $activity));
+        self::send($heads, $mode, $title, $activity->title, route('program-head.activity', $activity));
         if ($student) {
-            self::send(collect([$student]), new SaatNotification($mode, $out ? 'Your Time Out was recorded' : 'Your Time In was recorded', $activity->title, route('participant.history')));
+            self::send(collect([$student]), $mode, $out ? 'Your Time Out was recorded' : 'Your Time In was recorded', $activity->title, route('participant.history'));
         }
     }
 
@@ -95,7 +91,7 @@ class Notifications
     {
         $admins = self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Administrator'))->get();
 
-        self::send($admins, new SaatNotification('security', 'Sign-in locked: too many failed attempts', $description, route('admin.activity-logs.index', ['category' => 'auth'])));
+        self::send($admins, 'security', 'Sign-in locked: too many failed attempts', $description, route('admin.activity-logs.index', ['category' => 'auth']));
     }
 
     /**
@@ -127,10 +123,10 @@ class Notifications
                 ->with(['program', 'currentEnrollment'])->get()
                 ->filter(fn (User $student) => $activity->isEligibleFor($student));
 
-            self::send($staff, new SaatNotification('upcoming', $title, $when, route('admin.activities.show', $activity)));
-            self::send($heads, new SaatNotification('upcoming', $title, $when, route('program-head.activity', $activity)));
+            self::send($staff, 'upcoming', $title, $when, route('admin.activities.show', $activity));
+            self::send($heads, 'upcoming', $title, $when, route('program-head.activity', $activity));
             // where that day is held (each day can be somewhere else)
-            self::send($students, new SaatNotification('upcoming', $title, $when.($day->location ? ' · '.$day->location : ''), route('participant.activities.show', $activity)));
+            self::send($students, 'upcoming', $title, $when.($day->location ? ' · '.$day->location : ''), route('participant.activities.show', $activity));
 
             $day->forceFill(['reminded_at' => now()])->save();
         }
@@ -143,17 +139,29 @@ class Notifications
         return User::query()->where('activate', true);
     }
 
-    /** Stores the notification for these users, then tells their bells over Reverb (a broadcast that fails is only reported). */
-    private static function send(Collection $users, SaatNotification $notification): void
+    /**
+     * Stores the notification (type: time-in, time-out, upcoming, security; href: the page it opens) for each of
+     * these users, then tells their bells over Reverb (a broadcast that fails is only reported).
+     */
+    private static function send(Collection $users, string $type, string $title, string $body = '', ?string $href = null): void
     {
         if ($users->isEmpty()) {
             return;
         }
 
-        Notification::send($users, $notification);
+        $now = now();
+        $users->pluck('id')->chunk(500)->each(fn (Collection $ids) => Notification::insert($ids->map(fn ($id) => [
+            'user_id' => $id,
+            'type' => $type,
+            'title' => mb_substr($title, 0, 255),
+            'body' => $body === '' ? null : mb_substr($body, 0, 500),
+            'href' => $href,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ])->values()->all()));
 
         try {
-            NotificationEvent::dispatch($users->pluck('id')->map(fn ($id) => (int) $id)->all(), $notification->title, $notification->body);
+            NotificationEvent::dispatch($users->pluck('id')->map(fn ($id) => (int) $id)->all(), $title, $body);
         } catch (\Throwable $exception) {
             report($exception);
         }

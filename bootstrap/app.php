@@ -1,9 +1,12 @@
 <?php
 
+use App\Http\Middleware\BlockBlockedIps;
+use App\Http\Middleware\BlockDuringMaintenance;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\LogUserActivity;
+use App\Http\Middleware\RememberReportFilter;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -17,9 +20,14 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // IP addresses an administrator blocked (System > Security Monitor): every request refused
+        $middleware->prepend(BlockBlockedIps::class);
+
         $middleware->web(append: [
             // a deactivated account is signed out
             EnsureAccountIsActive::class,
+            // maintenance mode: everyone but the administrators goes to the maintenance page
+            BlockDuringMaintenance::class,
             // every change people make goes in the activity log
             LogUserActivity::class,
             HandleInertiaRequests::class,
@@ -30,6 +38,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'role' => EnsureUserHasRole::class,
+            // the report pages' shared filter, remembered between them
+            'report.filter' => RememberReportFilter::class,
+            'maintenance' => BlockDuringMaintenance::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

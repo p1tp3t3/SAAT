@@ -100,13 +100,13 @@ export default function UserTable({ list, currentUserId, onEdit, onDelete, title
                             </Tooltip>
                             <RowActions
                                 actions={[
-                                    { label: 'View', icon: 'eye', href: route('admin.users.show', user.id) },
-                                    // a student's profile (About)
+                                    // a student: their profile (it links to the account); a program head: the account; the
+                                    // administrator and the activity organizer: no page (one of each)
                                     {
-                                        label: 'Student Profile',
-                                        icon: 'idCard',
-                                        href: route('students.profile', user.id),
-                                        hidden: !user.roles?.some((role) => role.name === 'Participant'),
+                                        label: 'View',
+                                        icon: 'eye',
+                                        href: user.roles?.some((role) => role.name === 'Participant') ? route('students.profile', user.id) : route('admin.users.show', user.id),
+                                        hidden: user.has_page === false,
                                     },
                                     { label: 'Edit', icon: 'pencil', onClick: () => onEdit(user) },
                                     // only an account with nothing linked to it (attendance, activities, enrollments) can be deleted

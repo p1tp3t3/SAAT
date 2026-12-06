@@ -6,10 +6,10 @@ import Service from '@/Services/Service';
 export default class AuthService extends Service {
     /**
      * Signs in: { email, password, remember }. Resolves with { message, redirect }; a refused sign-in is a
-     * ServiceError (422: errors).
+     * ServiceError (422: errors). adminKey: on the administrators' sign-in page (/admin/login/{key}).
      */
-    login(data) {
-        return this.sendPostData('login', {}, data);
+    login(data, adminKey = null) {
+        return adminKey ? this.sendPostData('admin.login.store', { password: adminKey }, data) : this.sendPostData('login', {}, data);
     }
 
     /** Signs out, then goes to the landing page. */

@@ -120,7 +120,12 @@ class ProgramHeadController extends Controller
     {
         $scope = $this->scope($request);
 
-        $analytics = $this->programs->analytics($this->programs->students($scope['ids']), $this->programs->activities($scope['ids']));
+        // the period picked (a school year / semester, or a date range): its activities and the students enrolled in it
+        $term = $scope['term'];
+        $analytics = $this->programs->analytics(
+            $term->filterStudents($this->programs->students($scope['ids'])),
+            $term->filterActivities($this->programs->activities($scope['ids'])),
+        );
 
         return Inertia::render('ProgramHead/Analytics', [
             ...$scope['props'],

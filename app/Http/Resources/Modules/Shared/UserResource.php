@@ -32,6 +32,7 @@ class UserResource extends Resource
             // first_name, middle_name, last_name, suffix (the edit form)
             ...$this->resource->nameParts(),
             'email' => $this->email,
+            'id_number' => $this->id_number,
             'avatar_url' => $this->avatarUrl(),
             'activate' => (bool) $this->activate,
             // a staff account's colour (its activities on the calendar)
@@ -47,6 +48,8 @@ class UserResource extends Resource
             // programs a Program Head holds (empty for everyone else)
             'program_ids' => $isHead ? $this->headedProgramIds() : [],
             'headed_programs' => $isHead ? $this->headedPrograms->pluck('abbreviation')->values()->all() : [],
+            // a page of its own under Users (not the administrator or the activity organizer: one of each)
+            'has_page' => $this->resource->hasAccountPage(),
             'roles' => $this->withRoles ? RoleResource::many($this->roles, false) : [],
             'created_at' => Present::date($this->created_at),
             'created_at_long' => Present::date($this->created_at, 'F d, Y'),

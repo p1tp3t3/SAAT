@@ -79,9 +79,9 @@ export default function Index({ backups }) {
 
     return (
         <>
-            <PageMeta title="Backups" />
+            <PageMeta title="System - Backups" />
             <PageHeader
-                title="Backups"
+                title="System - Backups"
                 subtitle="Back up the database and the uploaded files"
                 action={
                     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>

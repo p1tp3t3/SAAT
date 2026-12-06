@@ -29,6 +29,7 @@ class ActivityLog
         'profile' => 'Profile',
         'notifications' => 'Notifications',
         'sessions' => 'Sessions',
+        'security' => 'Security',
         'other' => 'Other',
     ];
 
@@ -66,7 +67,14 @@ class ActivityLog
         'admin.users.bulk-update.commit' => ['users', 'Bulk updated students\' program and year level'],
         'admin.backups.store' => ['settings', 'Made a backup'],
         'admin.backups.destroy' => ['settings', 'Deleted a backup'],
-        'admin.settings.clear-cache' => ['settings', 'Cleared the cache'],
+        'admin.settings.clear-cache' => ['settings', 'Cleared the optimization caches (optimize:clear)'],
+        'admin.settings.maintenance' => ['settings', 'Changed maintenance mode'],
+        'admin.settings.mail' => ['settings', 'Updated the email (SMTP) settings'],
+        'admin.settings.mail.test' => ['settings', 'Sent a test email'],
+        'admin.security.unlock' => ['security', 'Unlocked sign-in'],
+        'admin.security.block' => ['security', 'Blocked an IP address'],
+        'admin.security.unblock' => ['security', 'Unblocked an IP address'],
+        'admin.settings.admin-login' => ['settings', 'Changed the key of the administrators\' sign-in page'],
         'profile.photo.update' => ['profile', 'Changed their profile picture'],
         'profile.photo.destroy' => ['profile', 'Removed their profile picture'],
         'password.store' => ['auth', 'Reset their password'],
@@ -75,6 +83,19 @@ class ActivityLog
         'notifications.destroy' => ['notifications', 'Deleted a notification'],
         'notifications.clear' => ['notifications', 'Deleted all their notifications'],
     ];
+
+    /** The request attribute holding a change's extra details (details()), added to its entry by recordRequest. */
+    public const DETAILS = 'activity_log_details';
+
+    /**
+     * Adds details to the entry of the change being made (recordRequest), e.g. what a delete removed and is gone
+     * afterwards. Kept on the application's request: a form request is a copy of it, which the logging never sees.
+     */
+    public static function details(array $details): void
+    {
+        $request = app('request');
+        $request->attributes->set(self::DETAILS, [...(array) $request->attributes->get(self::DETAILS, []), ...$details]);
+    }
 
     /** Records one entry. Never breaks the request it belongs to. */
     public static function record(?User $user, string $category, string $action, string $description, ?Model $subject = null, array $properties = [], ?Request $request = null): void
@@ -115,6 +136,7 @@ class ActivityLog
 
         self::record($request->user(), $category, $name ?: $request->method().' '.$request->path(), $description, $subject, array_filter([
             'result' => $outcome,
+            ...(array) $request->attributes->get(self::DETAILS, []),
         ]), $request);
     }
 

@@ -21,10 +21,7 @@ class UpdateUserRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'first_name' => ['required', 'string', 'max:100'],
-            'middle_name' => ['nullable', 'string', 'max:100'],
-            'last_name' => ['required', 'string', 'max:100'],
-            'suffix' => ['nullable', 'string', 'max:20'],
+            // the name and the ID number are set when the account is created and cannot be edited (not taken here)
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($this->route('user')?->id)],
             'role' => ['required', 'exists:roles,name'],
             // Left blank, the current password is kept.
@@ -56,6 +53,6 @@ class UpdateUserRequest extends FormRequest
 
     public function attributes(): array
     {
-        return ['first_name' => 'first name', 'middle_name' => 'middle name', 'last_name' => 'last name', 'program_id' => 'program', 'program_ids' => 'programs', 'year_level' => 'year level'];
+        return ['program_id' => 'program', 'program_ids' => 'programs', 'year_level' => 'year level'];
     }
 }

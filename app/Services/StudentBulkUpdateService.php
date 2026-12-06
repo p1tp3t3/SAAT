@@ -39,33 +39,76 @@ class StudentBulkUpdateService
     }
 
     /**
-     * Saves the chosen rows (by row number; only rows still ready, checked again now) as the students' enrollment in
-     * the current semester. Returns ['updated' => n, 'skipped' => n].
+     * The chosen rows (by row number), checked again now: the ones still ready to save, and how many are skipped
+     * (they changed since the review). Returns ['update' => [rows], 'skipped' => n].
      */
-    public function apply(array $rows, array $rowNumbers): array
+    public function plan(array $rows, array $rowNumbers): array
     {
         $chosen = array_flip(array_map('intval', $rowNumbers));
         $checked = $this->check(array_map(fn (array $row) => ['row' => $row['row'], 'id_number' => $row['id_number'], 'program' => $row['program'], 'year_level' => $row['year_level']], $rows));
-        $updated = 0;
+        $update = [];
         $skipped = 0;
 
-        DB::transaction(function () use ($checked, $chosen, &$updated, &$skipped) {
-            foreach ($checked as $row) {
-                if (! isset($chosen[$row['row']])) {
-                    continue;
-                }
-                if ($row['status'] !== 'ready') {
-                    $skipped++;
+        foreach ($checked as $row) {
+            if (! isset($chosen[$row['row']])) {
+                continue;
+            }
+            if ($row['status'] !== 'ready') {
+                $skipped++;
 
-                    continue;
-                }
+                continue;
+            }
 
-                $this->enrollments->enrollCurrent(User::findOrFail($row['user_id']), $row['program_id'], $row['year_level']);
-                $updated++;
+            $update[] = collect($row)->only(['row', 'id_number', 'name', 'user_id', 'program', 'program_id', 'year_level'])->all();
+        }
+
+        return ['update' => $update, 'skipped' => $skipped];
+    }
+
+    /**
+     * Saves one student's row (from plan()) as their enrollment in the current semester (UpdateStudentEnrollmentJob).
+     * Returns null when saved, else the failure: ['row', 'id_number', 'name', 'error'].
+     */
+    public function updateStudent(array $row): ?array
+    {
+        $fail = fn (string $error) => ['row' => $row['row'] ?? null, 'id_number' => $row['id_number'] ?? null, 'name' => $row['name'] ?? null, 'error' => $error];
+
+        $student = User::query()->find($row['user_id'] ?? null);
+        if (! $student || ! $student->hasRole('Participant')) {
+            return $fail('This account no longer exists or is not a student.');
+        }
+        if (! Program::query()->notArchived()->whereKey($row['program_id'] ?? null)->exists()) {
+            return $fail("The program {$row['program']} no longer exists or was archived.");
+        }
+
+        try {
+            if (! $this->enrollments->enrollCurrent($student, (int) $row['program_id'], (int) $row['year_level'])) {
+                return $fail('There is no current semester to update the student in.');
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Student bulk update failed for one student.', ['user_id' => $student->id, 'exception' => $exception->getMessage()]);
+
+            return $fail('It could not be saved.');
+        }
+
+        return null;
+    }
+
+    /**
+     * Saves the chosen rows at once (without the queue). Returns ['updated' => n, 'skipped' => n, 'failed' => n].
+     */
+    public function apply(array $rows, array $rowNumbers): array
+    {
+        $plan = $this->plan($rows, $rowNumbers);
+        $failed = 0;
+
+        DB::transaction(function () use ($plan, &$failed) {
+            foreach ($plan['update'] as $row) {
+                $failed += $this->updateStudent($row) ? 1 : 0;
             }
         });
 
-        return ['updated' => $updated, 'skipped' => $skipped];
+        return ['updated' => count($plan['update']) - $failed, 'skipped' => $plan['skipped'], 'failed' => $failed];
     }
 
     /** Gives every row its student, the change, and a status with the reasons. */

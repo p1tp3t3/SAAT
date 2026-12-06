@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Modules\Shared;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Modules\Shared\EnrollmentHistoryResource;
 use App\Http\Resources\Modules\Shared\RollingAverageResource;
 use App\Models\Activity;
 use App\Models\Attendance;
@@ -87,18 +88,7 @@ class StudentProfileController extends Controller
     /** A student's program and year level in each semester, newest first (load enrollments.semester and .program). */
     public static function enrollmentHistory(User $user): array
     {
-        return $user->enrollments
-            ->sortByDesc(fn (Enrollment $enrollment) => $enrollment->semester?->start_date)
-            ->map(fn (Enrollment $enrollment) => [
-                'id' => $enrollment->id,
-                'semester' => $enrollment->semester?->label(),
-                'is_current' => (bool) $enrollment->semester?->isCurrent(),
-                'program' => $enrollment->program?->abbreviation,
-                'year_level' => Enrollment::yearLevelLabel($enrollment->year_level),
-                'status' => $enrollment->status,
-            ])
-            ->values()
-            ->all();
+        return EnrollmentHistoryResource::many($user->enrollments->sortByDesc(fn (Enrollment $enrollment) => $enrollment->semester?->start_date));
     }
 
     /** Whether the viewer may see this student's profile. */

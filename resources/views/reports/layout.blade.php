@@ -1,0 +1,94 @@
+{{--
+    The template of every PDF report (dompdf, made with App\Support\PdfReport): the letterhead (the school's and SAAT's
+    logos and the system's name, once, at the top of the first page), the footer on every page (who generated it and
+    when; PdfReport adds the page number) and the shared styles. A report extends it and fills:
+      @section('title')    the report's name ("Attendance Report")
+      @section('subtitle') optional: a line under the title (e.g. the activity or the student)
+      @section('content')  the report itself (use the .meta, .totals and .records tables, and h2 for sections)
+--}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>@yield('title') - SAAT</title>
+    <style>
+        /* formal: black on white, a serif face, ruled tables; no colours */
+        @page { margin: 36px 40px 56px; }
+        body { font-family: "Times New Roman", Times, serif; font-size: 10px; color: #000; }
+
+        /* the letterhead (first page only) and the footer (every page) */
+        header { height: 62px; border-bottom: 1.5px solid #000; margin-bottom: 16px; }
+        header table { width: 100%; border-collapse: collapse; }
+        header td { vertical-align: middle; }
+        header .logo { width: 56px; }
+        header .logo img { width: 48px; height: 48px; }
+        header .brand { text-align: center; }
+        header .school { font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.04em; }
+        header .system { font-size: 9px; letter-spacing: 0.08em; }
+        header .report { font-size: 11px; font-weight: bold; margin-top: 3px; text-transform: uppercase; }
+        footer { position: fixed; bottom: -40px; left: 0; right: 0; height: 18px; border-top: 0.75px solid #000; padding-top: 4px; font-size: 8px; }
+
+        /* the report's parts */
+        h1 { font-size: 15px; margin: 0 0 2px; text-align: center; text-transform: uppercase; letter-spacing: 0.04em; }
+        .subtitle { font-size: 11px; margin: 0 0 12px; text-align: center; }
+        h2 { font-size: 11px; margin: 16px 0 6px; text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 0.75px solid #000; padding-bottom: 2px; }
+        .muted { color: #000; }
+        .meta { margin: 0 0 12px; }
+        .meta td { padding: 1px 14px 1px 0; }
+        .meta td.muted { font-weight: bold; }
+        .totals { width: 100%; margin: 0 0 12px; border-collapse: collapse; }
+        .totals td { border: 0.75px solid #000; padding: 6px 8px; width: 25%; text-align: center; }
+        .totals .muted { font-size: 8px; text-transform: uppercase; letter-spacing: 0.04em; }
+        .totals .value { font-size: 13px; font-weight: bold; }
+        table.records { width: 100%; border-collapse: collapse; }
+        table.records th { border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: left; padding: 5px 6px; font-size: 8px; text-transform: uppercase; letter-spacing: 0.03em; }
+        table.records td { padding: 4px 6px; border-bottom: 0.5px solid #999; vertical-align: middle; }
+        table.records td.muted { font-weight: bold; }
+        .right, th.right { text-align: right; }
+        /* below the threshold: bold, with an asterisk (no colour) */
+        .flag { font-weight: bold; }
+        .flag:after { content: " *"; }
+        .note { margin-top: 10px; font-size: 8px; font-style: italic; }
+        /* a check-in's photos: their own row under the record (partials/photos), side by side at their 3:4 shape */
+        table.records tr.with-photos td { border-bottom: none; padding-bottom: 2px; }
+        table.records tr.photos td { padding: 2px 6px 10px; }
+        /* a record and its photos are kept on the same page */
+        table.records tr.with-photos { page-break-after: avoid; }
+        table.records tr.photos { page-break-before: avoid; page-break-inside: avoid; }
+        .photo-box { display: inline-block; margin-right: 14px; text-align: center; vertical-align: top; }
+        .photo-box img { display: block; width: 120px; height: 160px; border: 0.5px solid #000; }
+        .photo-box .caption { font-size: 8px; margin-top: 3px; }
+        /* a group of records (e.g. an activity) and its parts (e.g. its days) */
+        .group { margin-top: 18px; }
+        .group h2 { margin-top: 0; }
+        .group .info { margin: 0 0 6px; }
+        h3 { font-size: 10px; margin: 10px 0 4px; font-weight: bold; }
+        .keep { page-break-inside: avoid; }
+    </style>
+</head>
+<body>
+    <header>
+        <table>
+            <tr>
+                <td class="logo">@php($school = \App\Support\PdfPhoto::asset('pilar.png'))@if ($school)<img src="{{ $school }}" alt="">@endif</td>
+                <td class="brand">
+                    <div class="school">Pilar College of Zamboanga City</div>
+                    <div class="system">SAAT · SCHOOL ACTIVITY ATTENDANCE TRACKER</div>
+                </td>
+                <td class="logo" style="text-align: right">@php($saat = \App\Support\PdfPhoto::asset('images/logo-icon.png'))@if ($saat)<img src="{{ $saat }}" alt="">@endif</td>
+            </tr>
+        </table>
+    </header>
+
+    <footer>
+        Generated {{ $generatedAt->format('M d, Y h:i A') }} by {{ $generatedBy }}
+    </footer>
+
+    <h1>@yield('title')</h1>
+    @hasSection('subtitle')
+        <p class="subtitle">@yield('subtitle')</p>
+    @endif
+
+    @yield('content')
+</body>
+</html>

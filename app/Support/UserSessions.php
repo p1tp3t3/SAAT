@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -33,14 +34,36 @@ class UserSessions
 
     /**
      * Signs the user out everywhere: their sessions are deleted, and their "remember me" token is replaced so a
-     * remembered device cannot sign back in by itself. Returns how many sessions were ended.
+     * remembered device cannot sign back in by itself. Returns the sessions that were ended, read before they are
+     * deleted (the sessions table keeps nothing afterwards): each one's device, IP address, user agent and when it
+     * was last used, for the log.
      */
-    public static function revoke(User $user): int
+    public static function revoke(User $user): array
     {
-        $ended = DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
+        $sessions = DB::table(config('session.table', 'sessions'))
+            ->where('user_id', $user->id)
+            ->orderByDesc('last_activity')
+            ->get(['id', 'ip_address', 'user_agent', 'last_activity']);
+        if ($sessions->isNotEmpty()) {
+            DB::table(config('session.table', 'sessions'))->whereIn('id', $sessions->pluck('id'))->delete();
+        }
         $user->forceFill(['remember_token' => Str::random(60)])->saveQuietly();
 
-        return $ended;
+        return $sessions->map(fn ($session) => [
+            'device' => self::device($session->user_agent),
+            'ip_address' => $session->ip_address,
+            'user_agent' => Str::limit((string) $session->user_agent, 500, ''),
+            'last_active' => Carbon::createFromTimestamp($session->last_activity)->timezone(config('app.timezone'))->format('M d, Y g:i A'),
+        ])->all();
+    }
+
+    /** "Chrome on Android (10.0.0.5)" for the ended sessions (revoke), e.g. in a message. */
+    public static function describe(array $ended): string
+    {
+        return collect($ended)
+            ->map(fn (array $session) => $session['device'].($session['ip_address'] ? " ({$session['ip_address']})" : ''))
+            ->unique()
+            ->join(', ', ' and ');
     }
 
     /** Only participants are held to one device. */

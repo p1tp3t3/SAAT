@@ -1,77 +1,84 @@
-{{-- The attendance report as a PDF (ReportController::exportAttendance): the records of the report page's filters. --}}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <title>Attendance Report</title>
-    <style>
-        @page { margin: 28px 32px 40px; }
-        body { font-family: Helvetica, Arial, sans-serif; font-size: 9px; color: #0f172a; }
-        h1 { font-size: 16px; margin: 0 0 2px; color: #1e3a8a; }
-        .muted { color: #64748b; }
-        .meta { margin: 0 0 12px; }
-        .meta td { padding: 1px 12px 1px 0; }
-        .totals { width: 100%; margin: 0 0 12px; border-collapse: separate; border-spacing: 6px 0; }
-        .totals td { border: 1px solid #cbd5e1; padding: 6px 8px; width: 20%; }
-        .totals .value { font-size: 13px; font-weight: bold; }
-        table.records { width: 100%; border-collapse: separate; border-spacing: 0; }
-        table.records th { background: #1e3a8a; color: #fff; text-align: left; padding: 5px 6px; font-size: 8px; text-transform: uppercase; }
-        table.records td { padding: 4px 6px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
-        .right { text-align: right; }
-        footer { position: fixed; bottom: -24px; left: 0; right: 0; font-size: 8px; color: #94a3b8; }
-    </style>
-</head>
-<body>
-    <footer>SAAT - Attendance Report - generated {{ $generatedAt->format('M d, Y h:i A') }} by {{ $generatedBy }}</footer>
+{{--
+    Attendance Records (ReportGeneratorController): the check-ins of the report's filters, grouped by activity, then by
+    day (the activity and the date are named once, in the group's heading, not on every row).
+--}}
+@extends('reports.layout')
 
-    <h1>Attendance Report</h1>
-    <table class="meta">
-        <tr><td class="muted">Period</td><td>{{ $period }}</td></tr>
-        <tr><td class="muted">Activity</td><td>{{ $activity ?? 'All activities' }}</td></tr>
-        <tr><td class="muted">Program</td><td>{{ $program ?? 'All programs' }}</td></tr>
-    </table>
+@section('title', $title ?? 'Attendance Records')
 
-    <table class="totals">
-        <tr>
-            <td><div class="muted">Records</div><div class="value">{{ $totals['records'] }}</div></td>
-            <td><div class="muted">Attended</div><div class="value">{{ $totals['present'] }}</div></td>
-            <td><div class="muted">Late</div><div class="value">{{ $totals['late'] }}</div></td>
-            <td><div class="muted">Absent</div><div class="value">{{ $totals['absent'] }}</div></td>
-            <td><div class="muted">Rate</div><div class="value">{{ $totals['rate'] }}</div></td>
-        </tr>
-    </table>
+@section('content')
+<table class="meta">
+    <tr><td class="muted">Period</td><td>{{ $period }}</td></tr>
+    <tr><td class="muted">Activity</td><td>{{ $activity ?? 'All activities' }}</td></tr>
+    @isset($scope)<tr><td class="muted">Scope</td><td>{{ $scope }}</td></tr>@endisset
+    <tr><td class="muted">Program</td><td>{{ $program ?? 'All programs' }}</td></tr>
+</table>
 
-    <table class="records">
-        <thead>
-            <tr>
-                <th>#</th>
-                <th>Activity</th>
-                <th>Participant</th>
-                <th>Program</th>
-                <th>Check-in</th>
-                <th>Check-out</th>
-                <th>Status</th>
-                <th>Method</th>
-                <th class="right">Distance</th>
-            </tr>
-        </thead>
-        <tbody>
-            @forelse ($attendances as $attendance)
-                <tr>
-                    <td>{{ $loop->iteration }}</td>
-                    <td>{{ $attendance->activity?->title }}</td>
-                    <td>{{ $attendance->user?->name }}</td>
-                    <td>{{ $attendance->user?->program?->abbreviation }}</td>
-                    <td>{{ $attendance->check_in_time?->format('M d, Y H:i') }}</td>
-                    <td>{{ $attendance->check_out_time?->format('M d, Y H:i') }}</td>
-                    <td>{{ ucfirst((string) $attendance->status) }}</td>
-                    <td>{{ $attendance->verification_method }}</td>
-                    <td class="right">{{ $attendance->distance_from_event !== null ? number_format((float) $attendance->distance_from_event, 1).' m' : '' }}</td>
-                </tr>
-            @empty
-                <tr><td colspan="9" class="muted">No attendance records match these filters.</td></tr>
-            @endforelse
-        </tbody>
-    </table>
-</body>
-</html>
+<table class="totals">
+    <tr>
+        <td><div class="muted">Activities</div><div class="value">{{ $attendances->pluck('activity_id')->unique()->count() }}</div></td>
+        <td><div class="muted">Records</div><div class="value">{{ $totals['records'] }}</div></td>
+        <td><div class="muted">Attended</div><div class="value">{{ $totals['present'] }}</div></td>
+        <td><div class="muted">Late</div><div class="value">{{ $totals['late'] }}</div></td>
+        <td><div class="muted">Absent</div><div class="value">{{ $totals['absent'] }}</div></td>
+        <td><div class="muted">Rate</div><div class="value">{{ $totals['rate'] }}</div></td>
+    </tr>
+</table>
+
+@forelse ($attendances->groupBy('activity_id') as $records)
+    @php($first = $records->first()->activity)
+    @php($days = $records->groupBy(fn ($attendance) => $attendance->dayDate()))
+    @php($numbers = $first ? $first->days()->values()->mapWithKeys(fn ($day, $index) => [$day->dateString() => $index + 1]) : collect())
+    <div class="group">
+        <h2>{{ $first?->title ?? 'Activity' }}</h2>
+        <p class="info">
+            {{ $records->count() }} {{ \Illuminate\Support\Str::plural('record', $records->count()) }} ·
+            {{ $records->whereIn('status', \App\Models\Attendance::ATTENDED)->count() }} attended ·
+            {{ $records->where('status', 'late')->count() }} late
+            @if ($first?->organizer) · Organizer: {{ $first->organizer->name }} @endif
+        </p>
+
+        @foreach ($days as $date => $dayRecords)
+            <h3>
+                @if ($first && $first->dayCount() > 1) Day {{ $numbers[$date] ?? '' }} · @endif
+                {{ \Illuminate\Support\Carbon::parse($date)->format('l, F d, Y') }}
+                ({{ $dayRecords->count() }})
+            </h3>
+            <table class="records">
+                <thead>
+                    <tr>
+                        <th style="width: 24px">#</th>
+                        <th>ID Number</th>
+                        <th>Participant</th>
+                        <th>Program</th>
+                        <th>Time In</th>
+                        <th>Time Out</th>
+                        <th>Status</th>
+                        <th>Method</th>
+                        <th class="right">Distance</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($dayRecords as $attendance)
+                        @php($photos = ['Time In · '.$attendance->check_in_time?->format('h:i A') => \App\Support\PdfPhoto::thumb($attendance), 'Time Out · '.$attendance->check_out_time?->format('h:i A') => \App\Support\PdfPhoto::thumb($attendance, 'out')])
+                        <tr class="{{ array_filter($photos) ? 'with-photos' : '' }}">
+                            <td>{{ $loop->iteration }}</td>
+                            <td style="white-space: nowrap">{{ $attendance->user?->id_number }}</td>
+                            <td>{{ $attendance->user?->name }}</td>
+                            <td>{{ $attendance->user?->program?->abbreviation }}</td>
+                            <td>{{ $attendance->check_in_time?->format('h:i A') }}</td>
+                            <td>{{ $attendance->check_out_time?->format('h:i A') ?? '—' }}</td>
+                            <td>{{ ucfirst((string) $attendance->status) }}</td>
+                            <td>{{ ucfirst((string) $attendance->verification_method) }}</td>
+                            <td class="right">{{ $attendance->distance_from_event !== null ? number_format((float) $attendance->distance_from_event, 1).' m' : '' }}</td>
+                        </tr>
+                        @include('reports.partials.photos', ['photos' => $photos, 'columns' => 9])
+                    @endforeach
+                </tbody>
+            </table>
+        @endforeach
+    </div>
+@empty
+    <p>No attendance records match these filters.</p>
+@endforelse
+@endsection

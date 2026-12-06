@@ -4,21 +4,33 @@ namespace App\Http\Controllers\Modules\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Admin\ProgramRequest;
+use App\Http\Resources\Modules\Admin\ProgramActivityResource;
 use App\Http\Resources\Modules\Admin\ProgramListResource;
+use App\Http\Resources\Modules\Admin\ProgramStudentResource;
 use App\Http\Resources\Modules\Shared\ProgramResource;
+use App\Models\Activity;
+use App\Models\Enrollment;
 use App\Models\Program;
+use App\Models\User;
+use App\Support\Present;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
+/**
+ * Programs: administrators add, edit, delete / archive and restore them; activity organizers only see the list and
+ * each program's view (index and show are open to both: the viewPrograms gate).
+ */
 class ProgramController extends Controller
 {
     /** ?view=archived: the archived programs (they can be restored). */
     public function index(Request $request): Response
     {
-        $view = $request->query('view') === 'archived' ? 'archived' : 'active';
+        // the archived ones: administrators only (activity organizers see the programs in use)
+        $view = $request->query('view') === 'archived' && Gate::allows('viewAdmin') ? 'archived' : 'active';
 
         $programs = Program::withCount('users')
             ->when($view === 'archived', fn ($query) => $query->archived(), fn ($query) => $query->notArchived())
@@ -29,6 +41,45 @@ class ProgramController extends Controller
             'programs' => ProgramListResource::many($programs),
             'view' => $view,
             'archivedCount' => Program::archived()->count(),
+            'canManage' => Gate::allows('viewAdmin'),
+        ]);
+    }
+
+    /** A program: its details, program head, students (by year level in the current semester) and activities. */
+    public function show(Program $program): Response
+    {
+        $students = User::query()->withRole('Participant')->inProgram($program->id)->with('currentEnrollment')->orderByName()->get();
+        // its program head (one per program; a program head can handle several programs)
+        $head = User::query()->whereHas('headedPrograms', fn ($programs) => $programs->whereKey($program->id))->with('headedPrograms')->first();
+        $activities = Activity::query()->notArchived()->forPrograms([$program->id])->with('organizer')->orderByStart('desc')->get();
+        $byYear = $students->countBy(fn (User $student) => $student->currentEnrollment?->year_level ?? 0);
+
+        return Inertia::render('Admin/Programs/Show', [
+            'program' => [
+                ...ProgramResource::one($program),
+                'archived' => $program->isArchived(),
+                'archived_on' => Present::date($program->archived_at),
+                'created_on' => Present::date($program->created_at),
+                'updated_on' => Present::date($program->updated_at),
+                'deletable' => $program->linkedRecordsCount() === 0,
+            ],
+            'stats' => [
+                'students' => $students->count(),
+                'activities' => $activities->count(),
+            ],
+            'yearLevels' => [
+                ...collect(Enrollment::YEAR_LEVELS)->map(fn (string $label, int $level) => ['level' => $level, 'label' => $label, 'count' => $byYear->get($level, 0)])->values(),
+                ['level' => null, 'label' => 'Not enrolled this semester', 'count' => $byYear->get(0, 0)],
+            ],
+            'students' => ProgramStudentResource::many($students),
+            'activities' => ProgramActivityResource::many($activities),
+            'programHead' => $head ? [
+                'id' => $head->id,
+                'name' => $head->name,
+                'email' => $head->email,
+                'programs' => $head->headedPrograms->map(fn (Program $headed) => ['id' => $headed->id, 'abbreviation' => $headed->abbreviation, 'program_name' => $headed->program_name])->values(),
+            ] : null,
+            'canManage' => Gate::allows('viewAdmin'),
         ]);
     }
 

@@ -1,6 +1,8 @@
+import ReportFilterBar from '@/Components/Forms/ReportFilterBar';
 import BrandLogo from '@/Components/Others/BrandLogo';
 import FullscreenToggle from '@/Components/Others/FullscreenToggle';
 import Icon from '@/Components/Others/Icon';
+import { MaintenanceBanner } from '@/Components/Others/MaintenanceWatcher';
 import NotificationMenu from '@/Components/Others/NotificationMenu';
 import { usePageMetaHost } from '@/Components/Others/PageMeta';
 import SidebarNav, { RAIL_WIDTH, SIDEBAR_WIDTH } from '@/Components/Others/SidebarNav';
@@ -36,29 +38,44 @@ function navFor(user) {
                 icon: 'cog',
                 children: [
                     { key: 'settings', label: 'Settings', href: route('admin.settings.index'), active: route().current('admin.settings.*') },
+                    { key: 'security', label: 'Security Monitor', href: route('admin.security.index'), active: route().current('admin.security.*') },
                     { key: 'school-years', label: 'School Years', href: route('admin.school-years.index'), active: route().current('admin.school-years.*') },
-                    { key: 'activity-logs', label: 'Activity Logs', href: route('admin.activity-logs.index'), active: route().current('admin.activity-logs.*') },
                     { key: 'backups', label: 'Backups', href: route('admin.backups.index'), active: route().current('admin.backups.*') },
                 ],
             },
-        ];
-    }
-
-    // activity organizers run the activities, attendance and its analytics
-    if (user.is_organizer) {
-        return [
-            { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
-            { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
-            { key: 'participants', label: 'Participants', icon: 'users', href: route('admin.participants.index'), active: route().current('admin.participants.*') },
-            { key: 'analytics', label: 'Analytics', icon: 'chart', href: route('admin.analytics'), active: route().current('admin.analytics') },
+            // the system's reports: users, security and the logs (attendance and activities are the activity organizers')
             {
                 key: 'reports',
                 label: 'Reports',
                 icon: 'document',
                 children: [
+                    { key: 'users-report', label: 'Users', href: route('admin.system-reports.users'), active: route().current('admin.system-reports.users') },
+                    { key: 'security-report', label: 'Security & Logs', href: route('admin.system-reports.security'), active: route().current('admin.system-reports.security') },
+                    { key: 'activity-logs', label: 'Activity Logs', href: route('admin.activity-logs.index'), active: route().current('admin.activity-logs.*') },
+                    { key: 'generate-report', label: 'Generate Report', href: route('reports.generate'), active: route().current('reports.generate') },
+                ],
+            },
+        ];
+    }
+
+    // activity organizers run the activities and attendance; Reports holds its analytics and the reports
+    if (user.is_organizer) {
+        return [
+            { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
+            { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
+            { key: 'participants', label: 'Participants', icon: 'users', href: route('admin.participants.index'), active: route().current('admin.participants.*') },
+            // the programs: view only
+            { key: 'programs', label: 'Programs', icon: 'program', href: route('admin.programs.index'), active: route().current('admin.programs.*') },
+            {
+                key: 'reports',
+                label: 'Reports',
+                icon: 'document',
+                children: [
+                    { key: 'analytics', label: 'Analytics', href: route('admin.analytics'), active: route().current('admin.analytics') },
                     { key: 'summary', label: 'Summary', href: route('admin.reports.summary'), active: route().current('admin.reports.summary') },
                     { key: 'attendance', label: 'Attendance', href: route('admin.reports.attendance'), active: route().current('admin.reports.attendance') },
                     { key: 'activity-reports', label: 'Activities', href: route('admin.reports.activities'), active: route().current('admin.reports.activities') },
+                    { key: 'generate-report', label: 'Generate Report', href: route('reports.generate'), active: route().current('reports.generate') },
                 ],
             },
         ];
@@ -77,7 +94,15 @@ function navFor(user) {
             // the activities they create for their programs
             { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
             { key: 'students', label: 'Students', icon: 'users', href: route('program-head.students'), active: route().current('program-head.students*') },
-            { key: 'analytics', label: 'Analytics', icon: 'chart', href: route('program-head.analytics'), active: route().current('program-head.analytics') },
+            {
+                key: 'reports',
+                label: 'Reports',
+                icon: 'document',
+                children: [
+                    { key: 'analytics', label: 'Analytics', href: route('program-head.analytics'), active: route().current('program-head.analytics') },
+                    { key: 'generate-report', label: 'Generate Report', href: route('reports.generate'), active: route().current('reports.generate') },
+                ],
+            },
         ];
     }
 
@@ -135,6 +160,8 @@ export default function AuthenticatedLayout({ children }) {
                 </Drawer>
 
                 <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                    {/* maintenance: scheduled (everyone), or on (administrators) */}
+                    <MaintenanceBanner />
                     {/* Top bar */}
                     <Paper
                         square
@@ -187,7 +214,15 @@ export default function AuthenticatedLayout({ children }) {
                     </Paper>
 
                     <Box component="main" sx={{ flex: 1, overflow: 'auto' }}>
-                        {meta.fullBleed ? children : <Box sx={{ px: { xs: 2, md: 4 }, py: 3 }}>{children}</Box>}
+                        {meta.fullBleed ? (
+                            children
+                        ) : (
+                            <Box sx={{ px: { xs: 2, md: 4 }, py: 3 }}>
+                                {/* the report pages' filter bar: stays while you move between them */}
+                                {meta.filter && <ReportFilterBar {...meta.filter} inLayout />}
+                                {children}
+                            </Box>
+                        )}
                     </Box>
                 </Box>
             </Box>

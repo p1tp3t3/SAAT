@@ -22,6 +22,8 @@ class Attendance extends Model
         'verification_method',
         'face_photo',
         'face_photo_out',
+        'agreed_at',
+        'agreed_out_at',
         'marked_at',
     ];
 
@@ -34,6 +36,8 @@ class Attendance extends Model
         'accuracy' => 'float',
         'distance_from_event' => 'float',
         'marked_at' => 'datetime',
+        'agreed_at' => 'datetime',
+        'agreed_out_at' => 'datetime',
     ];
 
     protected $hidden = [

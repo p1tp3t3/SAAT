@@ -100,8 +100,8 @@ export default function Index({ schoolYears, current }) {
     const nextYear = [...schoolYears].reverse().find((year) => year.phase === 'upcoming');
     return (
         <>
-            <PageMeta title="School Years" />
-            <PageHeader title="School Year Management" subtitle="School years are added automatically. Edit a school year's semester dates to match the school calendar." />
+            <PageMeta title="System - School Years" />
+            <PageHeader title="System - School Years" subtitle="School years are added automatically. Edit a school year's semester dates to match the school calendar." />
             <FlashMessages keys={['success', 'error']} />
 
             <Box sx={{ mb: 3, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' } }}>

@@ -123,7 +123,7 @@ it('takes attendance on each day of the activity', function () {
     $scan = ['source' => 'qr', 'qr_code' => 'training', ...atCampus()];
 
     // day 2 is a new check-in
-    $this->actingAs($this->participant)->post($url, [...$scan, 'face_photo' => UploadedFile::fake()->image('face.jpg')], ['Accept' => 'application/json'])
+    $this->actingAs($this->participant)->post($url, [...$scan, 'face_photo' => UploadedFile::fake()->image('face.jpg'), 'agreed' => '1'], ['Accept' => 'application/json'])
         ->assertOk()
         ->assertJson(['success' => true, 'day' => 'Day 2 ('.now()->format('M d').')']);
 

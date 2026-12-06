@@ -8,6 +8,7 @@ use App\Models\Attendance;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Attendance of the test students (StudentSeeder) at the completed test activities (ActivitySeeder);
@@ -17,6 +18,9 @@ use Illuminate\Database\Seeder;
  * levels, nudged by program), and an absence makes the next one more likely.
  * Like the real system, only check-ins are stored (present); a missed activity has no record.
  * Attendance is per day: an activity of several days gets one record per day the student came.
+ * Each check-in has its Time In photo (and Time Out photo when the student timed out) and the student's confirmation
+ * that they were there, like a real one: sample photos drawn here (an illustrated half-body figure in front of the
+ * venue, stamped "Sample photo"), one figure per student, in attendance-photos/ (see the PDF reports).
  *
  *   php artisan db:seed --class=StudentAttendanceSeeder
  *
@@ -40,6 +44,9 @@ class StudentAttendanceSeeder extends Seeder
 
     private const AFTER_TWO_ABSENCES = -0.22;
 
+    /** How many different sample figures there are (each student always has the same one). */
+    private const SAMPLE_FIGURES = 12;
+
     public function run(): void
     {
         $this->call([StudentSeeder::class, ActivitySeeder::class]);
@@ -59,6 +66,8 @@ class StudentAttendanceSeeder extends Seeder
 
             return;
         }
+
+        $this->drawSamplePhotos();
 
         mt_srand(self::SEED);
         $rows = [];
@@ -112,13 +121,15 @@ class StudentAttendanceSeeder extends Seeder
         $checkIn = CarbonImmutable::parse($day->starts_at)->addMinutes($this->random() < 0.8 ? mt_rand(-15, 15) : mt_rand(16, 40));
         // check-in always verifies the location: near the day's own pin
         $geofence = $day->hasPin();
+        $checkOut = $this->random() < 0.9 ? CarbonImmutable::parse($day->ends_at)->addMinutes(mt_rand(0, 15)) : null;
+        $figure = $student->id % self::SAMPLE_FIGURES;
 
         return [
             'activity_id' => $activity->id,
             'user_id' => $student->id,
             'attendance_date' => $day->dateString(),
             'check_in_time' => $checkIn,
-            'check_out_time' => $this->random() < 0.9 ? CarbonImmutable::parse($day->ends_at)->addMinutes(mt_rand(0, 15)) : null,
+            'check_out_time' => $checkOut,
             // late when more than 15 minutes after the start (the same rule as a real Time In)
             'status' => $checkIn->gt(CarbonImmutable::parse($day->starts_at)->addMinutes(Attendance::LATE_AFTER_MINUTES)) ? 'late' : 'present',
             'latitude' => $geofence ? round($day->latitude + mt_rand(-40, 40) / 100000, 7) : null,
@@ -126,10 +137,107 @@ class StudentAttendanceSeeder extends Seeder
             'accuracy' => $geofence ? round(mt_rand(400, 2500) / 100, 2) : null,
             'distance_from_event' => $geofence ? round(mt_rand(300, 9000) / 100, 2) : null,
             'verification_method' => $geofence ? 'geofence' : 'manual',
+            // the photos and the confirmation (ticked under the photo) of the Time In, and of the Time Out
+            'face_photo' => self::samplePhoto('in', $figure),
+            'face_photo_out' => $checkOut ? self::samplePhoto('out', $figure) : null,
+            'agreed_at' => $checkIn,
+            'agreed_out_at' => $checkOut,
             'marked_at' => $checkIn,
             'created_at' => $now,
             'updated_at' => $now,
         ];
+    }
+
+    /** A sample photo's file name (type: in | out), in Attendance::PHOTO_DIRECTORY. */
+    public static function samplePhoto(string $type, int $figure): string
+    {
+        return sprintf('sample-%s-%02d.jpg', $type, $figure + 1);
+    }
+
+    /**
+     * Draws the sample photos once (kept when they are already there): for each figure, a Time In photo in the
+     * venue by day and a Time Out photo by evening light, 360 x 480 like the half-body portraits students take.
+     */
+    private function drawSamplePhotos(): void
+    {
+        if (! function_exists('imagecreatetruecolor')) {
+            $this->command?->warn('StudentAttendanceSeeder: the GD extension is missing, so the check-ins have no sample photos.');
+
+            return;
+        }
+
+        $disk = Storage::disk('local');
+        foreach (['in', 'out'] as $type) {
+            for ($figure = 0; $figure < self::SAMPLE_FIGURES; $figure++) {
+                $path = Attendance::PHOTO_DIRECTORY.'/'.self::samplePhoto($type, $figure);
+                if (! $disk->exists($path)) {
+                    $disk->put($path, $this->drawPhoto($type, $figure));
+                }
+            }
+        }
+    }
+
+    /** One sample photo (JPEG bytes): the venue behind, the student's head and shoulders, the stamp at the bottom. */
+    private function drawPhoto(string $type, int $figure): string
+    {
+        [$width, $height] = [360, 480];
+        $image = imagecreatetruecolor($width, $height);
+        $rgb = fn (array $color, int $alpha = 0) => imagecolorallocatealpha($image, $color[0], $color[1], $color[2], $alpha);
+        $evening = $type === 'out';
+
+        // the venue: a wall (one of three halls), its floor, and the event banner
+        $walls = $evening ? [[52, 60, 92], [70, 52, 78], [44, 72, 80]] : [[214, 226, 240], [236, 226, 206], [214, 236, 222]];
+        $wall = $walls[$figure % 3];
+        for ($y = 0; $y < $height; $y++) {
+            $shade = 1 - $y / $height * 0.25;
+            imageline($image, 0, $y, $width, $y, $rgb([(int) ($wall[0] * $shade), (int) ($wall[1] * $shade), (int) ($wall[2] * $shade)]));
+        }
+        imagefilledrectangle($image, 0, (int) ($height * 0.72), $width, $height, $rgb($evening ? [38, 34, 44] : [150, 120, 92]));
+        imagefilledrectangle($image, 40, 34, $width - 40, 88, $rgb($evening ? [120, 30, 40] : [28, 78, 160]));
+        imagestring($image, 5, 112, 44, 'CAMPUS EVENT', $rgb([255, 255, 255]));
+        imagestring($image, 3, 116, 64, $evening ? 'Thank you!' : 'Welcome, students', $rgb([235, 235, 235]));
+        // by evening, the hall's lights
+        if ($evening) {
+            foreach ([40, 120, 240, 320] as $x) {
+                imagefilledellipse($image, $x, 120, 18, 18, $rgb([255, 214, 120]));
+                imagefilledellipse($image, $x, 120, 40, 40, $rgb([255, 214, 120], 100));
+            }
+        }
+
+        // the student: shirt, neck, head, hair, face
+        $skins = [[241, 204, 170], [224, 172, 128], [198, 142, 100], [160, 108, 72], [120, 80, 56], [232, 190, 150]];
+        $shirts = [[37, 99, 235], [220, 38, 38], [22, 163, 74], [234, 179, 8], [124, 58, 237], [15, 118, 110], [236, 72, 153], [71, 85, 105]];
+        $hairs = [[30, 24, 20], [70, 44, 28], [20, 20, 24], [110, 72, 40]];
+        $skin = $rgb($skins[$figure % count($skins)]);
+        $shirt = $shirts[($figure * 5) % count($shirts)];
+        $hair = $rgb($hairs[$figure % count($hairs)]);
+
+        imagefilledellipse($image, 180, 500, 330, 300, $rgb($shirt));
+        imagefilledpolygon($image, [150, 330, 210, 330, 180, 372], $rgb([(int) ($shirt[0] * 0.7), (int) ($shirt[1] * 0.7), (int) ($shirt[2] * 0.7)]));
+        imagefilledrectangle($image, 158, 290, 202, 340, $skin);
+        imagefilledellipse($image, 180, 228, 128, 152, $hair);
+        imagefilledellipse($image, 180, 240, 112, 138, $skin);
+        // long hair for some, a fringe for the rest
+        if ($figure % 2) {
+            imagefilledrectangle($image, 116, 220, 128, 320, $hair);
+            imagefilledrectangle($image, 232, 220, 244, 320, $hair);
+        }
+        imagefilledellipse($image, 180, 186, 112, 46, $hair);
+        $dark = $rgb([40, 32, 30]);
+        imagefilledellipse($image, 158, 240, 12, 12, $dark);
+        imagefilledellipse($image, 202, 240, 12, 12, $dark);
+        imagesetthickness($image, 3);
+        imagearc($image, 180, 270, 40, 22, 20, 160, $rgb([150, 60, 60]));
+        imagesetthickness($image, 1);
+
+        // the stamp, like the one written on a real photo
+        imagefilledrectangle($image, 14, $height - 44, $width - 14, $height - 14, $rgb([15, 23, 42], 50));
+        imagestring($image, 4, 26, $height - 37, 'Sample photo - '.($evening ? 'Time Out' : 'Time In'), $rgb([255, 255, 255]));
+
+        ob_start();
+        imagejpeg($image, null, 82);
+
+        return (string) ob_get_clean();
     }
 
     private function random(): float

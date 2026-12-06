@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Modules\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Modules\Admin\BackupResource;
 use App\Services\BackupService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,13 +22,7 @@ class BackupController extends Controller
     public function index(): Response
     {
         return Inertia::render('Admin/Backups/Index', [
-            'backups' => $this->backups->all()->map(fn (array $backup) => [
-                'name' => $backup['name'],
-                'size' => $backup['size'],
-                'created_at' => $backup['created_at']->format('M d, Y g:i A'),
-                'created_ago' => $backup['created_at']->diffForHumans(),
-                'contents' => $backup['database_only'] ? 'Database' : 'Database + files',
-            ])->values(),
+            'backups' => BackupResource::many($this->backups->all()),
         ]);
     }
 

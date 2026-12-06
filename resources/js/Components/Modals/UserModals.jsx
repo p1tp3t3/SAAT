@@ -64,7 +64,7 @@ export function UserFormModal({ show, onClose, user = null, roles, programs = []
             <ModalForm onSubmit={submit} noValidate busy={form.processing}>
                 <ModalBody>
                     <Stack spacing={2.5} sx={{ pt: 1 }}>
-                        <UserFields form={form} roles={roles} programs={programs} isEdit={isEdit} showProgram={showProgram} />
+                        <UserFields form={form} roles={roles} programs={programs} isEdit={isEdit} showProgram={showProgram} idNumber={user?.id_number} />
                     </Stack>
                 </ModalBody>
 

@@ -1,4 +1,5 @@
 import BackButton from '@/Components/Buttons/BackButton';
+import GenerateReportButton from '@/Components/Buttons/GenerateReportButton';
 import MetricTile from '@/Components/Cards/MetricTile';
 import BarList from '@/Components/Charts/BarList';
 import { useChartTheme } from '@/Components/Charts/chartSetup';
@@ -43,7 +44,15 @@ export default function Activity({ activity, summary, programBreakdown, days = [
     return (
         <>
             <PageMeta title={`${activity.title} - Analytics`} />
-            <PageHeader title={`${activity.title} - Analytics`} action={<BackButton href={route('admin.activities.show', activity.id)} />} />
+            <PageHeader
+                title={`${activity.title} - Analytics`}
+                action={
+                    <>
+                        <GenerateReportButton href={route('reports.activity.pdf', activity.id)} />
+                        <BackButton href={route('admin.activities.show', activity.id)} />
+                    </>
+                }
+            />
 
             <Box sx={{ mb: 3, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' } }}>
                 {metrics.map(([label, value]) => (

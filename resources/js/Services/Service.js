@@ -1,3 +1,4 @@
+import Payload from '@/Payloads/Payload';
 import { echo, echoIsConfigured } from '@laravel/echo-react';
 import axios from 'axios';
 
@@ -65,8 +66,11 @@ export default class Service {
         return route(name, params);
     }
 
-    /** Sends a request and returns the response body; throws ServiceError. */
+    /** Sends a request and returns the response body; throws ServiceError. A Payload (Payloads/) is sent as its body(). */
     async request(config) {
+        if (config.data instanceof Payload) {
+            config = { ...config, data: config.data.body() };
+        }
         try {
             const response = await Service.http.request(config);
             return response.data;
@@ -80,7 +84,7 @@ export default class Service {
         return this.request({ method: 'get', url: this.url(name, params), params: query, ...config });
     }
 
-    /** POST to a route. data: a plain object or a FormData (for files). */
+    /** POST to a route. data: a plain object, a FormData (for files) or a Payload. */
     sendPostData(name, params = {}, data = {}, config = {}) {
         return this.request({ method: 'post', url: this.url(name, params), data, ...config });
     }

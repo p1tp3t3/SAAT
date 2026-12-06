@@ -50,11 +50,13 @@ class LoginRequest extends FormRequest
     }
 
     /**
-     * Attempt to authenticate the request's credentials.
+     * Attempt to authenticate the request's credentials. administrators: the administrators' sign-in page (only
+     * administrators; it opens during maintenance only); otherwise the usual one, for everyone (closed during
+     * maintenance by BlockDuringMaintenance).
      *
      * @throws ValidationException
      */
-    public function authenticate(): void
+    public function authenticate(bool $administrators = false): void
     {
         $this->ensureIsNotRateLimited();
 
@@ -69,7 +71,7 @@ class LoginRequest extends FormRequest
             // the attempt that reaches the limit locks sign-in for a while: the one failure administrators are notified of
             if (RateLimiter::tooManyAttempts($this->throttleKey(), self::MAX_ATTEMPTS)) {
                 $description = 'Sign-in locked for '.Str::limit((string) $this->string('email'), 120).' after '.self::MAX_ATTEMPTS.' failed attempts';
-                ActivityLog::record($guard->getLastAttempted(), 'auth', 'login.locked', $description);
+                ActivityLog::record($guard->getLastAttempted(), 'auth', 'login.locked', $description, null, ['email' => Str::limit(Str::lower((string) $this->string('email')), 120, '')]);
                 Notifications::signInLocked($description);
             }
 
@@ -80,6 +82,14 @@ class LoginRequest extends FormRequest
 
         // then the account: a deactivated one is refused before it is signed in
         $user = $guard->getLastAttempted();
+
+        // the administrators' page: only administrators (the usual page is for everyone, outside maintenance)
+        $admin = $user->hasRole('Administrator');
+        if ($administrators && ! $admin) {
+            ActivityLog::record($user, 'auth', 'login.refused', 'Sign-in refused: not an administrator (administrators\' sign-in page)');
+
+            throw ValidationException::withMessages(['email' => 'Only administrators can sign in here.']);
+        }
         if (! $user->activate) {
             ActivityLog::record($user, 'auth', 'login.refused', 'Sign-in refused: the account is deactivated');
 
@@ -144,12 +154,24 @@ class LoginRequest extends FormRequest
      */
     public function throttleKey(): string
     {
-        return Str::transliterate(Str::lower($this->string('email')).'|'.$this->ip());
+        return self::accountKey((string) $this->string('email'), (string) $this->ip());
     }
 
     /** The device's key: every failed sign-in from this IP, whatever the email. */
     public function ipThrottleKey(): string
     {
-        return 'login-ip|'.$this->ip();
+        return self::ipKey((string) $this->ip());
+    }
+
+    /** The lock of an email from an IP (also used by the Security Monitor to unlock it). */
+    public static function accountKey(string $email, string $ip): string
+    {
+        return Str::transliterate(Str::lower($email).'|'.$ip);
+    }
+
+    /** The lock of an IP, whatever the email (also used by the Security Monitor). */
+    public static function ipKey(string $ip): string
+    {
+        return 'login-ip|'.$ip;
     }
 }

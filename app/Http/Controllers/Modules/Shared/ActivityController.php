@@ -7,6 +7,7 @@ use App\Http\Requests\Modules\Shared\StoreActivityRequest;
 use App\Http\Requests\Modules\Shared\UpdateActivityRequest;
 use App\Http\Resources\Modules\Shared\ActivityResource;
 use App\Http\Resources\Modules\Shared\AttendanceLogResource;
+use App\Http\Resources\Modules\Shared\CalendarLegendResource;
 use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Models\Activity;
 use App\Models\Attendance;
@@ -74,14 +75,7 @@ class ActivityController extends Controller
             ->filter(fn (string $role) => $byRole->has($role))
             ->map(fn (string $role) => ['key' => $role, 'role' => $role, 'label' => null, 'colors' => $byRole[$role]->map->displayColor()->unique()->values()->all()]);
 
-        $heads = ($byRole['Program Head'] ?? collect())
-            ->map(fn (User $user) => [
-                'key' => 'head-'.$user->id,
-                'role' => 'Program Head',
-                'label' => $user->headedPrograms->pluck('abbreviation')->sort()->implode(', ') ?: null,
-                'colors' => [$user->displayColor()],
-            ])
-            ->sortBy('label');
+        $heads = collect(CalendarLegendResource::many($byRole['Program Head'] ?? collect()))->sortBy('label');
 
         return $legend->concat($heads)->values()->all();
     }
@@ -128,18 +122,19 @@ class ActivityController extends Controller
         $activity = $this->syncStatusBySchedule($activity);
         $activity->load('organizer');
 
-        $attendanceLogs = Attendance::where('activity_id', $activity->id)
-            ->with('user')
-            ->latest('check_in_time')
-            ->get();
+        // the attendance (its count and log): activity organizers and program heads, not administrators
+        $seesAttendance = request()->user()->seesAttendance();
+        $attendanceLogs = $seesAttendance
+            ? Attendance::where('activity_id', $activity->id)->with('user')->latest('check_in_time')->get()
+            : collect();
 
         return Inertia::render('Shared/Activities/Show', [
             'activity' => ActivityResource::one($activity, [
                 'qr_generated' => $this->qrGenerated($activity),
-                'attendances_count' => $activity->attendances()->count(),
+                'attendances_count' => $seesAttendance ? $activity->attendances()->count() : null,
                 'countdown' => $this->countdownText($activity),
             ]),
-            'attendanceLogs' => AttendanceLogResource::many($attendanceLogs),
+            'attendanceLogs' => $seesAttendance ? AttendanceLogResource::many($attendanceLogs) : null,
             'programs' => $this->programOptions(),
             'scheduleActivities' => $this->scheduleActivities($activity->id),
         ]);

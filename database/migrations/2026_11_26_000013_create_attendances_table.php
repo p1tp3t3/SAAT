@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Attendance: a student's Time In / Time Out on a day of an activity (present, late or absent), with where
- * they were and their photos.
+ * they were, their photos, and when they confirmed they are at the activity (ticked before submitting).
  */
 return new class extends Migration
 {
@@ -29,6 +29,9 @@ return new class extends Migration
             // the Time In / Time Out photos' file names (storage)
             $table->string('face_photo')->nullable();
             $table->string('face_photo_out')->nullable();
+            // when the student confirmed (the checkbox under the photo) they are at the activity, at Time In / Time Out
+            $table->dateTime('agreed_at')->nullable();
+            $table->dateTime('agreed_out_at')->nullable();
             $table->dateTime('marked_at')->nullable();
             $table->timestamps();
 

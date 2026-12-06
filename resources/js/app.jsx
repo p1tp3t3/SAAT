@@ -37,7 +37,8 @@ createInertiaApp({
             </AppThemeProvider>,
         );
     },
+    // the bar at the top while a page loads: the main blue, set per theme in app.css (--progress-color)
     progress: {
-        color: '#4B5563',
+        color: 'var(--progress-color)',
     },
 });

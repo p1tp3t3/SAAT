@@ -4,12 +4,12 @@ import { createContext, useCallback, useContext, useState } from 'react';
 const NoticeContext = createContext(null);
 
 /**
- * App-wide pop-up message (bottom right). Wrap the app once (see app.jsx), then:
+ * App-wide pop-up message (top right). Wrap the app once (see app.jsx), then:
  *
  *   const notify = useNotice();
  *   notify('This program is in use.', 'error');
  *
- * severity: success | info | warning | error. options: { position: 'top-right' } (default bottom right).
+ * severity: success | info | warning | error. options: { position: 'bottom-right' } (default top right).
  */
 export default function NoticeProvider({ children }) {
     const [notice, setNotice] = useState(null);

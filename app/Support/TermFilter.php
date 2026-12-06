@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Http\Resources\Modules\Shared\SchoolYearOptionResource;
 use App\Models\Activity;
 use App\Models\Enrollment;
 use App\Models\SchoolYear;
@@ -13,17 +14,41 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * The School Year / Semester dropdowns of the lists (?school_year=<id>, ?semester=<id>): narrows a list to a school
- * year, or one of its semesters. Activities count when one of their days falls in it; students when they are
- * enrolled in it (their enrollment of that semester, or of either semester of the school year).
- * Neither picked: everything, as before.
+ * The period a list or report covers (the School Year / Semester dropdowns, and the report filter's period):
+ * - a school year, or one of its semesters: ?school_year=<id>, ?semester=<id>
+ * - a date range: ?period=dates&date_from=Y-m-d&date_to=Y-m-d (either end may be left open)
+ * Activities count when one of their days falls in it; students when they are enrolled in it (their enrollment of
+ * that semester, of either semester of the school year, or of a semester the date range overlaps).
+ * Nothing picked: everything, as before.
  */
 class TermFilter
 {
-    private function __construct(public ?SchoolYear $schoolYear, public ?Semester $semester) {}
+    private function __construct(public ?SchoolYear $schoolYear, public ?Semester $semester, public ?Carbon $dateFrom = null, public ?Carbon $dateTo = null) {}
 
     public static function fromRequest(Request $request): self
     {
+        // a date range (its school year / semester left out)
+        if ($request->input('period') === 'dates') {
+            $date = function (string $key) use ($request): ?Carbon {
+                $value = (string) $request->input($key, '');
+                if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+                    return null;
+                }
+                try {
+                    return Carbon::createFromFormat('Y-m-d', $value);
+                } catch (\Throwable) {
+                    return null;
+                }
+            };
+            $from = $date('date_from')?->startOfDay();
+            $to = $date('date_to')?->endOfDay();
+            if ($from && $to && $to->lt($from)) {
+                [$from, $to] = [$to->copy()->startOfDay(), $from->copy()->endOfDay()];
+            }
+
+            return new self(null, null, $from, $to);
+        }
+
         $schoolYear = $request->integer('school_year') ? SchoolYear::with('semesters')->find($request->integer('school_year')) : null;
         $semester = $request->integer('semester') ? Semester::with('schoolYear')->find($request->integer('semester')) : null;
 
@@ -37,23 +62,46 @@ class TermFilter
 
     public function active(): bool
     {
-        return $this->schoolYear !== null;
+        return $this->schoolYear !== null || $this->dates();
     }
 
-    /** The first and last day it covers. */
+    /** A date range was picked (not a school year / semester). */
+    public function dates(): bool
+    {
+        return $this->dateFrom !== null || $this->dateTo !== null;
+    }
+
+    /** The first and last day it covers (an open end of a date range: null). */
     public function from(): ?Carbon
     {
-        return ($this->semester ?? $this->schoolYear)?->start_date?->copy()->startOfDay();
+        return $this->dates() ? $this->dateFrom?->copy() : ($this->semester ?? $this->schoolYear)?->start_date?->copy()->startOfDay();
     }
 
     public function to(): ?Carbon
     {
-        return ($this->semester ?? $this->schoolYear)?->end_date?->copy()->endOfDay();
+        return $this->dates() ? $this->dateTo?->copy() : ($this->semester ?? $this->schoolYear)?->end_date?->copy()->endOfDay();
     }
 
-    /** The semesters it covers (the one picked, or every semester of the school year). */
+    /** How to name it: "1st Semester, SY 2026-2027", "SY 2026-2027", "Aug 01, 2026 - Aug 31, 2026", or null. */
+    public function label(): ?string
+    {
+        if ($this->dates()) {
+            return ($this->dateFrom?->format('M d, Y') ?? 'The beginning').' - '.($this->dateTo?->format('M d, Y') ?? 'today');
+        }
+
+        return $this->semester ? $this->semester->label() : ($this->schoolYear ? 'SY '.$this->schoolYear->name : null);
+    }
+
+    /** The semesters it covers (the one picked, every semester of the school year, or those the date range overlaps). */
     public function semesterIds(): array
     {
+        if ($this->dates()) {
+            return Semester::query()
+                ->when($this->dateTo, fn ($query, $to) => $query->whereDate('start_date', '<=', $to->toDateString()))
+                ->when($this->dateFrom, fn ($query, $from) => $query->whereDate('end_date', '>=', $from->toDateString()))
+                ->pluck('id')
+                ->all();
+        }
         if ($this->semester) {
             return [$this->semester->id];
         }
@@ -65,8 +113,8 @@ class TermFilter
     public function activities(Builder $query): Builder
     {
         return $query->when($this->active(), fn ($activities) => $activities->whereHas('schedules', fn ($days) => $days
-            ->whereDate('date', '>=', $this->from()->toDateString())
-            ->whereDate('date', '<=', $this->to()->toDateString())));
+            ->when($this->from(), fn ($days, $from) => $days->whereDate('date', '>=', $from->toDateString()))
+            ->when($this->to(), fn ($days, $to) => $days->whereDate('date', '<=', $to->toDateString()))));
     }
 
     /** Activities with a day in it (a loaded list: their schedules loaded). */
@@ -75,8 +123,8 @@ class TermFilter
         if (! $this->active()) {
             return $activities;
         }
-        $from = $this->from()->toDateString();
-        $to = $this->to()->toDateString();
+        $from = $this->from()?->toDateString() ?? '0000-00-00';
+        $to = $this->to()?->toDateString() ?? '9999-12-31';
 
         return $activities->filter(fn (Activity $activity) => collect($activity->dayDates())->contains(fn (string $date) => $date >= $from && $date <= $to))->values();
     }
@@ -120,28 +168,26 @@ class TermFilter
     public function attendances(Builder $query): Builder
     {
         return $query->when($this->active(), fn ($attendances) => $attendances
-            ->where('check_in_time', '>=', $this->from())
-            ->where('check_in_time', '<=', $this->to()));
+            ->when($this->from(), fn ($query, $from) => $query->where('check_in_time', '>=', $from))
+            ->when($this->to(), fn ($query, $to) => $query->where('check_in_time', '<=', $to)));
     }
 
     /**
      * For the page: every school year with its semesters (newest first), and what is picked:
-     * ['schoolYears' => [{ id, name, semesters: [{ id, label }] }], 'selectedSchoolYear' => ?id, 'selectedSemester' => ?id].
+     * ['schoolYears' => [{ id, name, semesters: [{ id, label }] }], 'selectedSchoolYear' => ?id, 'selectedSemester' => ?id,
+     *  'selectedPeriod' => 'term'|'dates', 'selectedDateFrom' => ?Y-m-d, 'selectedDateTo' => ?Y-m-d].
      */
     public function props(): array
     {
         return [
-            'schoolYears' => SchoolYear::with(['semesters' => fn ($semesters) => $semesters->orderBy('start_date')])
-                ->orderByDesc('start_date')
-                ->get()
-                ->map(fn (SchoolYear $year) => [
-                    'id' => $year->id,
-                    'name' => 'SY '.$year->name,
-                    'semesters' => $year->semesters->map(fn (Semester $semester) => ['id' => $semester->id, 'label' => $semester->termLabel()])->values(),
-                ])
-                ->values(),
+            'schoolYears' => SchoolYearOptionResource::many(
+                SchoolYear::with(['semesters' => fn ($semesters) => $semesters->orderBy('start_date')])->orderByDesc('start_date')->get()
+            ),
             'selectedSchoolYear' => $this->schoolYear?->id,
             'selectedSemester' => $this->semester?->id,
+            'selectedPeriod' => $this->dates() ? 'dates' : 'term',
+            'selectedDateFrom' => $this->dateFrom?->toDateString(),
+            'selectedDateTo' => $this->dateTo?->toDateString(),
         ];
     }
 }

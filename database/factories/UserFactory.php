@@ -108,6 +108,11 @@ class UserFactory extends Factory
         return $this->withRole('Activity Organizer', 'Activity Organizer');
     }
 
+    public function programHead(): static
+    {
+        return $this->withRole('Program Head', 'Program Head');
+    }
+
     public function participant(): static
     {
         return $this->withRole('Participant', 'Participant');

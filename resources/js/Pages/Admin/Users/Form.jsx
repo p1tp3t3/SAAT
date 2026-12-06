@@ -45,17 +45,21 @@ export default function Form({ user, roles, programs }) {
             <PageHeader
                 title={isEdit ? `${user.name} - Edit` : 'Create New User'}
                 subtitle={isEdit ? user.email : 'Add a new user to the system'}
-                action={<BackButton href={isEdit ? route('admin.users.show', user.id) : route('admin.users.index')} />}
+                action={<BackButton href={isEdit && user.has_page !== false ? route('admin.users.show', user.id) : route('admin.users.index')} />}
             />
 
             <ContentCard maxWidth={672} component="form" onSubmit={submit} noValidate busy={form.processing}>
                 <Stack spacing={3}>
-                    <UserFields form={form} roles={roles} programs={programs} isEdit={isEdit} />
+                    <UserFields form={form} roles={roles} programs={programs} isEdit={isEdit} idNumber={user?.id_number} />
                     <Stack direction="row" spacing={2}>
                         <PrimaryButton type="submit" size="large" loading={form.processing} loadingText={isEdit ? 'Updating...' : 'Creating...'}>
                             {isEdit ? 'Update User' : 'Create User'}
                         </PrimaryButton>
-                        <SecondaryButton size="large" href={isEdit ? route('admin.users.show', user.id) : route('admin.users.index')} disabled={form.processing}>
+                        <SecondaryButton
+                            size="large"
+                            href={isEdit && user.has_page !== false ? route('admin.users.show', user.id) : route('admin.users.index')}
+                            disabled={form.processing}
+                        >
                             Cancel
                         </SecondaryButton>
                     </Stack>

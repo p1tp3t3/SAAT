@@ -4,11 +4,12 @@ namespace App\Http\Controllers\Modules\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Admin\RevokeUserSessionsRequest;
+use App\Http\Resources\Modules\Admin\SessionResource;
 use App\Models\User;
+use App\Support\ActivityLog;
 use App\Support\UserSessions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -25,21 +26,7 @@ class SessionController extends Controller
 
         $rows = $sessions
             ->filter(fn ($session) => ($user = $users->get($session->user_id)) && UserSessions::limitedToOneDevice($user))
-            ->map(function ($session) use ($users) {
-                $user = $users->get($session->user_id);
-
-                return [
-                    // never the session id itself (it signs the device in)
-                    'id' => substr(hash('sha256', $session->id), 0, 16),
-                    'user' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'program' => $user->userProgram?->program?->abbreviation],
-                    'device' => UserSessions::device($session->user_agent),
-                    'ip_address' => $session->ip_address,
-                    'last_active' => Carbon::createFromTimestamp($session->last_activity)->diffForHumans(),
-                    // unused for the session lifetime, it ends (and the participant can sign in elsewhere)
-                    'expires_at' => ($expires = Carbon::createFromTimestamp($session->last_activity)->addMinutes((int) config('session.lifetime', 120))->timezone(config('app.timezone')))->format('M d, Y g:i A'),
-                    'expires_in' => $expires->diffForHumans(),
-                ];
-            })
+            ->map(fn ($session) => SessionResource::one($session, $users->get($session->user_id)))
             ->values();
 
         return Inertia::render('Admin/Sessions/Index', [
@@ -47,11 +34,17 @@ class SessionController extends Controller
         ]);
     }
 
-    /** Signs the participant out of every device. */
+    /**
+     * Signs the participant out of every device. The ended sessions are gone from the sessions table afterwards:
+     * their device, IP address and user agent are kept in the log entry of the sign-out (ActivityLog::details).
+     */
     public function destroy(RevokeUserSessionsRequest $request, User $user): RedirectResponse|JsonResponse
     {
-        UserSessions::revoke($user);
+        $ended = UserSessions::revoke($user);
+        ActivityLog::details(['devices' => $ended]);
 
-        return $this->done(back(), "{$user->name} was signed out. They can now sign in on their new device.");
+        $from = $ended ? ' of '.UserSessions::describe($ended) : '';
+
+        return $this->done(back(), "{$user->name} was signed out{$from}. They can now sign in on their new device.");
     }
 }

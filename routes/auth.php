@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\AdminLoginController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ConfirmablePasswordController;
 use App\Http\Controllers\Auth\EmailVerificationNotificationController;
@@ -19,6 +20,11 @@ Route::middleware('guest')->group(function () {
     Route::post('login', [AuthenticatedSessionController::class, 'store'])
         ->middleware('throttle:login')
         ->name('login.store');
+
+    // the administrators' sign-in page: the key in the address is checked against ADMIN_LOGIN_PASSWORD (hashed);
+    // open during maintenance (App\Http\Middleware\BlockDuringMaintenance)
+    Route::get('admin/login/{password}', [AdminLoginController::class, 'create'])->name('admin.login');
+    Route::post('admin/login/{password}', [AdminLoginController::class, 'store'])->middleware('throttle:login')->name('admin.login.store');
 
     Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
         ->name('password.request');

@@ -1,4 +1,5 @@
 import StatCard from '@/Components/Cards/StatCard';
+import ReportFilterBar from '@/Components/Forms/ReportFilterBar';
 import RollingAverageTable from '@/Components/Lists/RollingAverageTable';
 import ValueList from '@/Components/Lists/ValueList';
 import PageHeader from '@/Components/Others/PageHeader';
@@ -9,19 +10,21 @@ import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 
 /**
- * Reports overview: totals, the rolling average analysis of the participants, recent and top activities.
+ * Reports overview: totals, the rolling average analysis of the participants, recent and top activities, in the period
+ * and for the program picked in the filter bar.
  */
-export default function Summary({ totals, recentActivities, topActivities, analyses, rollingWindow }) {
+export default function Summary({ totals, recentActivities, topActivities, analyses, rollingWindow, programs, filters, ...term }) {
     const analyzed = analyses.length;
     return (
         <>
             <PageMeta title="Reports - Summary" />
-            <PageHeader title="Reports" subtitle="System statistics and analytics" />
+            <PageHeader title="Reports - Summary" subtitle="System statistics and analytics" />
 
-            <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(5, minmax(0, 1fr))' } }}>
+            <ReportFilterBar {...term} programs={programs} selectedProgram={filters.program_id ?? null} />
+
+            <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' } }}>
                 <StatCard label="Activities" value={totals.activities} icon="calendar" description="All activities" />
                 <StatCard label="Active" value={totals.active} icon="play" description="Activities running now" />
-                <StatCard label="Users" value={totals.users} icon="users" description="All accounts" />
                 <StatCard label="Participations" value={totals.participations} icon="group" description="Check-ins (present)" />
                 <StatCard label="Attendances" value={totals.attendances} icon="checkCircle" description="Time In records" />
             </Box>

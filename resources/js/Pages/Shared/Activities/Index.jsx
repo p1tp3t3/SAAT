@@ -16,7 +16,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { useState } from 'react';
 
 export default function Index({ activities, scheduleActivities, programs, legend = [], view = 'active', archivedCount = 0, schoolYears, selectedSchoolYear, selectedSemester }) {
-    const { errors } = usePage().props;
+    const { errors, auth } = usePage().props;
     // Reopen the create modal when the server rejected a submission.
     const [modal, setModal] = useState(() => (Object.keys(errors).length ? { activity: null } : null));
     const [deleting, setDeleting] = useState(null);
@@ -83,7 +83,14 @@ export default function Index({ activities, scheduleActivities, programs, legend
             {display === 'calendar' ? (
                 <ActivityCalendar list={activities} legend={legend} filter={termFilter} onPickDate={view === 'archived' ? null : (date) => setModal({ activity: null, date })} />
             ) : (
-                <ActivityTable list={activities} archived={view === 'archived'} filter={termFilter} onEdit={(activity) => setModal({ activity })} onDelete={setDeleting} />
+                <ActivityTable
+                    list={activities}
+                    archived={view === 'archived'}
+                    showAttended={!auth?.user?.is_admin}
+                    filter={termFilter}
+                    onEdit={(activity) => setModal({ activity })}
+                    onDelete={setDeleting}
+                />
             )}
 
             <ActivityListModal

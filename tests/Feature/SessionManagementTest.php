@@ -55,6 +55,13 @@ it('signs a participant in on one device only, and lets the administrator sign t
     expect(DB::table('sessions')->where('user_id', $this->participant->id)->exists())->toBeFalse()
         ->and(ActivityLog::where('action', 'admin.sessions.destroy')->exists())->toBeTrue();
 
+    // the ended session is gone from the sessions table, but its device stays in the sign-out's log entry
+    $log = ActivityLog::where('action', 'admin.sessions.destroy')->latest('id')->first();
+    expect($log->properties['devices'])->toHaveCount(1)
+        ->and($log->properties['devices'][0])->toMatchArray(['device' => 'Chrome on Android', 'ip_address' => '10.0.0.7'])
+        ->and($log->properties['devices'][0]['user_agent'])->toContain('Android 14')
+        ->and($log->properties['result'])->toContain('Chrome on Android (10.0.0.7)');
+
     // nothing left to revoke (checked in the request)
     $this->actingAs($this->admin)->deleteJson(route('admin.sessions.destroy', $this->participant))
         ->assertUnprocessable()->assertJsonValidationErrors('user');

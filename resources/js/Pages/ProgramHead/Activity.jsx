@@ -1,5 +1,6 @@
 import ProgramRosterTable from '@/Components/Lists/ProgramRosterTable';
 import BackButton from '@/Components/Buttons/BackButton';
+import GenerateReportButton from '@/Components/Buttons/GenerateReportButton';
 import StatCard from '@/Components/Cards/StatCard';
 import { programLabel } from '@/Components/Inputs/ProgramPicker';
 import PageHeader from '@/Components/Others/PageHeader';
@@ -40,6 +41,7 @@ export default function Activity({ programs, selectedProgram, activity, stats, r
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                         {live && <StatusChip label={`Live · updates every ${LIVE_REFRESH}s`} tone="success" />}
                         <StatusChip status={activity.status} />
+                        <GenerateReportButton href={route('reports.activity.pdf', activity.id)} />
                         <BackButton href={route('program-head.attendance', query)} />
                     </Stack>
                 }

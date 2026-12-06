@@ -113,7 +113,8 @@ function LineField({ id, label, error, icon: FieldIcon, end, value, onFocus, onB
     );
 }
 
-export default function Login({ status, canResetPassword }) {
+/** The sign-in page; adminKey: the administrators' own (/admin/login/{key}), where only they sign in. */
+export default function Login({ status, canResetPassword, adminKey = null }) {
     const { data, setData, errors, setError, clearErrors, reset } = useForm({
         email: '',
         password: '',
@@ -139,7 +140,7 @@ export default function Login({ status, canResetPassword }) {
         setProcessing(true);
         clearErrors();
         try {
-            const result = await authService.login(data);
+            const result = await authService.login(data, adminKey);
             notify(result.message, 'success', { position: 'top-right' });
             setTimeout(() => router.visit(result.redirect), SUCCESS_DELAY_MS);
         } catch (error) {
@@ -156,10 +157,14 @@ export default function Login({ status, canResetPassword }) {
     return (
         <>
             <PageMeta
-                title="Login"
-                heading="Attendance records for every school activity"
-                blurb="Participants check in by scanning the activity's QR code. Activity organizers, program heads and administrators review attendance and reports in one system."
-                formTitle="Sign in to your account"
+                title={adminKey ? 'Administrator Login' : 'Login'}
+                heading={adminKey ? 'Administrator sign-in' : 'Attendance records for every school activity'}
+                blurb={
+                    adminKey
+                        ? 'For administrators only. This page stays open during maintenance.'
+                        : "Participants check in by scanning the activity's QR code. Activity organizers, program heads and administrators review attendance and reports in one system."
+                }
+                formTitle={adminKey ? 'Sign in as an administrator' : 'Sign in to your account'}
             />
             {/* errors show under their fields */}
             {status && (

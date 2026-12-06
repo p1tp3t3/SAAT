@@ -23,8 +23,9 @@ export const nameData = (user) => ({ first_name: user?.first_name ?? '', middle_
 /** The frontend checks of the user form (the same fields the form shows as required). */
 export const userRules = (data, { isEdit = false, showProgram = true } = {}) => ({
     role: required('role'),
-    first_name: required('first name'),
-    last_name: required('last name'),
+    // the name is set when the account is created and cannot be edited
+    first_name: !isEdit && required('first name'),
+    last_name: !isEdit && required('last name'),
     email: email(),
     program_ids: data.role === 'Program Head' && required('programs'),
     program_id: showProgram && data.role === 'Participant' && required('program'),
@@ -52,7 +53,10 @@ function Section({ title, children }) {
  * (saved as their enrollment in the current semester).
  * isEdit: the password may be left blank. showProgram: hide the single program select (keeps the current one).
  */
-export default function UserFields({ form, roles, programs = [], isEdit = false, showProgram = true, autoFocus = true }) {
+export default function UserFields({ form, roles, programs = [], isEdit = false, showProgram = true, autoFocus = true, idNumber = null }) {
+    // editing: the name and the ID number are shown but cannot be changed
+    const locked = isEdit;
+
     const set = (key) => (event) => form.setData(key, event.target.value);
     const isHead = form.data.role === 'Program Head';
     // only a participant has a program (and a year level); administrators and activity organizers have none
@@ -96,13 +100,15 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
     return (
         <Stack spacing={3}>
             <Section title="Account">
+                {isEdit && idNumber && <TextInput id="userIdNumber" label="ID Number" value={idNumber} disabled helperText="The ID number cannot be edited." />}
                 <Box sx={row}>
                     <TextInput
                         id="userFirstName"
                         label="First Name"
-                        required
+                        required={!locked}
+                        disabled={locked}
                         autoComplete="given-name"
-                        isFocused={autoFocus}
+                        isFocused={autoFocus && !locked}
                         value={form.data.first_name}
                         onChange={set('first_name')}
                         error={form.errors.first_name}
@@ -110,6 +116,7 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
                     <TextInput
                         id="userMiddleName"
                         label="Middle Name"
+                        disabled={locked}
                         autoComplete="additional-name"
                         value={form.data.middle_name}
                         onChange={set('middle_name')}
@@ -120,7 +127,8 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
                     <TextInput
                         id="userLastName"
                         label="Last Name"
-                        required
+                        required={!locked}
+                        disabled={locked}
                         autoComplete="family-name"
                         value={form.data.last_name}
                         onChange={set('last_name')}
@@ -129,14 +137,29 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
                     <TextInput
                         id="userSuffix"
                         label="Suffix"
-                        placeholder="e.g. Jr., III"
+                        placeholder={locked ? undefined : 'e.g. Jr., III'}
+                        disabled={locked}
                         autoComplete="honorific-suffix"
                         value={form.data.suffix}
                         onChange={set('suffix')}
                         error={form.errors.suffix}
                     />
                 </Box>
-                <TextInput id="userEmail" label="Email Address" type="email" required value={form.data.email} onChange={set('email')} error={form.errors.email} />
+                {locked && (
+                    <Typography variant="caption" sx={{ color: 'text.secondary', mt: '4px !important' }}>
+                        The name cannot be edited.
+                    </Typography>
+                )}
+                <TextInput
+                    id="userEmail"
+                    label="Email Address"
+                    type="email"
+                    required
+                    isFocused={autoFocus && locked}
+                    value={form.data.email}
+                    onChange={set('email')}
+                    error={form.errors.email}
+                />
             </Section>
 
             <Section title="Access">

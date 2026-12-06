@@ -6,6 +6,7 @@ import {
     Mail,
     Phone,
     RotateCcw,
+    Funnel,
     Archive,
     ArrowLeft,
     Bell,
@@ -59,6 +60,9 @@ import {
     UsersRound,
     X,
     Zap,
+    Ban,
+    ShieldAlert,
+    ShieldCheck,
 } from 'lucide-react';
 
 /**
@@ -120,12 +124,17 @@ const icons = {
     mail: Mail,
     phone: Phone,
     restore: RotateCcw,
+    filter: Funnel,
+    reset: RotateCcw,
     image: Image,
     inbox: Inbox,
     clipboard: ClipboardList,
     menu: Menu,
     sun: Sun,
     moon: Moon,
+    shield: ShieldCheck,
+    shieldAlert: ShieldAlert,
+    ban: Ban,
 };
 
 export default function Icon({ name, className = 'w-5 h-5', strokeWidth = 2 }) {

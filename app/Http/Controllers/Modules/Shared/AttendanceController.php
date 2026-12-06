@@ -29,6 +29,8 @@ class AttendanceController extends Controller
     public function updates(Activity $activity): JsonResponse
     {
         $this->authorizeActivityView($activity);
+        // administrators do not see attendance
+        abort_unless(request()->user()->seesAttendance(), 403);
 
         $attendances = Attendance::query()
             ->where('activity_id', $activity->id)
@@ -47,6 +49,7 @@ class AttendanceController extends Controller
     public function photo(Activity $activity, Attendance $attendance, string $type = 'in')
     {
         $this->authorizeActivityView($activity);
+        abort_unless(request()->user()->seesAttendance(), 403);
         abort_unless((int) $attendance->activity_id === (int) $activity->id, 404);
 
         return $this->attendancePhoto($attendance, $type);
@@ -226,6 +229,12 @@ class AttendanceController extends Controller
             return response()->json(['message' => 'A face photo is required before attendance can be recorded.'], 422);
         }
 
+        // and the student confirms they are at the activity (the checkbox under the photo)
+        $agreed = $isSelf && $request->boolean('agreed');
+        if ($isSelf && $authenticatedUser->hasRole('Participant') && ! $agreed) {
+            return response()->json(['message' => 'Confirm that you are at the activity before submitting your attendance.'], 422);
+        }
+
         $facePhotoPath = null;
         if ($request->hasFile('face_photo') && $isSelf) {
             // the file goes in attendance-photos/; only its name is saved
@@ -259,6 +268,9 @@ class AttendanceController extends Controller
             if ($facePhotoPath) {
                 $attendance->face_photo = basename($facePhotoPath);
             }
+            if ($agreed) {
+                $attendance->agreed_at = $now;
+            }
         } else {
             $attendance->fill([
                 'check_out_time' => $now,
@@ -269,6 +281,9 @@ class AttendanceController extends Controller
 
             if ($facePhotoPath) {
                 $attendance->face_photo_out = basename($facePhotoPath);
+            }
+            if ($agreed) {
+                $attendance->agreed_out_at = $now;
             }
         }
 
