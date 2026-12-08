@@ -31,6 +31,8 @@ class AttendanceLogResource extends Resource
             // the activity day the record is for (an activity of several days has one record per day)
             'day' => $this->attendance_date?->format('D, M d'),
             'date' => $this->attendance_date?->format('Y-m-d'),
+            // the day's time slot (a schedule day's slot)
+            'slot' => $this->slot(),
             'check_in_time' => Present::date($this->check_in_time, 'g:i A') ?? '—',
             'check_out_time' => Present::date($this->check_out_time, 'g:i A') ?? '—',
             'check_in_full' => Present::date($this->check_in_time, 'M d, Y g:i A') ?? '—',

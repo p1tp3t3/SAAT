@@ -61,7 +61,7 @@ trait ManagesActivities
     {
         $activities = Activity::query()
             ->select(['id', 'title', 'program_scope', 'year_levels'])
-            ->with('programs:id')
+            ->with('programs:id,abbreviation')
             ->notArchived()
             ->scheduled()
             ->when($excludingActivityId !== null, fn ($query) => $query->where('id', '!=', $excludingActivityId))

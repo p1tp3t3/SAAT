@@ -154,24 +154,12 @@ class LoginRequest extends FormRequest
      */
     public function throttleKey(): string
     {
-        return self::accountKey((string) $this->string('email'), (string) $this->ip());
+        return Str::transliterate(Str::lower((string) $this->string('email')).'|'.$this->ip());
     }
 
     /** The device's key: every failed sign-in from this IP, whatever the email. */
     public function ipThrottleKey(): string
     {
-        return self::ipKey((string) $this->ip());
-    }
-
-    /** The lock of an email from an IP (also used by the Security Monitor to unlock it). */
-    public static function accountKey(string $email, string $ip): string
-    {
-        return Str::transliterate(Str::lower($email).'|'.$ip);
-    }
-
-    /** The lock of an IP, whatever the email (also used by the Security Monitor). */
-    public static function ipKey(string $ip): string
-    {
-        return 'login-ip|'.$ip;
+        return 'login-ip|'.$this->ip();
     }
 }

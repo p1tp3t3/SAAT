@@ -14,7 +14,7 @@ export { targetLabel, ucfirst } from '@/utils/format';
  */
 export function ActivityListModal({ show, onClose, activity, programs, scheduleActivities, initialDate = null }) {
     return (
-        <DialogShell show={show} onClose={onClose} fixedHeight={860} labelledBy="activityModalTitle">
+        <DialogShell show={show} onClose={onClose} maxWidth="lg" fixedHeight={1000} labelledBy="activityModalTitle">
             {/* key remounts the wizard so each opening starts fresh */}
             <ActivityWizard
                 key={activity?.id ?? `new-${initialDate ?? ''}`}
@@ -37,7 +37,7 @@ export function ActivityListModal({ show, onClose, activity, programs, scheduleA
  */
 export function ActivityEditModal({ show, onClose, activity, programs, scheduleActivities }) {
     return (
-        <DialogShell show={show} onClose={onClose} fixedHeight={860} labelledBy="activityEditModalTitle">
+        <DialogShell show={show} onClose={onClose} maxWidth="lg" fixedHeight={1000} labelledBy="activityEditModalTitle">
             <ActivityWizard
                 activity={activity}
                 programs={programs}

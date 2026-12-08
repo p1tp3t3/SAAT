@@ -13,7 +13,8 @@ class DatabaseSeeder extends Seeder
 
     /**
      * Roles and programs first: the demo accounts use them. Then the test data (100 students, 26 activities and
-     * their attendance, 100 activity log entries, the Security Monitor's events and blocked IP addresses, saved report filters), except in tests, which expect an empty system.
+     * their attendance, 100 activity log entries, saved report filters), except in tests, which expect an empty
+     * system.
      */
     public function run(): void
     {
@@ -30,9 +31,8 @@ class DatabaseSeeder extends Seeder
         if (! app()->environment('testing')) {
             // StudentAttendanceSeeder runs StudentSeeder and ActivitySeeder first
             $this->call(StudentAttendanceSeeder::class);
-            // 100 entries of the activity log, the last day's sign-in and security events and the blocked IP
-            // addresses (Security Monitor), and saved report filters for the demo staff accounts
-            $this->call([ActivityLogSeeder::class, SecurityMonitorSeeder::class, BlockedIpSeeder::class, ReportFilterSeeder::class]);
+            // 100 entries of the activity log, and saved report filters for the demo staff accounts
+            $this->call([ActivityLogSeeder::class, ReportFilterSeeder::class]);
         }
     }
 

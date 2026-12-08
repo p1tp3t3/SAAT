@@ -50,7 +50,7 @@ class RecordReportController extends Controller
             'log' => AttendanceLog::forUser($user),
             // each check-in's photos (Time In, Time Out), small, by record id
             'photos' => Attendance::where('user_id', $user->id)->get()->mapWithKeys(fn (Attendance $attendance) => [
-                $attendance->id => array_values(array_filter([PdfPhoto::thumb($attendance), PdfPhoto::thumb($attendance, 'out')])),
+                $attendance->id => ['Time In' => PdfPhoto::thumb($attendance), 'Time Out' => PdfPhoto::thumb($attendance, 'out')],
             ])->all(),
         ]);
     }
@@ -78,22 +78,26 @@ class RecordReportController extends Controller
             ->whereIn('user_id', $students->pluck('id'))
             ->orderBy('check_in_time')
             ->get();
+        // (those of the days they are a participant of)
+        $byId = $students->keyBy('id');
+        $attendances = $attendances->filter(fn (Attendance $item) => $activity->expects($byId[$item->user_id], $item->slot()))->values();
 
         $days = $activity->days()->values();
         $held = $activity->endedDays();
         $rate = fn (int $attended, int $expected) => $expected ? round(min(100, $attended / $expected * 100), 1).'%' : '—';
 
-        $byDay = $days->map(function (ActivitySchedule $day, int $index) use ($students, $attendances, $held, $rate) {
+        $byDay = $days->map(function (ActivitySchedule $day) use ($activity, $students, $attendances, $held, $rate) {
             $ended = $held->contains(fn ($item) => $item->id === $day->id);
-            $records = $attendances->filter(fn (Attendance $item) => $item->dayDate() === $day->dateString());
+            $records = $attendances->filter(fn (Attendance $item) => $item->slot() === $day->slot());
             $attended = $records->whereIn('status', Attendance::ATTENDED)->count();
-            $expected = $ended ? $students->count() : 0;
+            $expected = $ended ? $students->filter(fn (User $student) => $activity->isEligibleOn($student, $day))->count() : 0;
 
             return [
-                'label' => 'Day '.($index + 1),
+                'label' => $activity->dayName($day),
                 'date' => $day->date->format('D, M d, Y'),
                 'time' => $day->starts_at->format('g:i A').' - '.$day->ends_at->format('g:i A'),
                 'location' => $day->location,
+                'audience' => $activity->audienceLabel($day),
                 'status' => ucfirst($day->status),
                 'expected' => $ended ? $expected : '—',
                 'attended' => $attended,
@@ -103,22 +107,23 @@ class RecordReportController extends Controller
         });
 
         $byProgram = $students->groupBy(fn (User $student) => $student->program?->abbreviation ?? 'No program')
-            ->map(function ($group, $program) use ($attendances, $held, $rate) {
+            ->map(function ($group, $program) use ($activity, $attendances, $rate) {
                 $attended = $attendances->whereIn('user_id', $group->pluck('id'))->whereIn('status', Attendance::ATTENDED)->count();
-                $expected = $group->count() * $held->count();
+                $expected = $group->sum(fn (User $student) => $activity->endedDaysFor($student)->count());
 
                 return ['program' => $program, 'students' => $group->count(), 'expected' => $expected, 'attended' => $attended, 'rate' => $rate($attended, $expected)];
             })
             ->sortKeys()
             ->values();
 
-        $expected = $students->count() * $held->count();
+        $expected = $students->sum(fn (User $student) => $activity->endedDaysFor($student)->count());
         $attended = $attendances->whereIn('status', Attendance::ATTENDED)->count();
 
         return $this->pdf($request, 'reports.activity', 'activity_report_'.$activity->id, [
             'activity' => $activity,
-            'audience' => ($activity->program_scope === 'specific' ? $activity->programs->pluck('abbreviation')->implode(', ') : 'Every program')
-                .' · '.($activity->yearLevels() ? collect($activity->yearLevels())->map(fn ($level) => Enrollment::yearLevelLabel($level))->implode(', ') : 'every year level'),
+            // with participants per day, they are in the table of the days
+            'separateAudiences' => $days->count() > 1 && $activity->hasSeparateAudiences(),
+            'audience' => $days->count() > 1 && $activity->hasSeparateAudiences() ? 'Different participants each '.(count($activity->dayDates()) > 1 ? 'day' : 'time slot').' (see By Day)' : $activity->audienceLabel(),
             'scope' => $headOnly ? 'Students of '.$viewer->headedPrograms()->pluck('abbreviation')->implode(', ') : 'Every student it is open to',
             'totals' => [
                 'students' => $students->count(),
@@ -132,6 +137,7 @@ class RecordReportController extends Controller
             'byProgram' => $byProgram,
             'attendances' => $attendances,
             'days' => $days,
+            'dateCount' => count($activity->dayDates()),
         ]);
     }
 

@@ -86,6 +86,11 @@ class StudentAttendanceSeeder extends Seeder
 
                 // each day is its own check-in
                 foreach ($activity->days() as $day) {
+                    // (the day can have its own participants)
+                    if (! $activity->isEligibleOn($student, $day)) {
+                        continue;
+                    }
+
                     $chance = $this->clamp($habit + ($streak >= 2 ? self::AFTER_TWO_ABSENCES : ($streak === 1 ? self::AFTER_ONE_ABSENCE : 0)));
                     $habit = $this->clamp($habit + $drift);
 
@@ -128,6 +133,7 @@ class StudentAttendanceSeeder extends Seeder
             'activity_id' => $activity->id,
             'user_id' => $student->id,
             'attendance_date' => $day->dateString(),
+            'session' => $day->session,
             'check_in_time' => $checkIn,
             'check_out_time' => $checkOut,
             // late when more than 15 minutes after the start (the same rule as a real Time In)

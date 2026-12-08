@@ -28,7 +28,7 @@ function groupByActivity(list) {
     });
 
     return [...groups.values()]
-        .map((group) => ({ ...group, records: [...group.records].sort((a, b) => String(a.date_value).localeCompare(String(b.date_value))) }))
+        .map((group) => ({ ...group, records: [...group.records].sort((a, b) => a.sort_value - b.sort_value) }))
         .sort((a, b) => String(b.records[b.records.length - 1].date_value).localeCompare(String(a.records[a.records.length - 1].date_value)));
 }
 
@@ -179,7 +179,11 @@ export default function StudentAttendanceLog({ list, title = 'Attendance Log', s
                                 <ListItemButton divider onClick={() => toggle(group.key)} aria-expanded={expanded} sx={{ px: { xs: 2, sm: 3 }, py: 1.25, gap: 2 }}>
                                     <ListItemText
                                         primary={group.title}
-                                        secondary={`${group.records.length} days · ${first.date} – ${last.date}`}
+                                        secondary={
+                                            first.date === last.date
+                                                ? `${group.records.length} time slots · ${first.date}`
+                                                : `${new Set(group.records.map((record) => record.date_value)).size} days · ${first.date} – ${last.date}`
+                                        }
                                         slotProps={{ primary: { sx: { fontWeight: 600 } } }}
                                     />
                                     <StatusChip label={late ? `${group.records.length - late} present · ${late} late` : 'Present'} tone={late ? 'warning' : 'success'} />
@@ -201,7 +205,7 @@ export default function StudentAttendanceLog({ list, title = 'Attendance Log', s
                                                 secondaryAction={<RecordActions record={record} onLocate={setLocated} activityHref={activityHref} />}
                                             >
                                                 <ListItemText
-                                                    primary={`Day ${index + 1} · ${record.date}`}
+                                                    primary={`${record.day_label ?? `Day ${index + 1}`} · ${record.date}`}
                                                     secondary={[record.location, details(record)].filter(Boolean).join(' · ')}
                                                     slotProps={{ primary: { sx: { fontSize: '0.875rem', fontWeight: 500 } } }}
                                                     sx={{ pr: 16 }}

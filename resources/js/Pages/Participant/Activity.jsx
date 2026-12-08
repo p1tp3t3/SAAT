@@ -18,6 +18,7 @@ import Typography from '@mui/material/Typography';
 import { attendanceService } from '@/Services/Attendance/AttendanceService';
 import { playBeep } from '@/utils/sound';
 import { bestPosition, distanceInMeters, formatDistance, geofenceStatus, locationVerdict } from '@/utils/geo';
+import { datesOf, differs, eachDay } from '@/utils/schedule';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 // ServiceError already carries the server's action / distance message.
@@ -47,6 +48,22 @@ function NoImage({ icon, text }) {
 }
 
 /**
+ * Takes the QR's scan and code out of the address bar (the code is already read), so it is not shown, shared or
+ * kept in the history. Inertia's own record of the page's address is updated with it.
+ */
+function removeQrFromAddress() {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('code') && !url.searchParams.has('scan')) {
+        return;
+    }
+    url.searchParams.delete('scan');
+    url.searchParams.delete('code');
+    const clean = url.pathname + url.search + url.hash;
+    const state = window.history.state;
+    window.history.replaceState(state?.page?.url ? { ...state, page: { ...state.page, url: clean } } : state, '', clean);
+}
+
+/**
  * Activity details, poster and venue. Students check in by scanning the activity's QR code: the scanner opens this
  * page with ?scan=1&code=... and the check-in starts by itself (eligibility / location check, the student's
  * half-body photo, then submit; Try Again after a failed attempt). Opened any other way, the page points to the Scanner.
@@ -57,9 +74,14 @@ export default function Activity({ activity, maxGpsAccuracy }) {
     const multiDay = activity.schedule?.length > 1;
     const geofenceEnabled = activity.geofence_enabled && activity.latitude !== null && activity.longitude !== null;
     const radius = Number(activity.geofence_radius ?? 100);
-    const fromQr = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('scan') === '1';
-    // Opened from the activity's QR: the code it carried is checked by the server.
-    const scannedCode = useRef(fromQr ? new URLSearchParams(window.location.search).get('code') : null);
+    // Opened from the activity's QR (?scan=1&code=...): read once, then taken out of the address bar (see below).
+    const [{ fromQr, qrCode }] = useState(() => {
+        const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
+        const scanned = params.get('scan') === '1';
+        return { fromQr: scanned, qrCode: scanned ? params.get('code') : null };
+    });
+    // the code it carried is checked by the server
+    const scannedCode = useRef(qrCode);
 
     const [buttonText, setButtonText] = useState('Try Again');
     // check-in is not offered once the activity is over or cancelled
@@ -257,6 +279,7 @@ export default function Activity({ activity, maxGpsAccuracy }) {
 
     useEffect(() => {
         if (fromQr) {
+            removeQrFromAddress();
             requestLocation();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -319,8 +342,19 @@ export default function Activity({ activity, maxGpsAccuracy }) {
             >
                 <SectionCard title="Details" sx={{ gridArea: 'details' }}>
                     <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' } }}>
-                        <Detail label="Date" value={multiDay ? `${activity.start_day} – ${activity.end_day} (${activity.schedule.length} days)` : (activity.start_day ?? 'TBA')} />
-                        <Detail label="Time" value={multiDay ? 'Different each day (see below)' : [activity.start_time, activity.end_time].filter(Boolean).join(' – ') || 'TBA'} />
+                        <Detail
+                            label="Date"
+                            value={
+                                datesOf(activity.schedule).length > 1
+                                    ? `${activity.start_day} – ${activity.end_day} (${datesOf(activity.schedule).length} days)`
+                                    : (activity.start_day ?? 'TBA')
+                            }
+                        />
+                        <Detail
+                            label="Time"
+                            value={multiDay ? differs(activity.schedule, 'see below') : [activity.start_time, activity.end_time].filter(Boolean).join(' – ') || 'TBA'}
+                        />
+                        <Detail label="Registration" value={`Opens ${activity.registration_minutes} min before the start, late after ${activity.late_after_minutes} min`} />
                         <Detail label={activity.separate_locations ? 'Location (this day)' : 'Location'} value={activity.location || 'TBA'} />
                         <Detail label="Location check" value={geofenceEnabled ? `Within ${Math.round(radius)} m` : 'Not required'} />
                     </Box>
@@ -335,7 +369,7 @@ export default function Activity({ activity, maxGpsAccuracy }) {
                     {multiDay && (
                         <>
                             <Typography variant="body2" sx={{ color: 'text.secondary', mt: 2.5, mb: 0.5 }}>
-                                Schedule · check in on each day
+                                Schedule · check in {eachDay(activity.schedule) === 'each day' ? 'on each day' : 'at each time slot'}
                             </Typography>
                             <ActivityScheduleTable list={activity.schedule} showLocation={activity.separate_locations} />
                         </>

@@ -5,6 +5,7 @@ import PhotoModal, { PhotoThumb } from '@/Components/Modals/PhotoModal';
 import QrCode, { attendanceQrValue } from '@/Components/Others/QrCode';
 import StatusChip from '@/Components/Others/StatusChip';
 import { attendanceService } from '@/Services/Attendance/AttendanceService';
+import { currentDayIndex } from '@/utils/schedule';
 import { playBeep } from '@/utils/sound';
 import { Head, router } from '@inertiajs/react';
 import Alert from '@mui/material/Alert';
@@ -18,6 +19,8 @@ import ListItemAvatar from '@mui/material/ListItemAvatar';
 import ListItemText from '@mui/material/ListItemText';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
 
@@ -37,7 +40,8 @@ const initials = (name = '') =>
 /**
  * The attendance kiosk (KioskController, by its signed link: no sign-in needed): a full, always-light screen for a display at the venue, with the
  * QR code of today's day of the activity, a clock and the day's latest check-ins (refreshed every 3 seconds; a new
- * Time In / Time Out beeps and is shown for a few seconds). Students scan the code with their phones as usual.
+ * Time In / Time Out beeps and is shown for a few seconds). A day with several time slots: the code of the one that
+ * applies now, with buttons for the others (e.g. the morning's Time Out while the afternoon checks in). Students scan the code with their phones as usual.
  */
 export default function Kiosk({ activity, feedUrl, channel }) {
     const clock = useManilaClock();
@@ -50,7 +54,11 @@ export default function Kiosk({ activity, feedUrl, channel }) {
     const today = localDate(now);
     const days = activity.schedule ?? [];
     const multiDay = days.length > 1;
-    const day = days.find((item) => item.date === today) ?? null;
+    const todays = days.filter((item) => item.date === today);
+    const current = days[currentDayIndex(days, now)] ?? null;
+    // a time slot chosen by hand stays until the next one applies
+    const [chosen, setChosen] = useState(null);
+    const day = (chosen?.during === current?.slot && todays.find((item) => item.slot === chosen?.slot)) || current;
     const qrValue = day ? attendanceQrValue(activity, day.qr_code ?? activity.qr_code) : null;
     // Time Out once the day's time is over (the server decides which one a scan records)
     const timeOut = day ? now > new Date(day.end_iso) : false;
@@ -103,7 +111,8 @@ export default function Kiosk({ activity, feedUrl, channel }) {
         };
     }, [activity.id, feedUrl, channel]);
 
-    const closed = ['completed', 'cancelled'].includes(activity.status) || activity.archived;
+    // today's code stays after its time has ended: that is when students Time Out
+    const closed = activity.archived || activity.status === 'cancelled' || day?.status === 'cancelled' || (activity.status === 'completed' && !day);
 
     return (
         <LightTheme>
@@ -135,16 +144,34 @@ export default function Kiosk({ activity, feedUrl, channel }) {
                             {qrValue && !closed ? `Scan to ${scanLabel}` : 'Attendance'}
                         </Typography>
                         <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
-                            {multiDay && day ? `Day ${day.day} · ${day.date_display} · ` : ''}
+                            {multiDay && day ? `${day.label} · ${day.date_display} · ` : ''}
                             {day
                                 ? `${day.start_display} – ${day.end_display}`
                                 : `${activity.start_day ?? ''}${activity.end_day && activity.end_day !== activity.start_day ? ` – ${activity.end_day}` : ''}`}
                         </Typography>
 
+                        {todays.length > 1 && !closed && (
+                            <ToggleButtonGroup
+                                exclusive
+                                size="small"
+                                color="primary"
+                                value={day.slot}
+                                onChange={(_, slot) => slot && setChosen({ slot, during: current.slot })}
+                                aria-label="Time slot"
+                                sx={{ mt: 1.5, flexWrap: 'wrap', justifyContent: 'center' }}
+                            >
+                                {todays.map((item) => (
+                                    <ToggleButton key={item.slot} value={item.slot} sx={{ px: 2, textTransform: 'none', fontWeight: 600 }}>
+                                        {item.label}
+                                    </ToggleButton>
+                                ))}
+                            </ToggleButtonGroup>
+                        )}
+
                         <Box sx={{ mt: 2.5, mx: 'auto', width: '100%', maxWidth: 380, aspectRatio: '1 / 1', display: 'grid', placeItems: 'center' }}>
                             {closed ? (
                                 <Alert severity="info" sx={{ textAlign: 'left' }}>
-                                    This activity is {activity.archived ? 'archived' : activity.status}: it no longer takes attendance.
+                                    This activity is {activity.archived ? 'archived' : day?.status === 'cancelled' ? 'cancelled' : activity.status}: it no longer takes attendance.
                                 </Alert>
                             ) : qrValue ? (
                                 <Box sx={{ width: '100%', height: '100%', p: 1.5, bgcolor: 'common.white', border: 1, borderColor: 'divider', borderRadius: '5px' }}>

@@ -1,8 +1,9 @@
 import { confirmCreate, confirmUpdate, useConfirm } from '@/Components/Modals/ConfirmProvider';
+import ActivityReview from '@/Components/Forms/ActivityReview';
 import FormBusy from '@/Components/Forms/FormBusy';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
-import { ActivityDetailsFields, AudienceFields, PlaceFields, emptyPlace, placeProblem } from '@/Components/Forms/ActivityFields';
+import { ActivityDetailsFields, AudienceFields, PlaceFields, RegistrationField, emptyPlace, placeProblem, twoColumns } from '@/Components/Forms/ActivityFields';
 import ImageField, { imageFieldProps } from '@/Components/Inputs/ImageField';
 import ScheduleCalendar, { audienceClashes, heldDays, initialSchedule, scheduleDaysPayload, scheduleDaysStatus } from '@/Components/Forms/ScheduleCalendar';
 import { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
@@ -24,11 +25,13 @@ import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
 import StepCarousel from '@/Components/Others/StepCarousel';
 import { useMemo, useState } from 'react';
+import { targetLabel } from '@/utils/format';
+import { datesOf, dayTitle, eachDay, shortTime, slotOf } from '@/utils/schedule';
 import { checkForm, required } from '@/utils/validation';
 
 export { AudienceFields };
 
-const STEPS = ['Activity Details', 'Schedule', 'Location'];
+const STEPS = ['Activity Details', 'Schedule & Participants', 'Location', 'Review'];
 
 /** The place fields of an activity day from the server (or the activity's current place). */
 const placeFrom = (source) => ({
@@ -40,7 +43,17 @@ const placeFrom = (source) => ({
 });
 
 /** A form error that belongs to the Schedule step (dates and times), not to a day's place. */
-const isScheduleError = (key) => key === 'start_date' || key === 'end_date' || key === 'schedule' || /^schedule\.\d+\.(date|start_time|end_time)$/.test(key);
+const isScheduleError = (key) => key === 'start_date' || key === 'end_date' || key === 'schedule' || /^schedule\.\d+\.(date|session|start_time|end_time)$/.test(key);
+
+/** A form error about who a day is for (with participants per day): set in the Schedule step, on that day's tab. */
+const isAudienceError = (key) => /^schedule\.\d+\.(program_scope|program_ids|year_levels)(\.|$)/.test(key);
+
+/** Who can attend, from the form's values or a day of the activity from the server. */
+const audienceFrom = (source) => ({
+    program_scope: source?.program_scope ?? 'all',
+    program_ids: (source?.program_ids ?? []).map(String),
+    year_levels: source?.year_levels ?? [],
+});
 
 /** "Mon, Dec 07" */
 const shortDate = (date) => new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: '2-digit' });
@@ -49,17 +62,21 @@ export function initialActivityData(activity) {
     return {
         title: activity?.title ?? '',
         description: activity?.description ?? '',
-        program_scope: activity?.program_scope ?? 'all',
-        program_ids: (activity?.program_ids ?? []).map(String),
-        year_levels: activity?.year_levels ?? [],
+        // who can attend: the same participants every day (these fields), or each day's own (audiences, by slot: utils/schedule.js)
+        ...audienceFrom(activity),
+        separate_audiences: Boolean(activity?.separate_audiences),
+        audiences: activity?.separate_audiences ? Object.fromEntries(activity.schedule.map((day) => [slotOf(day), audienceFrom(day)])) : {},
+        // registration (Time In) opens this many minutes before each start
+        registration_minutes: activity?.registration_minutes ?? 30,
         start_date: activity?.start_date ?? '',
         end_date: activity?.end_date ?? '',
-        // the days it runs, each with its own times: [{ date, start_time, end_time }]
+        // the days it runs, each with its own times: [{ date, session, start_time, end_time }]
         schedule: scheduleDaysPayload(initialSchedule(activity)),
-        // where it is held: one place for every day (these fields), or a place per day (places, by date)
+        // where it is held: one place for every day (these fields), or a place per day (places, by slot)
         ...placeFrom(activity),
         separate_locations: Boolean(activity?.separate_locations),
-        places: Object.fromEntries((activity?.schedule ?? []).map((day) => [day.date, placeFrom(day)])),
+        // (a new activity has none yet: each day starts from the place of every day)
+        places: activity?.id ? Object.fromEntries(activity.schedule.map((day) => [slotOf(day), placeFrom(day)])) : {},
         // the poster: the saved one (URL), a newly chosen File, and a remove flag
         poster_url: activity?.poster_url ?? null,
         poster: null,
@@ -80,7 +97,54 @@ function StepIndicator({ step }) {
 }
 
 /**
- * Three-step activity form (Activity Details -> Schedule -> Location).
+ * What is set per day (participants, places; by slot) once the schedule has changed: a new time slot starts from its
+ * date's, and a one-day activity moved to another date keeps its own.
+ */
+function carryOver(values, previous, next) {
+    const result = { ...values };
+    next.days.forEach((day, index) => {
+        const slot = slotOf(day);
+        if (!day.date || result[slot]) return;
+        const moved = !previous.multi && !next.multi && previous.days.length === next.days.length ? previous.days[index] : null;
+        const source = moved ?? previous.days.find((item) => item.date === day.date && values[slotOf(item)]);
+        if (source && values[slotOf(source)]) result[slot] = values[slotOf(source)];
+    });
+    return result;
+}
+
+/** A tab per day ("Day 1 / Mon, Dec 07"), or per time slot ("Day 1 Morning"). */
+function DayTabs({ days, value, onChange }) {
+    return (
+        <Tabs
+            value={Math.min(value, days.length - 1)}
+            onChange={(_, next) => onChange(next)}
+            variant="scrollable"
+            scrollButtons="auto"
+            aria-label="Days"
+            sx={{ borderBottom: 1, borderColor: 'divider' }}
+        >
+            {days.map((day, index) => (
+                <Tab
+                    key={slotOf(day)}
+                    value={index}
+                    sx={{ textTransform: 'none', alignItems: 'flex-start', minHeight: 56 }}
+                    label={
+                        <Box sx={{ textAlign: 'left', maxWidth: 240 }}>
+                            <Typography sx={{ fontWeight: 600, fontSize: '0.875rem' }}>{dayTitle(day, days)}</Typography>
+                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                                {shortDate(day.date)}
+                                {day.startTime && day.endTime && ` · ${shortTime(day.startTime)} – ${shortTime(day.endTime)}`}
+                            </Typography>
+                        </Box>
+                    }
+                />
+            ))}
+        </Tabs>
+    );
+}
+
+/**
+ * Four-step activity form (Activity Details -> Schedule & Participants -> Location -> Review: everything entered, checked before saving).
  *
  * variant "list": inside a DialogShell (create/edit modals); renders the dialog header (`title`), body and footer.
  * variant "edit": the full page form (editing, or creating: then it opens the list once saved). Status is not set here:
@@ -101,13 +165,16 @@ export default function ActivityWizard({
 }) {
     const isEdit = !!activity;
     // what the form starts from: the activity, or for a new one the date it was started on (if any)
-    const seed = activity ?? (initialDate ? { schedule: [{ date: initialDate, start_time: '', end_time: '' }] } : null);
+    const seed = activity ?? (initialDate ? { schedule: [{ date: initialDate, session: 1, start_time: '', end_time: '' }] } : null);
     const form = useServiceForm(initialActivityData(seed));
     const { data, setData, errors } = form;
     const scheduleErrorKeys = (list) => Object.keys(list).filter(isScheduleError);
     const placeErrorKeys = (list) =>
         Object.keys(list).filter(
-            (key) => !isScheduleError(key) && (key.startsWith('schedule.') || ['location', 'latitude', 'longitude', 'geofence_radius', 'venue_photo'].includes(key)),
+            (key) =>
+                !isScheduleError(key) &&
+                !isAudienceError(key) &&
+                (key.startsWith('schedule.') || ['location', 'latitude', 'longitude', 'geofence_radius', 'venue_photo'].includes(key)),
         );
     const [step, setStep] = useState(() => (scheduleErrorKeys(errors).length ? 2 : 1));
     const [programError, setProgramError] = useState(false);
@@ -116,6 +183,11 @@ export default function ActivityWizard({
     const [geofenceError, setGeofenceError] = useState(null);
     // a place per day: the day whose place is shown
     const [placeTab, setPlaceTab] = useState(0);
+    // the open day of the schedule, and with participants per day the time slot whose participants are being changed
+    // (its slot), and whether one still needs a program
+    const [openDate, setOpenDate] = useState('');
+    const [openSlot, setOpenSlot] = useState(null);
+    const [audienceError, setAudienceError] = useState(false);
 
     // One day or several, each with its own times (kept here so a date picked before the times is not lost);
     // the form sends the days (schedule) and the first start / last end (start_date / end_date).
@@ -127,49 +199,83 @@ export default function ActivityWizard({
         const days = heldDays(next);
         const first = days[0];
         const last = days[days.length - 1];
+        const severalSlots = (list) => datesOf(list).length < list.length;
+        // a date just got several time slots: they are for different participants (it can be switched off)
+        const split = severalSlots(days) && !severalSlots(heldDays(schedule));
         setData((current) => ({
             ...current,
+            ...(split ? { separate_audiences: true } : {}),
+            audiences: carryOver(current.audiences, schedule, next),
+            places: carryOver(current.places, schedule, next),
             schedule: scheduleDaysPayload(next),
             start_date: first?.startTime ? `${first.date}T${first.startTime}` : '',
             end_date: last?.endTime ? `${last.date}T${last.endTime}` : '',
+            // back to one day with one time: the participants set for it are the activity's
+            ...(current.separate_audiences && !next.multi && next.days.length < 2
+                ? { ...(current.audiences[slotOf(next.days[0] ?? {})] ?? audienceFrom(current)), separate_audiences: false }
+                : {}),
         }));
     };
 
-    // who the activity is for (step 1): a day already taken for them cannot be used (first come, first served)
+    // who the activity is for, or with participants per day who each day is for: a day already taken for them
+    // cannot be used (first come, first served)
+    const clashAudience = ({ program_scope: scope, program_ids: ids, year_levels: levels }) => ({
+        programIds: scope === 'specific' ? ids.map(Number) : programs.map((program) => Number(program.id)),
+        yearLevels: (levels ?? []).map(Number),
+    });
     const audience = useMemo(
-        () => ({
-            programIds: data.program_scope === 'specific' ? data.program_ids.map(Number) : programs.map((program) => Number(program.id)),
-            yearLevels: (data.year_levels ?? []).map(Number),
-        }),
+        () => clashAudience(data),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
         [data.program_scope, data.program_ids, data.year_levels, programs],
     );
+    const separateAudiences = Boolean(data.separate_audiences);
+    const audienceOf = (slot) => data.audiences[slot] ?? audienceFrom(data);
+    const setAudienceOf = (slot) => (key, value) =>
+        setData((current) => ({ ...current, audiences: { ...current.audiences, [slot]: { ...(current.audiences[slot] ?? audienceFrom(current)), [key]: value } } }));
     // the other activities' days (editing from the list: not this activity's own)
     const otherDays = useMemo(() => (scheduleActivities ?? []).filter((entry) => !activity || String(entry.id) !== String(activity.id)), [scheduleActivities, activity]);
-    const dayClashes = audienceClashes(
-        otherDays,
-        heldDays(schedule).map((day) => day.date),
-        audience,
-    );
-    const clashDates = Object.keys(dayClashes).sort();
-    const clashStatus = clashDates.length
-        ? {
-              tone: 'error',
-              text: clashDates
-                  .map((date) => `${new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: '2-digit' })}: ${dayClashes[date].text}.`)
-                  .join(' '),
-          }
-        : null;
-    const liveStatus = clashStatus ?? scheduleDaysStatus(schedule);
-
-    // where it is held: a place per day only for an activity of several days
     const datedDays = heldDays(schedule);
+    // by slot
+    const dayClashes = Object.fromEntries(
+        datedDays
+            .map((day) => [slotOf(day), audienceClashes(otherDays, [day.date], separateAudiences ? clashAudience(audienceOf(slotOf(day))) : audience)[day.date]])
+            .filter(([, clash]) => clash),
+    );
+    const clashTexts = [
+        ...new Set(
+            datedDays
+                .filter((day) => dayClashes[slotOf(day)])
+                .map((day) => `${new Date(`${day.date}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: '2-digit' })}: ${dayClashes[slotOf(day)].text}.`),
+        ),
+    ];
+    const clashStatus = clashTexts.length ? { tone: 'error', text: clashTexts.join(' ') } : null;
+    // two time slots of a date at the same time are for different students (the server's ActivityRequest::checkSessions)
+    const shareStudents = (one, two) => {
+        const [a, b] = [one, two].map((day) => (separateAudiences ? clashAudience(audienceOf(slotOf(day))) : audience));
+        return a.programIds.some((id) => b.programIds.includes(id)) && (!a.yearLevels.length || !b.yearLevels.length || a.yearLevels.some((level) => b.yearLevels.includes(level)));
+    };
+    const overlapping = datedDays.find((day, index) =>
+        datedDays
+            .slice(index + 1)
+            .some(
+                (other) =>
+                    other.date === day.date && day.startTime && other.startTime && day.startTime < other.endTime && other.startTime < day.endTime && shareStudents(day, other),
+            ),
+    );
+    const overlapStatus = overlapping
+        ? { tone: 'error', text: `${shortDate(overlapping.date)}: two times for the same students overlap. Change the times or the participants.` }
+        : null;
+    const daysStatus = scheduleDaysStatus(schedule);
+    const liveStatus = clashStatus ?? (daysStatus?.tone === 'error' ? daysStatus : (overlapStatus ?? daysStatus));
+
+    // where it is held: a place per day (time slot) only when there are several
     const separate = data.separate_locations && datedDays.length > 1;
-    const placeOf = (date) => data.places[date] ?? { ...placeFrom(data), venue_photo: data.venue_photo, venue_photo_url: null };
-    const setPlaceOf = (date) => (key, value) =>
+    const placeOf = (slot) => data.places[slot] ?? { ...placeFrom(data), venue_photo: data.venue_photo, venue_photo_url: null };
+    const setPlaceOf = (slot) => (key, value) =>
         setData((current) => {
-            const place = current.places[date] ?? { ...placeFrom(current), venue_photo: current.venue_photo, venue_photo_url: null };
+            const place = current.places[slot] ?? { ...placeFrom(current), venue_photo: current.venue_photo, venue_photo_url: null };
             const next = typeof key === 'function' ? key(place) : { ...place, [key]: value };
-            return { ...current, places: { ...current.places, [date]: next } };
+            return { ...current, places: { ...current.places, [slot]: next } };
         });
     const toggleSeparate = (event) => {
         const on = event.target.checked;
@@ -181,10 +287,61 @@ export default function ActivityWizard({
             // each day starts from the place of every day
             places: on
                 ? Object.fromEntries(
-                      datedDays.map((day) => [day.date, current.places[day.date] ?? { ...placeFrom(current), venue_photo: current.venue_photo, venue_photo_url: null }]),
+                      datedDays.map((day) => [slotOf(day), current.places[slotOf(day)] ?? { ...placeFrom(current), venue_photo: current.venue_photo, venue_photo_url: null }]),
                   )
                 : current.places,
         }));
+    };
+
+    /** The day's "who can attend", in words. */
+    const describeAudience = (day) => {
+        const value = audienceOf(slotOf(day));
+        return targetLabel({ ...value, programs: programs.filter((program) => value.program_ids.includes(String(program.id))) });
+    };
+    const needsProgram = (day) => {
+        const value = audienceOf(slotOf(day));
+        return value.program_scope === 'specific' && value.program_ids.length === 0;
+    };
+    /** What the server said about the participants of the day at this position, by field. */
+    const audienceErrorsOf = (index) =>
+        Object.fromEntries(
+            Object.entries(errors)
+                .filter(([key]) => isAudienceError(key) && key.startsWith(`schedule.${index}.`))
+                .map(([key, message]) => [key.split('.')[2] === 'year_levels' ? 'year_levels' : 'program_ids', message]),
+        );
+    const clearAudienceErrors = () => {
+        setAudienceError(false);
+        setForcedStatus(null);
+        const keys = Object.keys(errors).filter((key) => isAudienceError(key) || key === 'schedule');
+        if (keys.length) form.clearErrors(...keys);
+    };
+    const toggleAudiences = (event) => {
+        clearAudienceErrors();
+        setOpenSlot(null);
+        // each day starts from the participants of every day
+        setData('separate_audiences', event.target.checked);
+    };
+    /** Every day gets this day's times, participants and number of time slots. */
+    const copyDay = (date) => {
+        clearAudienceErrors();
+        const slots = datedDays.filter((day) => day.date === date);
+        const days = datesOf(datedDays).flatMap((each) => slots.map((slot) => ({ ...slot, date: each })));
+        setSchedule({ ...schedule, days });
+        setData((current) => ({
+            ...current,
+            audiences: {
+                ...current.audiences,
+                ...Object.fromEntries(days.map((day) => [slotOf(day), audienceFrom(current.audiences[slotOf({ ...day, date })] ?? current)])),
+            },
+        }));
+        notify(`Day ${datesOf(datedDays).indexOf(date) + 1} was copied to all days.`, 'success');
+    };
+    /** Opens a time slot's participants (the day it is on, and its fields). */
+    const showParticipants = (day) => {
+        if (!day) return;
+        setOpenDate(day.date);
+        setOpenSlot(slotOf(day));
+        setTimeout(() => document.querySelector(`[data-day="${day.date}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 350);
     };
 
     const validateStep = () => {
@@ -193,20 +350,29 @@ export default function ActivityWizard({
                 document.getElementById('activityTitle')?.focus();
                 return false;
             }
-            if (data.program_scope === 'specific' && data.program_ids.length === 0) {
-                setProgramError(true);
-                return false;
-            }
             return true;
         }
 
         if (step === 2) {
             const days = heldDays(schedule);
-            if (!days.length || days.some((day) => !day.startTime || !day.endTime)) {
+            const untimed = days.find((day) => !day.startTime || !day.endTime);
+            if (!days.length || untimed) {
+                if (untimed) setOpenDate(untimed.date);
                 setForcedStatus({
                     tone: 'error',
                     text: schedule.multi ? 'Choose the first and last day, and set the start and end time of every day.' : 'Select a date, start time, and end time.',
                 });
+                return false;
+            }
+            if (!separateAudiences && data.program_scope === 'specific' && data.program_ids.length === 0) {
+                setProgramError(true);
+                document.getElementById('activityParticipants')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                return false;
+            }
+            const unset = separateAudiences ? datedDays.findIndex(needsProgram) : -1;
+            if (unset !== -1) {
+                setAudienceError(true);
+                showParticipants(datedDays[unset]);
                 return false;
             }
             if (liveStatus?.tone !== 'ok') {
@@ -218,12 +384,17 @@ export default function ActivityWizard({
             return true;
         }
 
+        // Review: the steps before it were checked on the way here
+        if (step === 4) {
+            return true;
+        }
+
         // every day's place needs its pin (check-in is always verified against it)
         if (separate) {
-            const index = datedDays.findIndex((day, position) => placeProblem(placeOf(day.date), position === placeTab ? surface : 'land'));
+            const index = datedDays.findIndex((day, position) => placeProblem(placeOf(slotOf(day)), position === placeTab ? surface : 'land'));
             if (index !== -1) {
                 setPlaceTab(index);
-                setGeofenceError(placeProblem(placeOf(datedDays[index].date), index === placeTab ? surface : 'land'));
+                setGeofenceError(placeProblem(placeOf(slotOf(datedDays[index])), index === placeTab ? surface : 'land'));
                 return false;
             }
         } else {
@@ -252,15 +423,17 @@ export default function ActivityWizard({
             // Field errors show under each field: jump to the step that has them and say so.
             onError: (formErrors, failure) => {
                 notify(submitErrorMessage(formErrors, failure), 'error');
-                if (scheduleErrorKeys(formErrors).length) {
+                const audienceKey = Object.keys(formErrors).find(isAudienceError);
+                if (scheduleErrorKeys(formErrors).length || audienceKey || formErrors.program_ids || formErrors.year_levels || formErrors.registration_minutes) {
                     setStep(2);
+                    if (audienceKey) showParticipants(datedDays[Number(audienceKey.split('.')[1])]);
                 } else if (placeErrorKeys(formErrors).length) {
                     setStep(3);
                     const day = placeErrorKeys(formErrors)
                         .map((key) => key.match(/^schedule\.(\d+)\./)?.[1])
                         .find(Boolean);
                     if (day !== undefined) setPlaceTab(Number(day));
-                } else if (formErrors.title || formErrors.program_ids || formErrors.year_levels || formErrors.poster) {
+                } else if (formErrors.title || formErrors.description || formErrors.poster) {
                     setStep(1);
                 }
             },
@@ -274,7 +447,7 @@ export default function ActivityWizard({
             return;
         }
 
-        if (step < 3) {
+        if (step < STEPS.length) {
             setStep(step + 1);
             return;
         }
@@ -286,8 +459,10 @@ export default function ActivityWizard({
 
     const steps = (
         <StepCarousel active={step - 1}>
-            <Stack spacing={2.5}>
-                <ActivityDetailsFields data={data} setData={setData} errors={errors} />
+            <Box sx={twoColumns('7fr 5fr')}>
+                <Stack spacing={2.5}>
+                    <ActivityDetailsFields data={data} setData={setData} errors={errors} />
+                </Stack>
                 <ImageField
                     id="activityPoster"
                     label="Poster"
@@ -295,25 +470,75 @@ export default function ActivityWizard({
                     orientations={{ portrait: '3 / 4', landscape: '4 / 3' }}
                     {...imageFieldProps(data, setData, errors, 'poster')}
                 />
-                <AudienceFields
-                    data={data}
-                    setData={setData}
-                    programs={programs}
-                    errors={errors}
-                    programError={programError ? 'Choose at least one program.' : null}
-                    onChange={() => setProgramError(false)}
-                />
-            </Stack>
+            </Box>
 
             <Stack spacing={2.5}>
                 <ScheduleCalendar
                     value={schedule}
                     onChange={setSchedule}
                     scheduleActivities={otherDays}
-                    audience={audience}
+                    audience={separateAudiences ? null : audience}
                     status={forcedStatus ?? liveStatus}
                     errors={[...new Set(scheduleErrorKeys(errors).map((key) => errors[key]))].filter(Boolean)}
-                />
+                    openDate={openDate}
+                    onOpenDate={setOpenDate}
+                    onCopy={copyDay}
+                    options={
+                        <Box id="activityParticipants" sx={{ border: 1, borderColor: 'divider', borderRadius: '5px', p: 2 }}>
+                            <Typography sx={{ fontWeight: 600, fontSize: '0.95rem' }}>Participants</Typography>
+                            {(schedule.multi || datedDays.length > 1) && (
+                                <FormControlLabel
+                                    control={<Switch checked={separateAudiences} onChange={toggleAudiences} />}
+                                    label={`Different participants ${eachDay(datedDays)}`}
+                                />
+                            )}
+                            {separateAudiences ? (
+                                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                                    {datedDays.length ? 'Press Change under a time to set who can attend it.' : 'Pick the days, then set who can attend each one.'}
+                                </Typography>
+                            ) : (
+                                <Box sx={{ mt: 1 }}>
+                                    <AudienceFields
+                                        data={data}
+                                        setData={setData}
+                                        programs={programs}
+                                        errors={errors}
+                                        programError={programError ? 'Choose at least one program.' : null}
+                                        onChange={() => {
+                                            setProgramError(false);
+                                            clearAudienceErrors();
+                                        }}
+                                    />
+                                </Box>
+                            )}
+                        </Box>
+                    }
+                    participants={
+                        separateAudiences && datedDays.length > 0
+                            ? {
+                                  openSlot,
+                                  onOpenSlot: setOpenSlot,
+                                  describe: describeAudience,
+                                  problem: (day) =>
+                                      dayClashes[slotOf(day)]?.text ??
+                                      Object.values(audienceErrorsOf(datedDays.indexOf(day)))[0] ??
+                                      (audienceError && needsProgram(day) ? 'Choose at least one program.' : null),
+                                  render: (day) => (
+                                      <AudienceFields
+                                          data={audienceOf(slotOf(day))}
+                                          setData={setAudienceOf(slotOf(day))}
+                                          programs={programs}
+                                          errors={audienceErrorsOf(datedDays.indexOf(day))}
+                                          programError={audienceError && needsProgram(day) ? 'Choose at least one program.' : null}
+                                          onChange={clearAudienceErrors}
+                                      />
+                                  ),
+                              }
+                            : null
+                    }
+                >
+                    <RegistrationField value={data.registration_minutes} onChange={(value) => setData('registration_minutes', value)} error={errors.registration_minutes} />
+                </ScheduleCalendar>
             </Stack>
 
             <Stack spacing={2.5}>
@@ -321,53 +546,34 @@ export default function ActivityWizard({
                     <Box sx={{ border: 1, borderColor: 'divider', borderRadius: '5px', px: 2, py: 1.5 }}>
                         <FormControlLabel
                             control={<Switch checked={Boolean(data.separate_locations)} onChange={toggleSeparate} />}
-                            label="Different location each day"
+                            label={`Different location ${eachDay(datedDays)}`}
                             slotProps={{ typography: { sx: { fontWeight: 600 } } }}
                         />
                         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                             {separate
-                                ? 'Set the venue, photo and check-in area of each day.'
-                                : `All ${datedDays.length} days are held at the same place. Turn this on to set a place for each day.`}
+                                ? `Set the venue, photo and check-in area of ${eachDay(datedDays)}.`
+                                : `All ${datedDays.length} ${eachDay(datedDays) === 'each day' ? 'days' : 'time slots'} are held at the same place. Turn this on to set a place for ${eachDay(datedDays)}.`}
                         </Typography>
                     </Box>
                 )}
 
                 {separate ? (
                     <>
-                        <Tabs
-                            value={Math.min(placeTab, datedDays.length - 1)}
-                            onChange={(_, value) => {
+                        <DayTabs
+                            days={datedDays}
+                            value={placeTab}
+                            onChange={(value) => {
                                 setPlaceTab(value);
                                 setGeofenceError(null);
                             }}
-                            variant="scrollable"
-                            scrollButtons="auto"
-                            aria-label="Days"
-                            sx={{ borderBottom: 1, borderColor: 'divider' }}
-                        >
-                            {datedDays.map((day, index) => (
-                                <Tab
-                                    key={day.date}
-                                    value={index}
-                                    sx={{ textTransform: 'none', alignItems: 'flex-start', minHeight: 56 }}
-                                    label={
-                                        <Box sx={{ textAlign: 'left' }}>
-                                            <Typography sx={{ fontWeight: 600, fontSize: '0.875rem' }}>Day {index + 1}</Typography>
-                                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                                                {shortDate(day.date)}
-                                            </Typography>
-                                        </Box>
-                                    }
-                                />
-                            ))}
-                        </Tabs>
+                        />
                         {datedDays.map((day, index) =>
                             index === Math.min(placeTab, datedDays.length - 1) ? (
                                 <PlaceFields
-                                    key={day.date}
+                                    key={slotOf(day)}
                                     idPrefix={`activityDay${index}`}
-                                    place={placeOf(day.date)}
-                                    setPlace={setPlaceOf(day.date)}
+                                    place={placeOf(slotOf(day))}
+                                    setPlace={setPlaceOf(slotOf(day))}
                                     errors={errors}
                                     errorPrefix={`schedule.${index}.`}
                                     onSurface={setSurface}
@@ -381,6 +587,13 @@ export default function ActivityWizard({
                     <PlaceFields place={data} setPlace={setData} errors={errors} onSurface={setSurface} error={geofenceError} onChange={() => setGeofenceError(null)} />
                 )}
             </Stack>
+
+            {/* only while it is shown: it has its own map(s) */}
+            {step === STEPS.length ? (
+                <ActivityReview data={data} days={datedDays} describeAudience={describeAudience} placeOf={separate ? placeOf : null} onEdit={setStep} />
+            ) : (
+                <Box />
+            )}
         </StepCarousel>
     );
 
@@ -400,7 +613,7 @@ export default function ActivityWizard({
                 </SecondaryButton>
             )}
             <PrimaryButton type="submit" loading={form.processing} loadingText="Saving...">
-                {step === 3 ? (isEdit ? 'Save Changes' : 'Save Activity') : 'Next'}
+                {step === STEPS.length ? (isEdit ? 'Save Changes' : 'Save Activity') : 'Next'}
             </PrimaryButton>
         </>
     );
@@ -431,14 +644,14 @@ export default function ActivityWizard({
             noValidate
             onSubmit={onSubmit}
             aria-busy={form.processing || undefined}
-            sx={{ position: 'relative', maxWidth: 768, overflow: 'hidden', boxShadow: 3 }}
+            sx={{ position: 'relative', maxWidth: 1200, overflow: 'hidden', boxShadow: 3 }}
         >
             {form.processing && <LinearProgress sx={{ position: 'absolute', insetInline: 0, top: 0, height: 3 }} />}
             <Box sx={{ px: 3, py: 2.5, borderBottom: 1, borderColor: 'divider' }}>
                 <StepIndicator step={step} />
             </Box>
             {/* Fixed height: the steps slide inside it instead of resizing the card. */}
-            <Box sx={{ height: { xs: 560, md: 620 } }}>
+            <Box sx={{ height: { xs: 560, md: 'max(560px, calc(100vh - 330px))' } }}>
                 <FormBusy busy={form.processing}>{body}</FormBusy>
             </Box>
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, px: 3, py: 2, borderTop: 1, borderColor: 'divider', bgcolor: 'action.hover' }}>{buttons}</Box>

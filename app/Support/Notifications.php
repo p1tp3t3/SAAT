@@ -96,8 +96,8 @@ class Notifications
 
     /**
      * The activity days starting within UPCOMING_HOURS not reminded of yet (once per day): to the administrators,
-     * the activity's organizer, the program heads of its programs and the students it is open to. Returns how many
-     * days were reminded of.
+     * the activity's organizer, the program heads of the day's programs and the students the day is for. Returns how
+     * many days were reminded of.
      */
     public static function remindUpcoming(): int
     {
@@ -115,13 +115,13 @@ class Notifications
             $when = 'Starts '.$day->starts_at->format('M d, g:i A');
 
             $staff = self::active()->where(fn ($query) => $query->whereHas('roles', fn ($roles) => $roles->where('name', 'Administrator'))->orWhereKey($activity->organizer_id))->get();
-            $programIds = $activity->programIds();
+            $programIds = $activity->audienceOf($day)['program_ids'];
             $heads = self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Program Head'))
                 ->when($programIds !== [], fn ($query) => $query->whereHas('headedPrograms', fn ($programs) => $programs->whereIn('program.id', $programIds)))
                 ->whereKeyNot($staff->pluck('id')->all())->get();
             $students = self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Participant'))
                 ->with(['program', 'currentEnrollment'])->get()
-                ->filter(fn (User $student) => $activity->isEligibleFor($student));
+                ->filter(fn (User $student) => $activity->isEligibleOn($student, $day));
 
             self::send($staff, 'upcoming', $title, $when, route('admin.activities.show', $activity));
             self::send($heads, 'upcoming', $title, $when, route('program-head.activity', $activity));

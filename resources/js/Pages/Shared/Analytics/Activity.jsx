@@ -28,11 +28,11 @@ export default function Activity({ activity, summary, programBreakdown, days = [
         key: item.program ?? `none-${index}`,
         label: item.program ?? 'No program',
         value: item.attendance_rate,
-        detail: `${item.attended} of ${item.participants} attended`,
+        detail: `${item.attended} of ${item.expected} attended`,
     }));
 
     const dayBars = days.map((day) => ({
-        key: day.date,
+        key: day.slot,
         label: day.label,
         title: day.date_display,
         value: day.attendance_rate,

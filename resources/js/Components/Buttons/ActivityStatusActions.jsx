@@ -55,7 +55,7 @@ export default function ActivityStatusActions({ activity }) {
     const target = (whole) =>
         multiDay && !whole ? (
             <>
-                Day {day.day} ({day.date_display}) of <strong>{activity.title}</strong>
+                {day.label} ({day.date_display}) of <strong>{activity.title}</strong>
             </>
         ) : (
             <strong>{activity.title}</strong>
@@ -79,7 +79,7 @@ export default function ActivityStatusActions({ activity }) {
         const key = whole ? 'cancel-all' : action;
         setRunning(key);
         try {
-            await activityService.changeStatus(activity.id, action, whole ? null : day?.date);
+            await activityService.changeStatus(activity.id, action, whole ? null : day?.slot);
             router.reload({ preserveScroll: true });
         } catch (error) {
             notify(error.message, 'error');
@@ -102,7 +102,7 @@ export default function ActivityStatusActions({ activity }) {
                     sx={{ mb: 2, mt: -1, borderBottom: 1, borderColor: 'divider', minHeight: 40 }}
                 >
                     {days.map((item, index) => (
-                        <Tab key={item.date} value={index} label={`Day ${item.day}`} sx={{ textTransform: 'none', fontWeight: 600, minHeight: 40, minWidth: 0, px: 1.5 }} />
+                        <Tab key={item.slot} value={index} label={item.label} sx={{ textTransform: 'none', fontWeight: 600, minHeight: 40, minWidth: 0, px: 1.5 }} />
                     ))}
                 </Tabs>
             )}

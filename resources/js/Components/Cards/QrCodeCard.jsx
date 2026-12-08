@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { currentDayIndex, datesOf } from '@/utils/schedule';
 import QrCodeDialog from '@/Components/Modals/QrCodeDialog';
 import QrCode, { attendanceQrValue, downloadQrPng } from '@/Components/Others/QrCode';
 import Icon from '@/Components/Others/Icon';
@@ -13,7 +14,7 @@ import Typography from '@mui/material/Typography';
 
 /**
  * An activity's attendance QR codes: each day has its own (a day's QR only checks students in on that day), with
- * a tab per day for an activity of several days, opened at today (else the first day). Shown larger on a screen
+ * a tab per day (or time slot of a day) when there are several, opened at the one that applies now (else the first). Shown larger on a screen
  * or downloaded to print, or on the attendance kiosk (a full screen for a display at the venue, in a new tab);
  * students scan it with their phones. Also the activity's analytics.
  */
@@ -21,18 +22,13 @@ export default function QrCodeCard({ activity }) {
     const isAdmin = Boolean(usePage().props.auth?.user?.is_admin);
     const days = activity.schedule ?? [];
     const multiDay = days.length > 1;
-    const today = new Date().toDateString();
-    const [selected, setSelected] = useState(() =>
-        Math.max(
-            0,
-            days.findIndex((day) => new Date(day.start_iso).toDateString() === today),
-        ),
-    );
+    const severalSlots = datesOf(days).length < days.length;
+    const [selected, setSelected] = useState(() => Math.max(0, currentDayIndex(days)));
     const day = days[Math.min(selected, days.length - 1)] ?? null;
 
     const qrValue = attendanceQrValue(activity, day?.qr_code ?? activity.qr_code);
     // the day under the code in the downloaded PNG
-    const caption = multiDay && day ? `Day ${day.day} · ${day.date_display} · Scan to check in` : undefined;
+    const caption = multiDay && day ? `${day.label} · ${day.date_display} · Scan to check in` : undefined;
     const [enlarged, setEnlarged] = useState(false);
 
     return (
@@ -47,14 +43,14 @@ export default function QrCodeCard({ activity }) {
                     sx={{ mb: 2, mt: -1, borderBottom: 1, borderColor: 'divider', minHeight: 40 }}
                 >
                     {days.map((item, index) => (
-                        <Tab key={item.date} value={index} label={`Day ${item.day}`} sx={{ textTransform: 'none', fontWeight: 600, minHeight: 40, minWidth: 0, px: 1.5 }} />
+                        <Tab key={item.slot} value={index} label={item.label} sx={{ textTransform: 'none', fontWeight: 600, minHeight: 40, minWidth: 0, px: 1.5 }} />
                     ))}
                 </Tabs>
             )}
             <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 1.5 }}>
                 {qrValue ? (
                     <Box sx={{ p: 1, borderRadius: 1, border: 1, borderColor: 'divider', bgcolor: 'common.white', flexShrink: 0 }}>
-                        <QrCode value={qrValue} size={144} title={`QR code for ${activity.title}${multiDay ? `, day ${day.day}` : ''}`} />
+                        <QrCode value={qrValue} size={144} title={`QR code for ${activity.title}${multiDay ? `, ${day.label}` : ''}`} />
                     </Box>
                 ) : (
                     <Box
@@ -77,11 +73,16 @@ export default function QrCodeCard({ activity }) {
                 )}
                 <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                     {/* the code itself is not shown: only the QR image */}
-                    {multiDay && day && <Typography sx={{ fontWeight: 600 }}>{day.date_display}</Typography>}
+                    {multiDay && day && (
+                        <Typography sx={{ fontWeight: 600 }}>
+                            {day.date_display}
+                            {severalSlots && ` · ${day.start_display} – ${day.end_display}`}
+                        </Typography>
+                    )}
                     <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                         {qrValue
                             ? multiDay
-                                ? 'Students scan this code to check in on this day only.'
+                                ? `Students scan this code to check in ${severalSlots ? 'at this time slot' : 'on this day'} only.`
                                 : 'Students scan this code to check in.'
                             : 'Generate a QR code for check-in.'}
                     </Typography>
@@ -94,7 +95,7 @@ export default function QrCodeCard({ activity }) {
                             <Button
                                 size="small"
                                 onClick={() =>
-                                    downloadQrPng(qrValue, { title: activity.title, ...(caption ? { caption, filename: `${activity.title} QR code - Day ${day.day}` } : {}) })
+                                    downloadQrPng(qrValue, { title: activity.title, ...(caption ? { caption, filename: `${activity.title} QR code - ${day.label}` } : {}) })
                                 }
                                 startIcon={<Icon name="download" className="h-4 w-4" />}
                             >
@@ -131,7 +132,7 @@ export default function QrCodeCard({ activity }) {
                 open={enlarged}
                 onClose={() => setEnlarged(false)}
                 value={qrValue}
-                title={multiDay ? `${activity.title} · Day ${day.day}` : activity.title}
+                title={multiDay ? `${activity.title} · ${day.label}` : activity.title}
                 caption={caption}
             />
         </ContentCard>

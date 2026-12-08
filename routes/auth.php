@@ -23,8 +23,10 @@ Route::middleware('guest')->group(function () {
 
     // the administrators' sign-in page: the key in the address is checked against ADMIN_LOGIN_PASSWORD (hashed);
     // open during maintenance (App\Http\Middleware\BlockDuringMaintenance)
-    Route::get('admin/login/{password}', [AdminLoginController::class, 'create'])->name('admin.login');
-    Route::post('admin/login/{password}', [AdminLoginController::class, 'store'])->middleware('throttle:login')->name('admin.login.store');
+    Route::prefix('admin/login/{password}')->name('admin.')->group(function () {
+        Route::get('/', [AdminLoginController::class, 'create'])->name('login');
+        Route::post('/', [AdminLoginController::class, 'store'])->middleware('throttle:login')->name('login.store');
+    });
 
     Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
         ->name('password.request');

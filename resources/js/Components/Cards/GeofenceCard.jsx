@@ -6,6 +6,7 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
+import { currentDayIndex } from '@/utils/schedule';
 
 /**
  * Where the activity is held and its check-in area on a map. Days held at different places: a tab per day,
@@ -14,13 +15,7 @@ import { useState } from 'react';
 export default function GeofenceCard({ activity, sx }) {
     const days = activity.schedule ?? [];
     const separate = Boolean(activity.separate_locations) && days.length > 1;
-    const today = new Date().toDateString();
-    const [selected, setSelected] = useState(() =>
-        Math.max(
-            0,
-            days.findIndex((day) => new Date(day.start_iso).toDateString() === today),
-        ),
-    );
+    const [selected, setSelected] = useState(() => Math.max(0, currentDayIndex(days)));
 
     // the place shown: the chosen day's, or the activity's (the same for every day)
     const place = separate ? days[Math.min(selected, days.length - 1)] : activity;
@@ -39,7 +34,7 @@ export default function GeofenceCard({ activity, sx }) {
                     sx={{ mb: 1.5, mt: -1, borderBottom: 1, borderColor: 'divider', minHeight: 40 }}
                 >
                     {days.map((day, index) => (
-                        <Tab key={day.date} value={index} label={`Day ${day.day}`} sx={{ textTransform: 'none', fontWeight: 600, minHeight: 40, minWidth: 0, px: 1.5 }} />
+                        <Tab key={day.slot} value={index} label={day.label} sx={{ textTransform: 'none', fontWeight: 600, minHeight: 40, minWidth: 0, px: 1.5 }} />
                     ))}
                 </Tabs>
             )}

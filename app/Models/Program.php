@@ -38,14 +38,15 @@ class Program extends Model
     }
 
     /**
-     * How many records use the program (users, enrollment history, activities limited to it).
+     * How many records use the program (users, enrollment history, activities or days of activities limited to it).
      * A program in use is archived instead of deleted.
      */
     public function linkedRecordsCount(): int
     {
         return $this->users()->count()
             + Enrollment::where('program_id', $this->id)->count()
-            + $this->activities()->count();
+            + $this->activities()->count()
+            + $this->activitySchedules()->count();
     }
 
     public function users(): BelongsToMany
@@ -59,5 +60,13 @@ class Program extends Model
     public function activities(): BelongsToMany
     {
         return $this->belongsToMany(Activity::class, 'activity_program')->withTimestamps();
+    }
+
+    /**
+     * Days of activities limited to this program, when the days have their own participants (activity_schedule_program).
+     */
+    public function activitySchedules(): BelongsToMany
+    {
+        return $this->belongsToMany(ActivitySchedule::class, 'activity_schedule_program');
     }
 }

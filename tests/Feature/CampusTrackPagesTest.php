@@ -205,7 +205,8 @@ it('opens the full-page create form on a date picked on the calendar, with the o
     $this->actingAs($this->organizer)->get(route('admin.activities.create', ['date' => $date]))
         ->assertOk()->assertInertia(fn (Assert $page) => $page->component('Shared/Activities/Create', false)
         ->where('initialDate', $date)
-        ->has('scheduleActivities.0'));
+        // the other activities, with who they are for
+        ->has('scheduleActivities.0', fn (Assert $entry) => $entry->hasAll(['title', 'start', 'end', 'program_scope', 'programs', 'year_levels'])->etc()));
     // a past or made-up date is left out
     foreach ([now()->subDay()->toDateString(), 'tomorrow', '2026-13-45x'] as $bad) {
         $this->actingAs($this->organizer)->get(route('admin.activities.create', ['date' => $bad]))
@@ -441,6 +442,29 @@ it('takes attendance only within the activity day, never in advance or after it'
     $this->actingAs($this->participant)->postJson(route('activities.attendance.scan', $early), [...$scan, 'qr_code' => 'dawn-qr'])->assertStatus(422);
     $this->travelTo(Carbon\Carbon::parse('2026-12-12 00:00:00'));
     $this->actingAs($this->participant)->postJson(route('activities.attendance.scan', $early), [...$scan, 'qr_code' => 'dawn-qr'])->assertOk();
+});
+
+it('opens registration 15 or 30 minutes before the start, as chosen for the activity', function () {
+    $this->travelTo(Carbon\Carbon::parse('2026-12-08 09:00:00'));
+    $form = ['title' => 'Short Registration', 'schedule' => [['date' => '2026-12-10', 'start_time' => '09:00', 'end_time' => '11:00']], ...campusPin()];
+
+    // only 15 or 30; 30 when it is left out
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), [...$form, 'registration_minutes' => 20])->assertSessionHasErrors('registration_minutes');
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), $form)->assertSessionHasNoErrors();
+    $activity = Activity::where('title', 'Short Registration')->firstOrFail();
+    expect($activity->registrationMinutes())->toBe(30);
+
+    $this->actingAs($this->organizer)->put(route('admin.activities.update', $activity), [...$form, 'registration_minutes' => 15])->assertSessionHasNoErrors();
+    $activity = $activity->fresh();
+    expect($activity->registrationMinutes())->toBe(15);
+
+    $url = route('activities.attendance.scan', $activity);
+    $scan = ['source' => 'qr', 'qr_code' => $activity->days()->first()->qr_code, 'preflight' => 1, ...atCampus()];
+    $this->travelTo(Carbon\Carbon::parse('2026-12-10 08:40:00'));
+    $this->actingAs($this->participant)->postJson($url, $scan)
+        ->assertStatus(422)->assertJsonPath('action_message', 'Time In is not yet available. Attendance opens at 8:45 AM.');
+    $this->travelTo(Carbon\Carbon::parse('2026-12-10 08:45:00'));
+    $this->actingAs($this->participant)->postJson($url, $scan)->assertOk()->assertJson(['mode' => 'time-in']);
 });
 
 it('refuses participants outside the targeted programs', function () {

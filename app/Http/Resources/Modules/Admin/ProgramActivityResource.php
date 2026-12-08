@@ -24,7 +24,11 @@ class ProgramActivityResource extends Resource
             'start_day' => Present::date($this->start_date),
             'start_time' => $this->start_date?->format('g:i A'),
             'status' => $this->status,
-            'scope' => $this->program_scope === 'specific' ? 'Selected programs' : 'All programs',
+            'scope' => match (true) {
+                $this->resource->hasSeparateAudiences() => 'Different each day',
+                $this->program_scope === 'specific' => 'Selected programs',
+                default => 'All programs',
+            },
         ];
     }
 }

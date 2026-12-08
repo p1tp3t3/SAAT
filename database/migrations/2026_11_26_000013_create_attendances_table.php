@@ -17,6 +17,8 @@ return new class extends Migration
             $table->foreignId('activity_id')->constrained('activities')->cascadeOnDelete();
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
             $table->date('attendance_date')->nullable();
+            // the time slot of the date it is for (activity_schedules.session)
+            $table->unsignedTinyInteger('session')->default(1);
             $table->dateTime('check_in_time');
             $table->dateTime('check_out_time')->nullable();
             $table->enum('status', ['present', 'late', 'absent'])->default('present');
@@ -35,7 +37,7 @@ return new class extends Migration
             $table->dateTime('marked_at')->nullable();
             $table->timestamps();
 
-            $table->unique(['activity_id', 'user_id', 'attendance_date'], 'attendances_activity_user_date_unique');
+            $table->unique(['activity_id', 'user_id', 'attendance_date', 'session'], 'attendances_activity_user_session_unique');
         });
     }
 

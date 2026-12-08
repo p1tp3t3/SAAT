@@ -38,7 +38,6 @@ function navFor(user) {
                 icon: 'cog',
                 children: [
                     { key: 'settings', label: 'Settings', href: route('admin.settings.index'), active: route().current('admin.settings.*') },
-                    { key: 'security', label: 'Security Monitor', href: route('admin.security.index'), active: route().current('admin.security.*') },
                     { key: 'school-years', label: 'School Years', href: route('admin.school-years.index'), active: route().current('admin.school-years.*') },
                     { key: 'backups', label: 'Backups', href: route('admin.backups.index'), active: route().current('admin.backups.*') },
                 ],
@@ -50,7 +49,6 @@ function navFor(user) {
                 icon: 'document',
                 children: [
                     { key: 'users-report', label: 'Users', href: route('admin.system-reports.users'), active: route().current('admin.system-reports.users') },
-                    { key: 'security-report', label: 'Security & Logs', href: route('admin.system-reports.security'), active: route().current('admin.system-reports.security') },
                     { key: 'activity-logs', label: 'Activity Logs', href: route('admin.activity-logs.index'), active: route().current('admin.activity-logs.*') },
                     { key: 'generate-report', label: 'Generate Report', href: route('reports.generate'), active: route().current('reports.generate') },
                 ],

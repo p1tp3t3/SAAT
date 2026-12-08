@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Middleware\BlockBlockedIps;
 use App\Http\Middleware\BlockDuringMaintenance;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureUserHasRole;
@@ -20,9 +19,6 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // IP addresses an administrator blocked (System > Security Monitor): every request refused
-        $middleware->prepend(BlockBlockedIps::class);
-
         $middleware->web(append: [
             // a deactivated account is signed out
             EnsureAccountIsActive::class,

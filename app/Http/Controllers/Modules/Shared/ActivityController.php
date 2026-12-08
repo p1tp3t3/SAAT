@@ -161,7 +161,7 @@ class ActivityController extends Controller
         $validated['year_levels'] = $this->yearLevels($validated);
 
         // the venue photos the days had (a day keeps its photo unless it is replaced or removed)
-        $previousPhotos = $activity->days()->mapWithKeys(fn ($day) => [$day->dateString() => $day->venue_photo])->all();
+        $previousPhotos = $activity->days()->mapWithKeys(fn ($day) => [$day->slot() => $day->venue_photo])->all();
 
         DB::transaction(function () use ($activity, $validated, $request, $images, $previousPhotos) {
             $activity->update($this->activityAttributes($validated));
@@ -210,7 +210,7 @@ class ActivityController extends Controller
     }
 
     /*
-     * Status changes are made to one day (?day=Y-m-d; else the day that applies now): each day has its own status.
+     * Status changes are made to one day (?day=its slot; else the day that applies now): each day has its own status.
      * Cancelling without a day cancels every day that has not been completed.
      */
 
@@ -245,7 +245,7 @@ class ActivityController extends Controller
         $this->authorizeOrganizerAccess($activity);
 
         if ($request->filled('day')) {
-            $day = $activity->days()->first(fn ($item) => $item->dateString() === (string) $request->input('day'));
+            $day = $activity->dayOfSlot((string) $request->input('day'));
             abort_unless($day, 404);
             $days = collect([$day]);
         } elseif ($status === 'cancelled') {
@@ -262,7 +262,7 @@ class ActivityController extends Controller
 
         return $this->done(back(), ($label ?? 'Activity').' '.$done, [
             'status' => $activity->status,
-            'days' => $days->map(fn ($day) => ['date' => $day->dateString(), 'status' => $status])->values(),
+            'days' => $days->map(fn ($day) => ['date' => $day->dateString(), 'slot' => $day->slot(), 'status' => $status])->values(),
         ]);
     }
 
@@ -314,7 +314,7 @@ class ActivityController extends Controller
     }
 
     /**
-     * An activity's poster or a day's venue photo (?day=Y-m-d; else the day whose place applies now), for anyone
+     * An activity's poster or a day's venue photo (?day=its slot; else the day whose place applies now), for anyone
      * signed in who can see the activity (staff, a program head of one of its programs, or a participant it is open to).
      */
     public function image(Request $request, Activity $activity, string $kind, ActivityImageService $images): BinaryFileResponse
@@ -329,7 +329,7 @@ class ActivityController extends Controller
         abort_unless($allowed, 403);
 
         $day = $kind === 'venue' && $request->filled('day')
-            ? $activity->days()->first(fn ($item) => $item->dateString() === (string) $request->query('day'))
+            ? $activity->dayOfSlot((string) $request->query('day'))
             : null;
         $path = $images->path($activity, $kind, $day);
         abort_unless($path, 404);
@@ -344,7 +344,7 @@ class ActivityController extends Controller
     private function activityAttributes(array $validated): array
     {
         return collect($validated)->only([
-            'title', 'description', 'organizer_id', 'program_scope', 'year_levels',
+            'title', 'description', 'organizer_id', 'program_scope', 'year_levels', 'registration_minutes',
         ])->all();
     }
 }

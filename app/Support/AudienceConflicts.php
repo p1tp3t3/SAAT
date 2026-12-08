@@ -57,10 +57,12 @@ class AudienceConflicts
 
             foreach ($sameDay as $day) {
                 $activity = $day->activity;
-                $theirPrograms = ($activity->program_scope ?? 'all') === 'specific'
-                    ? $activity->programIds()
+                // the day's own participants, or its activity's
+                $theirs = $activity->audienceOf($day);
+                $theirPrograms = $theirs['scope'] === 'specific'
+                    ? $theirs['program_ids']
                     : ($allPrograms ??= Program::pluck('id')->map(fn ($id) => (int) $id)->all());
-                $theirLevels = $activity->yearLevels() ?: $allLevels;
+                $theirLevels = $theirs['year_levels'] ?: $allLevels;
                 $shared = array_intersect($programIds, $theirPrograms);
 
                 foreach ($shared as $programId) {

@@ -3,7 +3,6 @@ import GenerateReportButton from '@/Components/Buttons/GenerateReportButton';
 import RichText from '@/Components/Others/RichText';
 import PageMeta from '@/Components/Others/PageMeta';
 import ActionButton from '@/Components/Buttons/ActionButton';
-import ActivityStatusActions from '@/Components/Buttons/ActivityStatusActions';
 import GeofenceCard from '@/Components/Cards/GeofenceCard';
 import QrCodeCard from '@/Components/Cards/QrCodeCard';
 import ActivityScheduleTable from '@/Components/Lists/ActivityScheduleTable';
@@ -18,6 +17,7 @@ import Notice from '@/Components/Others/Notice';
 import PageHeader from '@/Components/Others/PageHeader';
 import StatusChip from '@/Components/Others/StatusChip';
 import { targetLabel } from '@/utils/format';
+import { currentDayIndex, datesOf, differs, scheduleCount } from '@/utils/schedule';
 import { useNotice } from '@/Components/Others/NoticeProvider';
 import { activityService } from '@/Services/Activity/ActivityService';
 import { router, usePage } from '@inertiajs/react';
@@ -64,15 +64,11 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
     const [tab, setTab] = useState('overview');
     const knownIds = useRef(new Set((attendanceLogs ?? []).map((row) => String(row.id))));
 
-    // an activity of several days: the log has a tab per day (today's when it is one of them, else the first)
+    // an activity of several days or time slots: the log has a tab for each (the one that applies now, else the first)
     const days = activity.schedule ?? [];
     const multiDay = days.length > 1;
-    const [selectedDay, setSelectedDay] = useState(() => {
-        const today = new Date();
-        const todayValue = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-        return days.find((day) => day.date === todayValue)?.date ?? days[0]?.date ?? null;
-    });
-    const dayRows = multiDay ? rows.filter((row) => row.date === selectedDay) : rows;
+    const [selectedDay, setSelectedDay] = useState(() => days[Math.max(0, currentDayIndex(days))]?.slot ?? null);
+    const dayRows = multiDay ? rows.filter((row) => row.slot === selectedDay) : rows;
 
     useEffect(() => {
         setRows(attendanceLogs ?? []);
@@ -122,10 +118,11 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
     // label / value pairs of the Details card
     const details = [
         ['Activity Organizer', activity.organizer?.name ?? '—'],
-        ['Date', multiDay ? `${activity.start_day} – ${activity.end_day} (${days.length} days)` : (activity.start_day ?? 'Not set')],
-        ['Time', multiDay ? 'Different each day (see schedule)' : [activity.start_time, activity.end_time].filter(Boolean).join(' – ') || 'Not set'],
-        ['Location', activity.separate_locations ? 'Different each day (see schedule)' : activity.location || 'Not specified'],
-        ['For', targetLabel(activity)],
+        ['Date', datesOf(days).length > 1 ? `${activity.start_day} – ${activity.end_day} (${datesOf(days).length} days)` : (activity.start_day ?? 'Not set')],
+        ['Time', multiDay ? differs(days) : [activity.start_time, activity.end_time].filter(Boolean).join(' – ') || 'Not set'],
+        ['Registration', `Opens ${activity.registration_minutes} min before the start, late after ${activity.late_after_minutes} min`],
+        ['Location', activity.separate_locations ? differs(days) : activity.location || 'Not specified'],
+        ['Participants', activity.separate_audiences ? differs(days) : targetLabel(activity)],
         ...(seesAttendance ? [['Attended', count]] : []),
     ];
 
@@ -226,7 +223,7 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                 {seesAttendance && <Tab value="attendance" label={`Attendance Log (${count ?? 0})`} sx={{ textTransform: 'none', fontWeight: 600 }} />}
             </Tabs>
 
-            {/* Overview — left: what the activity is; right: what staff do with it (QR code, status, location) */}
+            {/* Overview — left: what the activity is; right: what staff do with it (QR code, location) */}
             <Box
                 hidden={tab !== 'overview'}
                 sx={{
@@ -276,10 +273,10 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                         <>
                             <Divider sx={{ my: 3 }} />
                             <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                Schedule · {days.length} days
+                                Schedule · {scheduleCount(days)}
                             </Typography>
                             <Box sx={{ mt: 1, mx: -1 }}>
-                                <ActivityScheduleTable list={days} showLocation={activity.separate_locations} />
+                                <ActivityScheduleTable list={days} showLocation={activity.separate_locations} showAudience={activity.separate_audiences} />
                             </Box>
                         </>
                     )}
@@ -287,11 +284,6 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
 
                 <Stack spacing={3}>
                     <QrCodeCard activity={activity} />
-                    {activity.can_manage && status !== 'completed' && !activity.archived && (
-                        <ContentCard title="Status">
-                            <ActivityStatusActions activity={activity} />
-                        </ContentCard>
-                    )}
                     <GeofenceCard activity={activity} />
                 </Stack>
             </Box>
@@ -310,16 +302,16 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                                 sx={{ px: 1, mb: 1, borderBottom: 1, borderColor: 'divider' }}
                             >
                                 {days.map((day) => {
-                                    const total = rows.filter((row) => row.date === day.date).length;
+                                    const total = rows.filter((row) => row.slot === day.slot).length;
                                     return (
                                         <Tab
-                                            key={day.date}
-                                            value={day.date}
+                                            key={day.slot}
+                                            value={day.slot}
                                             sx={{ textTransform: 'none', alignItems: 'flex-start', minHeight: 56 }}
                                             label={
                                                 <Box sx={{ textAlign: 'left' }}>
                                                     <Typography sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
-                                                        Day {day.day} · {total} {total === 1 ? 'record' : 'records'}
+                                                        {day.label} · {total} {total === 1 ? 'record' : 'records'}
                                                     </Typography>
                                                     <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                                                         {day.date_display} · {day.start_display} – {day.end_display}
@@ -346,7 +338,7 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
             <ActivityEditModal show={editOpen} onClose={() => setEditOpen(false)} activity={activity} programs={programs} scheduleActivities={scheduleActivities} />
             <DeleteActivityModal activity={deleting} onClose={() => setDeleting(null)} />
             <PhotoModal photo={photo} onClose={() => setPhoto(null)} />
-            <CheckInLocationModal record={located} day={located ? (days.find((day) => day.date === located.date) ?? days[0]) : null} onClose={() => setLocated(null)} />
+            <CheckInLocationModal record={located} day={located ? (days.find((day) => day.slot === located.slot) ?? days[0]) : null} onClose={() => setLocated(null)} />
             <Notice message={notice} onClose={() => setNotice(null)} />
         </>
     );

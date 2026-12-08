@@ -1,7 +1,9 @@
 import Payload from '@/Payloads/Payload';
+import { slotOf } from '@/utils/schedule';
 
 /**
- * The activity form (ActivityWizard) as the server expects it (ActivityRequest): the audience, where it is held
+ * The activity form (ActivityWizard) as the server expects it (ActivityRequest): the audience (the same every day, or
+ * with separate_audiences each day's in schedule[i]), where it is held
  * (one place for every day, or with separate_locations each day's place in schedule[i]), and the poster and venue
  * photos, which are uploaded only when newly chosen (Files). Always multipart.
  *
@@ -29,20 +31,41 @@ export default class ActivityPayload extends Payload {
         return values;
     }
 
+    /** Who can attend: the programs (only for specific ones) and the year levels (none: every year level). */
+    static audience(audience) {
+        return {
+            program_scope: audience.program_scope,
+            program_ids: audience.program_scope === 'specific' ? (audience.program_ids ?? []).map(Number) : [],
+            year_levels: audience.year_levels ?? [],
+        };
+    }
+
     toObject() {
         const { includeStatus = true } = this.options;
         const data = this.data;
-        // the page-only values (the places by date, the preview URLs) are not sent
-        const { places = {}, separate_locations: separate, poster_url: posterUrl, venue_photo_url: venuePhotoUrl, ...rest } = data;
+        // the page-only values (the places and participants by slot, the preview URLs) are not sent
+        const {
+            places = {},
+            audiences = {},
+            separate_locations: separate,
+            separate_audiences: separateAudiences,
+            poster_url: posterUrl,
+            venue_photo_url: venuePhotoUrl,
+            ...rest
+        } = data;
         const severalPlaces = Boolean(separate) && (data.schedule ?? []).length > 1;
 
         const values = {
             ...rest,
-            program_ids: data.program_scope === 'specific' ? (data.program_ids ?? []).map(Number) : [],
-            year_levels: data.year_levels ?? [],
+            ...ActivityPayload.audience(data),
+            separate_audiences: separateAudiences ? 1 : 0,
             separate_locations: severalPlaces ? 1 : 0,
             ...ActivityPayload.place(data),
-            schedule: (data.schedule ?? []).map((day) => (severalPlaces ? { ...day, ...ActivityPayload.place(places[day.date] ?? data) } : day)),
+            schedule: (data.schedule ?? []).map((day) => ({
+                ...day,
+                ...(separateAudiences ? ActivityPayload.audience(audiences[slotOf(day)] ?? data) : {}),
+                ...(severalPlaces ? ActivityPayload.place(places[slotOf(day)] ?? data) : {}),
+            })),
         };
         if (!(values.venue_photo instanceof File)) {
             delete values.venue_photo;

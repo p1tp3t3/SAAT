@@ -14,7 +14,6 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\AttendanceAnalysisService;
 use App\Services\AttendanceAnalyticsService;
-use App\Services\SecurityMonitorService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -52,10 +51,9 @@ class DashboardController extends Controller
 
     /**
      * Administrator dashboard: the system, not the activities (those are the activity organizers'):
-     * accounts by role, active / deactivated, sign-ins and failed sign-ins today, the threat level and suspicious IP
-     * addresses (Security Monitor), and the latest activity log.
+     * accounts by role, active / deactivated, sign-ins and failed sign-ins today, and the latest activity log.
      */
-    public function admin(SecurityMonitorService $security): Response
+    public function admin(): Response
     {
         $today = fn () => ActivityLog::whereDate('created_at', today());
 
@@ -69,12 +67,10 @@ class DashboardController extends Controller
                 'failed_sign_ins_today' => $today()->whereIn('action', ['login.failed', 'login.refused'])->count(),
                 'changes_today' => $today()->where('category', '!=', 'auth')->count(),
             ],
-            'roles' => Role::query()->withCount('users')->orderBy('id')->get()
+            'roles' => Role::query()->whereNot('name', 'Administrator')->withCount('users')->orderBy('id')->get()
                 ->map(fn (Role $role) => ['role' => $role->name, 'name' => $role->display_name ?? $role->name, 'count' => $role->users_count])
                 ->values(),
             'recentActivity' => ActivityLogResource::many(ActivityLog::with('user.roles')->latest('created_at')->latest('id')->limit(8)->get()),
-            // from the Security Monitor: the threat level and the suspicious IP addresses
-            'security' => $security->summary(),
             'failedSignIns' => ActivityLogResource::many(
                 ActivityLog::with('user.roles')->whereIn('action', ['login.failed', 'login.refused'])->latest('created_at')->latest('id')->limit(5)->get()
             ),

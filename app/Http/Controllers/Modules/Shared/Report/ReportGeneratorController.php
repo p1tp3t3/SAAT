@@ -128,7 +128,8 @@ class ReportGeneratorController extends Controller
             'analytics' => ['reports.analytics', $this->analyticsData($user, $from, $to, $programId, $analyses)],
         };
 
-        $pdf = PdfReport::make($view, [...$common, ...$data], 'landscape');
+        // the attendance records are a list (upright pages); the others are wide tables
+        $pdf = PdfReport::make($view, [...$common, ...$data], $filter->type === 'attendance' ? 'portrait' : 'landscape');
         $name = $filter->type.'_report_'.now()->format('Y-m-d_H-i-s').'.pdf';
 
         return $request->boolean('download') ? $pdf->download($name) : $pdf->stream($name);
@@ -149,7 +150,6 @@ class ReportGeneratorController extends Controller
 
         return [
             'attendances' => $attendances,
-            'activity' => null,
             'totals' => [
                 'records' => $attendances->count(),
                 'present' => $attended,
@@ -169,16 +169,18 @@ class ReportGeneratorController extends Controller
 
         $rows = $activities->map(function (Activity $activity) use ($students, $attendances, $from, $to) {
             $days = $this->daysIn($activity, $from, $to);
-            $held = $days->filter(fn (ActivitySchedule $day) => $day->ends_at->lte(now()))->count();
-            $expected = $students->filter(fn (User $student) => $activity->isEligibleFor($student))->count() * $held;
+            $dates = $days->map->dateString()->unique();
+            $held = $days->filter(fn (ActivitySchedule $day) => $day->ends_at->lte(now()));
+            // on each day held, the students it is for
+            $expected = $held->sum(fn (ActivitySchedule $day) => $students->filter(fn (User $student) => $activity->isEligibleOn($student, $day))->count());
             $records = $attendances->get($activity->id, collect());
             $attended = $records->whereIn('status', Attendance::ATTENDED)->count();
 
             return [
                 'title' => $activity->title,
                 'organizer' => $activity->organizer?->name,
-                'dates' => $days->first()->date->format('M d, Y').($days->count() > 1 ? ' - '.$days->last()->date->format('M d, Y') : ''),
-                'days' => $days->count(),
+                'dates' => $days->first()->date->format('M d, Y').($dates->count() > 1 ? ' - '.$days->last()->date->format('M d, Y') : ''),
+                'days' => $dates->count(),
                 'expected' => $expected,
                 'attended' => $attended,
                 'late' => $records->where('status', 'late')->count(),
@@ -208,12 +210,12 @@ class ReportGeneratorController extends Controller
         $activities = $this->activitiesIn($user, $from, $to);
         $attendances = $this->attendancesIn($activities, $students, $from, $to)->groupBy('user_id');
         $held = $activities->mapWithKeys(fn (Activity $activity) => [
-            $activity->id => $this->daysIn($activity, $from, $to)->filter(fn (ActivitySchedule $day) => $day->ends_at->lte(now()))->count(),
+            $activity->id => $this->daysIn($activity, $from, $to)->filter(fn (ActivitySchedule $day) => $day->ends_at->lte(now())),
         ]);
         $analysis = $analyses->analyzeMany($students->load('attendances'))->keyBy(fn (array $item) => $item['user']->id);
 
         $rows = $students->map(function (User $student) use ($activities, $held, $attendances, $analysis) {
-            $expected = $activities->filter(fn (Activity $activity) => $activity->isEligibleFor($student))->sum(fn (Activity $activity) => $held[$activity->id]);
+            $expected = $activities->sum(fn (Activity $activity) => $held[$activity->id]->filter(fn (ActivitySchedule $day) => $activity->isEligibleOn($student, $day))->count());
             $records = $attendances->get($student->id, collect());
             $attended = $records->whereIn('status', Attendance::ATTENDED)->count();
             $rolling = $analysis->get($student->id);

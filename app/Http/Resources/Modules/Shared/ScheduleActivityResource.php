@@ -29,6 +29,8 @@ class ScheduleActivityResource extends Resource
     /** One day of the activity, as a calendar entry. */
     public static function day(Activity $activity, ActivitySchedule $day): array
     {
+        $audience = $activity->audienceOf($day);
+
         return [
             'id' => $activity->getRouteKey(),
             'title' => $activity->title,
@@ -36,9 +38,14 @@ class ScheduleActivityResource extends Resource
             'end' => Present::date($day->ends_at, 'Y-m-d\TH:i'),
             'date' => $day->dateString(),
             'status' => $day->status,
-            // who it is for: its programs (empty: every program) and year levels (empty: every year level)
-            'program_ids' => $activity->programIds(),
-            'year_levels' => $activity->yearLevels(),
+            // who that day is for: its programs (empty: every program) and year levels (empty: every year level)
+            'program_ids' => $audience['program_ids'],
+            'year_levels' => $audience['year_levels'],
+            // the same in words, on the calendar (utils/format.js targetLabel)
+            'program_scope' => $audience['scope'],
+            'programs' => $audience['scope'] === 'specific'
+                ? ($day->hasOwnAudience() ? $day->programs : $activity->programs)->map(fn ($program) => ['abbreviation' => $program->abbreviation])->values()->all()
+                : [],
         ];
     }
 }

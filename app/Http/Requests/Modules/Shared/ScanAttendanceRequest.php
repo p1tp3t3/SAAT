@@ -10,9 +10,10 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 
 /**
  * Time In / Time Out from the participant activity page (JSON endpoint).
- * Attendance is only taken within the activity's day: from 30 minutes before the day starts (never before
+ * Attendance is only taken within the activity's day: from 15 or 30 minutes before the day starts (the activity's registration time; never before
  * midnight of its date) until the end of that date. Outside that, the scan is refused here (422, with
- * action_message saying when attendance opens, or that the day is over).
+ * action_message saying when attendance opens, or that the day is over). On a date with several time slots it is
+ * for the slot whose QR code was scanned: the morning's students can still Time Out once the afternoon has opened.
  */
 class ScanAttendanceRequest extends FormRequest
 {
@@ -55,8 +56,22 @@ class ScanAttendanceRequest extends FormRequest
         // the latest day whose check-in has opened (an activity of several days has one per day)
         $day = $activity->dayAt($now);
 
+        // today has several time slots: the one the scanned code is for
+        $scanned = $this->filled('qr_code') ? $activity->dayOfCode((string) $this->input('qr_code')) : null;
+        if ($scanned && $scanned->dateString() === $now->toDateString() && $activity->sessionsOn($scanned->dateString())->count() > 1) {
+            $opensAt = $activity->opensAt($scanned)->timezone(config('app.timezone'));
+            if ($now->lt($opensAt)) {
+                $this->refuse([
+                    'action_message' => 'Time In is not yet available. Attendance for '.($activity->dayLabel($scanned) ?? 'this activity').' opens at '.$opensAt->format('g:i A').'.',
+                    'attendance_opens_at' => $opensAt->toIso8601String(),
+                ]);
+            }
+            $day = $scanned;
+        }
+
         if (! $day) {
-            $opensAt = $activity->days()->first()?->opensAt()->timezone(config('app.timezone'));
+            $first = $activity->days()->first();
+            $opensAt = $first ? $activity->opensAt($first)->timezone(config('app.timezone')) : null;
 
             $this->refuse([
                 'action_message' => $opensAt

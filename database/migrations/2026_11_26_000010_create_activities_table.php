@@ -25,6 +25,8 @@ return new class extends Migration
             $table->string('program_scope', 16)->default('all')->index();
             // the year levels it is limited to (none: every year level)
             $table->json('year_levels')->nullable();
+            // registration (Time In) opens this many minutes before each start (Activity::REGISTRATION_MINUTES)
+            $table->unsignedTinyInteger('registration_minutes')->default(30);
             $table->timestamps();
         });
     }

@@ -4,6 +4,8 @@ namespace App\Http\Resources\Modules\Shared;
 
 use App\Http\Resources\Resource;
 use App\Models\Activity;
+use App\Models\ActivitySchedule;
+use App\Models\Attendance;
 use App\Services\ActivityImageService;
 use App\Support\Present;
 use Illuminate\Http\Request;
@@ -24,6 +26,8 @@ class ActivityResource extends Resource
 
     public function toArray(Request $request): array
     {
+        $audience = $this->resource->audience();
+
         return [
             'id' => $this->resource->getRouteKey(),
             'title' => $this->title,
@@ -47,10 +51,15 @@ class ActivityResource extends Resource
             'status' => $this->status,
             'archived' => $this->archived_at !== null,
             'archived_at' => Present::date($this->archived_at),
-            'program_scope' => $this->program_scope ?? 'all',
-            'program_ids' => $this->programIds(),
-            'programs' => ProgramResource::many($this->program_scope === 'specific' ? $this->programs : collect()),
-            'year_levels' => $this->yearLevels(),
+            // who it is for; with separate_audiences each day has its own (in `schedule`), and these are all of them together
+            'separate_audiences' => $this->resource->dayCount() > 1 && $this->resource->hasSeparateAudiences(),
+            'program_scope' => $audience['scope'],
+            'program_ids' => $audience['program_ids'],
+            'programs' => ProgramResource::many($this->resource->audiencePrograms()),
+            'year_levels' => $audience['year_levels'],
+            // registration (Time In) opens this many minutes before each start; later than late_after_minutes after it is late
+            'registration_minutes' => $this->resource->registrationMinutes(),
+            'late_after_minutes' => Attendance::LATE_AFTER_MINUTES,
             'poster_url' => ActivityImageService::url($this->resource, 'poster'),
             'venue_photo_url' => ActivityImageService::url($this->resource, 'venue'),
             // raw values for forms (datetime-local inputs) and client-side countdowns
@@ -66,9 +75,13 @@ class ActivityResource extends Resource
             'start_time' => Present::date($this->start_date, 'g:i A'),
             'end_time' => Present::date($this->end_date, 'g:i A'),
             // the days it runs, each with its own times and place (one for a one-day activity)
-            'schedule' => $this->resource->days()->values()->map(fn ($day, $index) => [
-                'day' => $index + 1,
+            'schedule' => $this->resource->days()->map(fn ($day) => [
+                'day' => $this->resource->dayNumber($day),
                 'date' => $day->dateString(),
+                // the time slot of the date (1, 2, ...); slot: what it is found by; label: "Day 1 Morning"
+                'session' => $day->session,
+                'slot' => $day->slot(),
+                'label' => $this->resource->dayName($day),
                 'date_display' => $day->date->format('D, M d, Y'),
                 'start_time' => Present::date($day->starts_at, 'H:i'),
                 'end_time' => Present::date($day->ends_at, 'H:i'),
@@ -76,8 +89,10 @@ class ActivityResource extends Resource
                 'end_display' => Present::date($day->ends_at, 'g:i A'),
                 'start_iso' => $day->starts_at->toIso8601String(),
                 'end_iso' => $day->ends_at->toIso8601String(),
+                'opens_iso' => $this->resource->opensAt($day)->toIso8601String(),
                 'qr_code' => $day->qr_code,
                 'status' => $day->status,
+                ...$this->dayAudience($day),
                 'location' => $day->location,
                 'latitude' => $day->latitude,
                 'longitude' => $day->longitude,
@@ -87,6 +102,19 @@ class ActivityResource extends Resource
             'created_at' => Present::date($this->created_at),
             'attendances_count' => $this->attendances_count ?? null,
             ...$this->extra,
+        ];
+    }
+
+    /** Who the day is for (its own participants, or the activity's). */
+    private function dayAudience(ActivitySchedule $day): array
+    {
+        $audience = $this->resource->audienceOf($day);
+
+        return [
+            'program_scope' => $audience['scope'],
+            'program_ids' => $audience['program_ids'],
+            'programs' => ProgramResource::many($this->resource->audiencePrograms($day)),
+            'year_levels' => $audience['year_levels'],
         ];
     }
 }

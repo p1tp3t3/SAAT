@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * The days of an activity, each with its own times, QR code, status and place (map pin and check-in radius).
+ * The days of an activity (a date can have several time slots: sessions 1, 2, ... for different participants), each with its own times, QR code, status and place (map pin and check-in radius).
  */
 return new class extends Migration
 {
@@ -15,6 +15,8 @@ return new class extends Migration
             $table->id();
             $table->foreignId('activity_id')->constrained('activities')->cascadeOnDelete();
             $table->date('date');
+            // the time slot of the date: 1, and 2, 3, ... when the date has several (e.g. a morning and an afternoon)
+            $table->unsignedTinyInteger('session')->default(1);
             $table->dateTime('starts_at');
             $table->dateTime('ends_at');
             $table->string('qr_code', 64)->nullable()->unique();
@@ -22,6 +24,9 @@ return new class extends Migration
             $table->string('status', 16)->default('pending')->index();
             // when its "starts soon" notifications were sent
             $table->timestamp('reminded_at')->nullable();
+            // who the day is for: empty = the activity's participants; all / specific = its own
+            // (activity_schedule_program, activity_schedule_year_level)
+            $table->string('program_scope', 16)->nullable();
             $table->string('location')->nullable();
             // the venue photo's file name (storage)
             $table->string('venue_photo')->nullable();
@@ -30,7 +35,7 @@ return new class extends Migration
             $table->unsignedInteger('geofence_radius')->nullable();
             $table->timestamps();
 
-            $table->unique(['activity_id', 'date']);
+            $table->unique(['activity_id', 'date', 'session']);
             $table->index(['starts_at', 'ends_at']);
         });
     }

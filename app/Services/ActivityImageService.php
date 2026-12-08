@@ -37,7 +37,7 @@ class ActivityImageService
     /**
      * The days to save, each with its venue photo's file name: a new upload is stored (one upload shared by
      * several days is stored once), a removed photo is cleared, and otherwise the day keeps the photo it had
-     * ($previous: the activity's venue photos before the change, by date).
+     * ($previous: the activity's venue photos before the change, by slot; a new time slot of a day gets that day's photo).
      *
      * @param  array<int, array<string, mixed>>  $days  each with venue_photo_upload (UploadedFile|null) and remove_venue_photo (bool)
      * @param  array<string, string|null>  $previous
@@ -61,7 +61,12 @@ class ActivityImageService
             } elseif ($remove) {
                 $day['venue_photo'] = null;
             } else {
-                $day['venue_photo'] = $sharedPlace ? $shared : ($previous[$day['date']] ?? null);
+                $slot = ActivitySchedule::slotOf($day['date'], $day['session'] ?? null);
+                $day['venue_photo'] = match (true) {
+                    $sharedPlace => $shared,
+                    array_key_exists($slot, $previous) => $previous[$slot],
+                    default => collect($previous)->first(fn ($photo, string $key) => str_starts_with($key, $day['date'])),
+                };
             }
 
             return $day;
@@ -110,7 +115,7 @@ class ActivityImageService
             return null;
         }
 
-        return route('activities.image', ['activity' => $activity, 'kind' => $kind, ...($day ? ['day' => $day->dateString()] : []), 'v' => $filename]);
+        return route('activities.image', ['activity' => $activity, 'kind' => $kind, ...($day ? ['day' => $day->slot()] : []), 'v' => $filename]);
     }
 
     private static function filename(Activity $activity, string $kind, ?ActivitySchedule $day): ?string

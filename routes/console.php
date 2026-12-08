@@ -2,7 +2,6 @@
 
 use App\Services\SchoolYearService;
 use App\Support\AdminLogin;
-use App\Support\IpBlocklist;
 use App\Support\Maintenance;
 use App\Support\Notifications;
 use Illuminate\Foundation\Inspiring;
@@ -42,9 +41,6 @@ Artisan::command('school-years:roll', function (SchoolYearService $schoolYears) 
 
 Schedule::command('school-years:roll')->daily();
 
-// blocked IP addresses whose block has ended: their rows are removed (they no longer count once ended)
-Schedule::call(fn () => IpBlocklist::prune())->daily()->name('blocked-ips:prune');
-
 // "starts soon" notifications: the activity days starting within 24 hours, once per day (App\Support\Notifications)
 Artisan::command('notifications:upcoming', function () {
     $this->info(Notifications::remindUpcoming().' activity day(s) reminded of.');
@@ -83,6 +79,43 @@ $addReportFilterRole = function ($command): void {
         });
         $command->info('The attendances now record when the student confirmed they are at the activity.');
     }
+    // a day of an activity can have its own participants (with activity_schedule_program and activity_schedule_year_level)
+    if (Schema::hasTable('activity_schedules') && ! Schema::hasColumn('activity_schedules', 'program_scope')) {
+        Schema::table('activity_schedules', fn ($table) => $table->string('program_scope', 16)->nullable()->after('reminded_at'));
+        $command->info('The days of an activity can now have their own participants.');
+    }
+    // how long before the start registration (Time In) opens
+    if (Schema::hasTable('activities') && ! Schema::hasColumn('activities', 'registration_minutes')) {
+        Schema::table('activities', fn ($table) => $table->unsignedTinyInteger('registration_minutes')->default(30)->after('year_levels'));
+        $command->info('The activities now have a registration time (15 or 30 minutes before the start).');
+    }
+    // a date of an activity can have several time slots (sessions), each with its own attendance (the new unique index is
+    // made before the old one goes: the foreign keys need one that starts with activity_id)
+    if (Schema::hasTable('activity_schedules') && ! Schema::hasColumn('activity_schedules', 'session')) {
+        Schema::table('activity_schedules', fn ($table) => $table->unsignedTinyInteger('session')->default(1)->after('date'));
+        $command->info('The days of an activity can now have several time slots.');
+    }
+    if (Schema::hasTable('attendances') && ! Schema::hasColumn('attendances', 'session')) {
+        Schema::table('attendances', fn ($table) => $table->unsignedTinyInteger('session')->default(1)->after('attendance_date'));
+        $command->info('The attendances now record which time slot of the day they are for.');
+    }
+    foreach ([
+        'activity_schedules' => ['activity_id', 'date', 'session'],
+        'attendances' => ['activity_id', 'user_id', 'attendance_date', 'session'],
+    ] as $name => $columns) {
+        if (! Schema::hasTable($name)) {
+            continue;
+        }
+        if (! Schema::hasIndex($name, $columns, 'unique')) {
+            Schema::table($name, fn ($table) => $table->unique($columns, $name === 'attendances' ? 'attendances_activity_user_session_unique' : null));
+        }
+        // (the old one: a single slot per day)
+        foreach (Schema::getIndexes($name) as $index) {
+            if ($index['unique'] && $index['columns'] === array_slice($columns, 0, -1)) {
+                Schema::table($name, fn ($table) => $table->dropUnique($index['name']));
+            }
+        }
+    }
 };
 
 $rebuildOldNotificationsTable = function ($command): void {
@@ -93,14 +126,30 @@ $rebuildOldNotificationsTable = function ($command): void {
     }
 };
 
+// The Security Monitor was removed: its blocked_ips table goes, with the record of its migration (the file is gone, and
+// a recorded migration without a file would make migrate:adopt-clean take the database for an old one).
+$dropSecurityMonitor = function ($command): void {
+    if (Schema::hasTable('blocked_ips')) {
+        Schema::drop('blocked_ips');
+        $command->info('The blocked IP addresses table was removed (the Security Monitor is gone).');
+    }
+    DB::table('migrations')->where('migration', '2026_12_06_000003_create_blocked_ips_table')->delete();
+    if (Schema::hasTable('system_settings')) {
+        DB::table('system_settings')->where('key', 'blocked_ips')->delete();
+    }
+};
+
 // A database made with the old step-by-step migrations (database/migrations-legacy): runs the ones it has not had
 // yet, then records the clean create_* migrations (database/migrations) as run. Its data is kept. Once per database.
-Artisan::command('migrate:adopt-clean', function () use ($rebuildOldNotificationsTable, $addReportFilterRole) {
+Artisan::command('migrate:adopt-clean', function () use ($rebuildOldNotificationsTable, $addReportFilterRole, $dropSecurityMonitor) {
     if (! Schema::hasTable('migrations')) {
         $this->info('This database has no migrations yet: run php artisan migrate.');
 
         return 0;
     }
+
+    // first: the check below compares the recorded migrations with the files
+    $dropSecurityMonitor($this);
 
     // the clean create_* migrations that stand for the old ones (newer migrations are run normally afterwards)
     $clean = collect(File::files(database_path('migrations')))
@@ -137,31 +186,3 @@ Artisan::command('migrate:adopt-clean', function () use ($rebuildOldNotification
 
     return 0;
 })->purpose('Switch a database made with the old migrations to the clean create_* migrations (keeps its data)');
-
-// Blocked IP addresses (System > Security Monitor): unblock one, or all of them (--all), e.g. if you locked yourself out.
-Artisan::command('security:unblock {ip? : the IP address} {--all : every blocked address}', function () {
-    if ($this->option('all')) {
-        $this->info(IpBlocklist::clear().' blocked IP address(es) unblocked.');
-
-        return 0;
-    }
-
-    $ip = (string) $this->argument('ip');
-    if ($ip === '') {
-        $blocked = IpBlocklist::all();
-        $blocked->isEmpty()
-            ? $this->info('No IP address is blocked.')
-            : $this->table(['IP address', 'Blocked by', 'Until'], $blocked->map(fn (array $block) => [$block['ip'], $block['blocked_by'] ?? '', $block['expires_at'] ?? 'unblocked'])->all());
-
-        return 0;
-    }
-
-    if (! IpBlocklist::unblock($ip)) {
-        $this->error("{$ip} is not blocked.");
-
-        return 1;
-    }
-    $this->info("{$ip} is unblocked.");
-
-    return 0;
-})->purpose('Unblock a blocked IP address (or --all); without one, list them');

@@ -1,6 +1,6 @@
 {{--
-    The template of every PDF report (dompdf, made with App\Support\PdfReport): the letterhead (the school's and SAAT's
-    logos and the system's name, once, at the top of the first page), the footer on every page (who generated it and
+    The template of every PDF report (dompdf, made with App\Support\PdfReport): the letterhead (SAAT's logo and the
+    system's name, once, at the top of the first page), the footer on every page (who generated it and
     when; PdfReport adds the page number) and the shared styles. A report extends it and fills:
       @section('title')    the report's name ("Attendance Report")
       @section('subtitle') optional: a line under the title (e.g. the activity or the student)
@@ -23,7 +23,7 @@
         header .logo { width: 56px; }
         header .logo img { width: 48px; height: 48px; }
         header .brand { text-align: center; }
-        header .school { font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.04em; }
+        header .name { font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.04em; }
         header .system { font-size: 9px; letter-spacing: 0.08em; }
         header .report { font-size: 11px; font-weight: bold; margin-top: 3px; text-transform: uppercase; }
         footer { position: fixed; bottom: -40px; left: 0; right: 0; height: 18px; border-top: 0.75px solid #000; padding-top: 4px; font-size: 8px; }
@@ -44,25 +44,30 @@
         table.records th { border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: left; padding: 5px 6px; font-size: 8px; text-transform: uppercase; letter-spacing: 0.03em; }
         table.records td { padding: 4px 6px; border-bottom: 0.5px solid #999; vertical-align: middle; }
         table.records td.muted { font-weight: bold; }
-        .right, th.right { text-align: right; }
+        .right, table.records th.right { text-align: right; }
         /* below the threshold: bold, with an asterisk (no colour) */
         .flag { font-weight: bold; }
         .flag:after { content: " *"; }
         .note { margin-top: 10px; font-size: 8px; font-style: italic; }
-        /* a check-in's photos: their own row under the record (partials/photos), side by side at their 3:4 shape */
-        table.records tr.with-photos td { border-bottom: none; padding-bottom: 2px; }
-        table.records tr.photos td { padding: 2px 6px 10px; }
-        /* a record and its photos are kept on the same page */
-        table.records tr.with-photos { page-break-after: avoid; }
-        table.records tr.photos { page-break-before: avoid; page-break-inside: avoid; }
-        .photo-box { display: inline-block; margin-right: 14px; text-align: center; vertical-align: top; }
-        .photo-box img { display: block; width: 120px; height: 160px; border: 0.5px solid #000; }
-        .photo-box .caption { font-size: 8px; margin-top: 3px; }
-        /* a group of records (e.g. an activity) and its parts (e.g. its days) */
-        .group { margin-top: 18px; }
-        .group h2 { margin-top: 0; }
-        .group .info { margin: 0 0 6px; }
-        h3 { font-size: 10px; margin: 10px 0 4px; font-weight: bold; }
+        /* a list of check-ins (partials/check-in): under its activity (h2.group) and day (partials/day) */
+        h2.group { font-size: 13px; margin-top: 22px; }
+        .info { margin: 0 0 8px; }
+        table.day { width: 100%; border-collapse: collapse; margin: 10px 0 0; }
+        table.day td { background: #eee; padding: 4px 8px; font-weight: bold; }
+        /* (the photos' size: three entries fill a page) */
+        table.entry { width: 100%; border-collapse: collapse; border-bottom: 0.5px solid #999; page-break-inside: avoid; }
+        table.entry td { vertical-align: top; padding: 6px 0; }
+        table.entry td.number { width: 26px; padding-left: 8px; }
+        .entry .who { font-size: 14px; font-weight: bold; }
+        .entry .about { margin-top: 2px; font-size: 11px; }
+        .entry table.details { width: 100%; border-collapse: collapse; margin-top: 14px; }
+        .entry table.details td { padding: 0 6px 10px 0; font-size: 12px; }
+        .entry .label { font-size: 8px; text-transform: uppercase; letter-spacing: 0.04em; color: #444; margin-bottom: 1px; }
+        .entry .strong { font-weight: bold; }
+        table.entry td.photo { width: 219px; padding-left: 8px; text-align: center; }
+        .entry .photo img { display: block; width: 219px; height: 292px; border: 0.5px solid #000; }
+        .entry .no-photo { width: 219px; height: 154px; padding-top: 138px; border: 0.5px solid #999; font-size: 8px; color: #444; }
+        .entry .caption { font-size: 8px; margin-top: 2px; }
         .keep { page-break-inside: avoid; }
     </style>
 </head>
@@ -70,10 +75,11 @@
     <header>
         <table>
             <tr>
-                <td class="logo">@php($school = \App\Support\PdfPhoto::asset('pilar.png'))@if ($school)<img src="{{ $school }}" alt="">@endif</td>
+                {{-- empty, as wide as the logo on the right, so the name stays centred --}}
+                <td class="logo"></td>
                 <td class="brand">
-                    <div class="school">Pilar College of Zamboanga City</div>
-                    <div class="system">SAAT · SCHOOL ACTIVITY ATTENDANCE TRACKER</div>
+                    <div class="name">School Activity Attendance Tracker</div>
+                    <div class="system">SAAT</div>
                 </td>
                 <td class="logo" style="text-align: right">@php($saat = \App\Support\PdfPhoto::asset('images/logo-icon.png'))@if ($saat)<img src="{{ $saat }}" alt="">@endif</td>
             </tr>

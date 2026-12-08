@@ -23,12 +23,15 @@ class AttendanceLogEntryResource extends AnalyticsAttendanceResource
 
     public function toArray(Request $request): array
     {
-        $day = $this->activity->days()->first(fn ($day) => $day->dateString() === $this->dayDate());
+        $day = $this->activity->dayOfSlot($this->slot());
 
         return [
             ...parent::toArray($request),
             // the activity's page address (its encrypted key)
             'activity_key' => $this->activity->getRouteKey(),
+            // "Day 2", "Day 2 Morning" (null for an activity of one day)
+            'day_label' => $day && $this->activity->dayCount() > 1 ? $this->activity->dayName($day) : null,
+            'sort_value' => $this->check_in_time?->getTimestamp() ?? 0,
             'location' => $day?->location ?? $this->activity->location,
             'check_in_full' => Present::date($this->check_in_time, 'M d, Y g:i A') ?? '—',
             'latitude' => $this->latitude,

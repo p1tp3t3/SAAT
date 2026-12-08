@@ -13,7 +13,7 @@ use Throwable;
 class PdfPhoto
 {
     /** The thumbnail's longest side, in pixels. */
-    private const SIZE = 96;
+    private const SIZE = 420;
 
     /** An image of the public folder (e.g. the logos of the report header), small, as a data URI; cached per request. */
     public static function asset(string $publicPath, int $size = 120): ?string

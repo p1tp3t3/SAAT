@@ -7,10 +7,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Attendance extends Model
 {
+    protected $attributes = ['session' => 1];
+
     protected $fillable = [
         'activity_id',
         'user_id',
         'attendance_date',
+        'session',
         'check_in_time',
         'check_out_time',
         'status',
@@ -29,6 +32,7 @@ class Attendance extends Model
 
     protected $casts = [
         'attendance_date' => 'date:Y-m-d',
+        'session' => 'integer',
         'check_in_time' => 'datetime',
         'check_out_time' => 'datetime',
         'latitude' => 'float',
@@ -78,8 +82,9 @@ class Attendance extends Model
     {
         static::creating(function (Attendance $attendance) {
             if ($attendance->attendance_date === null && $attendance->activity_id) {
-                $first = ActivitySchedule::query()->where('activity_id', $attendance->activity_id)->min('date');
-                $attendance->attendance_date = $first ? substr((string) $first, 0, 10) : now()->toDateString();
+                $first = ActivitySchedule::query()->where('activity_id', $attendance->activity_id)->orderBy('starts_at')->first();
+                $attendance->attendance_date = $first?->dateString() ?? now()->toDateString();
+                $attendance->session = $first?->session ?? 1;
             }
         });
     }
@@ -90,12 +95,20 @@ class Attendance extends Model
         return $this->attendance_date?->format('Y-m-d') ?? $this->activity?->start_date?->format('Y-m-d');
     }
 
+    /** The day (time slot) of the activity this record is for (ActivitySchedule::slot). */
+    public function slot(): ?string
+    {
+        $date = $this->dayDate();
+
+        return $date === null ? null : ActivitySchedule::slotOf($date, $this->session);
+    }
+
     /** Attended (present) on a day of the activity that has ended: it counts in rates and totals. */
     public function countsAsAttendedDay(): bool
     {
         return $this->activity
             && $this->activity->status !== 'cancelled'
-            && in_array($this->dayDate(), $this->activity->endedDays()->map->dateString()->all(), true);
+            && in_array($this->slot(), $this->activity->endedDays()->map->slot()->all(), true);
     }
 
     public function activity(): BelongsTo

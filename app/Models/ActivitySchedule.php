@@ -4,28 +4,41 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 /**
  * One day of an activity: its date, that day's start and end time, and where it is held (location name, venue
  * photo, and the map pin and radius check-in is verified against), and its own attendance QR code: a day's QR
  * only checks students in on that day, and its own status (pending, active, completed or cancelled). Attendance
- * is taken per day (attendances.attendance_date = this date).
+ * is taken per day (attendances.attendance_date = this date). A day can also have its own participants (program_scope,
+ * programs and year levels); without them it is for the activity's (see Activity::audienceOf).
+ *
+ * A date can have several time slots (session 1, 2, ...), e.g. BSIT in the morning and BEED in the afternoon: each is a
+ * "day" of its own here, with its times (Time In / Time Out), QR code, status, place, participants and attendance.
+ * slot() is what it is found by.
  */
 class ActivitySchedule extends Model
 {
-    /** Check-in opens this many minutes before a day starts (never before the day itself). */
-    public const OPENS_BEFORE_MINUTES = 30;
+    /** A date has at most this many time slots. */
+    public const MAX_SESSIONS = 8;
 
     public const STATUSES = ['pending', 'active', 'completed', 'cancelled'];
 
     /** The place of a day (the same fields for every day, or different ones). */
     public const PLACE = ['location', 'venue_photo', 'latitude', 'longitude', 'geofence_radius'];
 
-    protected $fillable = ['activity_id', 'date', 'starts_at', 'ends_at', 'qr_code', 'status', 'location', 'venue_photo', 'latitude', 'longitude', 'geofence_radius'];
+    protected $attributes = ['session' => 1];
+
+    protected $fillable = ['activity_id', 'date', 'session', 'starts_at', 'ends_at', 'qr_code', 'status', 'program_scope', 'location', 'venue_photo', 'latitude', 'longitude', 'geofence_radius'];
+
+    /** Its own participants come with it (none when the day is for the activity's). */
+    protected $with = ['programs', 'yearLevels'];
 
     protected $casts = [
         'date' => 'date:Y-m-d',
+        'session' => 'integer',
         'starts_at' => 'datetime',
         'ends_at' => 'datetime',
         'latitude' => 'float',
@@ -38,16 +51,61 @@ class ActivitySchedule extends Model
         return $this->belongsTo(Activity::class);
     }
 
+    /** The programs the day is limited to (program_scope = specific). */
+    public function programs(): BelongsToMany
+    {
+        return $this->belongsToMany(Program::class, 'activity_schedule_program')->orderBy('abbreviation');
+    }
+
+    /** The year levels the day is limited to, when it has its own participants (none: every year level). */
+    public function yearLevels(): HasMany
+    {
+        return $this->hasMany(ActivityScheduleYearLevel::class)->orderBy('year_level');
+    }
+
+    /** The day has its own participants (else it is for the activity's). */
+    public function hasOwnAudience(): bool
+    {
+        return $this->program_scope !== null;
+    }
+
+    /**
+     * Saves the day's own programs (only when program_scope is specific) and year levels.
+     *
+     * @param  array<int, int|string>  $programIds
+     * @param  array<int, int|string>  $yearLevels
+     */
+    public function syncAudience(array $programIds, array $yearLevels): void
+    {
+        $this->programs()->sync($this->program_scope === 'specific' ? array_values(array_unique(array_map('intval', $programIds))) : []);
+        $this->yearLevels()->delete();
+        if ($this->hasOwnAudience()) {
+            $this->yearLevels()->createMany(array_map(fn (int $level) => ['year_level' => $level], array_values(array_unique(array_map('intval', $yearLevels)))));
+        }
+        $this->unsetRelation('programs')->unsetRelation('yearLevels');
+    }
+
     /** The day as 'Y-m-d' (the attendance records' attendance_date). */
     public function dateString(): string
     {
         return $this->date->format('Y-m-d');
     }
 
-    /** When check-in opens for this day: 30 minutes before it starts, but not before midnight of its date. */
-    public function opensAt()
+    /** What the day is found by: "2026-12-17", or for its other time slots "2026-12-17-2" (Attendance::slot is the same). */
+    public function slot(): string
     {
-        return $this->starts_at->copy()->subMinutes(self::OPENS_BEFORE_MINUTES)->max($this->startOfDate());
+        return self::slotOf($this->dateString(), $this->session);
+    }
+
+    public static function slotOf(string $date, int|string|null $session): string
+    {
+        return $date.((int) $session > 1 ? '-'.(int) $session : '');
+    }
+
+    /** When check-in opens for this day: its activity's minutes before it starts (Activity::opensAt), but not before midnight of its date. */
+    public function opensAt(int $minutesBefore)
+    {
+        return $this->starts_at->copy()->subMinutes($minutesBefore)->max($this->startOfDate());
     }
 
     /**

@@ -1,26 +1,22 @@
 import { useFormBusy } from '@/Components/Forms/FormBusy';
-import TextInput from '@/Components/Inputs/TextInput';
+import { twoColumns } from '@/Components/Forms/ActivityFields';
+import ScheduleActivities, { ActivityTooltip, activityText } from '@/Components/Forms/ScheduleActivities';
+import ScheduleDays from '@/Components/Forms/ScheduleDays';
 import Icon from '@/Components/Others/Icon';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
-import InputAdornment from '@mui/material/InputAdornment';
 import Paper from '@mui/material/Paper';
 import Tooltip from '@mui/material/Tooltip';
 import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableContainer from '@mui/material/TableContainer';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { alpha } from '@mui/material/styles';
 import { useEffect, useMemo, useState } from 'react';
+import { datesOf, dayTitle } from '@/utils/schedule';
 
 /** An activity runs on at most this many days (the server's ActivityRequest::MAX_DAYS). */
 export const MAX_DAYS = 31;
@@ -90,7 +86,7 @@ export function audienceClashes(scheduleActivities, dates, audience) {
     );
 }
 
-/** The days it is held on (the dated ones). */
+/** The days it is held on (the dated ones; a date with several time slots has an entry for each). */
 export const heldDays = (schedule) => schedule.days.filter((day) => day.date);
 
 export const formatDate = (date) => {
@@ -115,14 +111,6 @@ export function datesBetween(from, to) {
     return dates;
 }
 
-/** What a day of the table is found by: "Mon, Dec 07", "Monday, December 7, 2026", "2026-12-07", "12/07/2026". */
-const daySearchText = (day) => {
-    const date = new Date(`${day.date}T00:00:00`);
-    return [dayName(day.date), date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }), day.date, date.toLocaleDateString()]
-        .join(' ')
-        .toLowerCase();
-};
-
 /** "Wednesday, December 9, 2026" */
 const longDate = (date) => new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
@@ -130,28 +118,31 @@ const longDate = (date) => new Date(`${date}T00:00:00`).toLocaleDateString(undef
 const dayName = (date) => new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: '2-digit' });
 
 /**
- * The schedule from an activity (its days) or empty: { multi, from, to, days: [{ date, startTime, endTime }] }.
+ * The schedule from an activity (its days) or empty: { multi, from, to, days: [{ date, session, startTime, endTime }] }
+ * (session: the time slot of the date, 1 unless it has several).
  * Several days: the days it runs, every date from the first to the last.
  */
 export function initialSchedule(activity) {
-    const days = (activity?.schedule ?? []).map((day) => ({ date: day.date, startTime: day.start_time, endTime: day.end_time }));
+    const days = (activity?.schedule ?? []).map((day) => ({ date: day.date, session: day.session ?? 1, startTime: day.start_time, endTime: day.end_time }));
     if (!days.length && activity?.start_date) {
-        days.push({ date: activity.start_date.slice(0, 10), startTime: activity.start_date.slice(11, 16), endTime: (activity.end_date ?? '').slice(11, 16) });
+        days.push({ date: activity.start_date.slice(0, 10), session: 1, startTime: activity.start_date.slice(11, 16), endTime: (activity.end_date ?? '').slice(11, 16) });
     }
     const from = days[0]?.date ?? '';
     const to = days[days.length - 1]?.date ?? '';
 
     return {
-        multi: days.length > 1,
+        multi: from !== to,
         from,
         to,
-        days: days.length ? days : [{ date: '', startTime: '', endTime: '' }],
+        days: days.length ? days : [emptyDay()],
     };
 }
 
-/** The days it is held on (what is sent to the server: schedule[i][date|start_time|end_time]). */
+const emptyDay = (date = '') => ({ date, session: 1, startTime: '', endTime: '' });
+
+/** The days it is held on (what is sent to the server: schedule[i][date|session|start_time|end_time]). */
 export function scheduleDaysPayload(schedule) {
-    return heldDays(schedule).map((day) => ({ date: day.date, start_time: day.startTime, end_time: day.endTime }));
+    return heldDays(schedule).map((day) => ({ date: day.date, session: day.session, start_time: day.startTime, end_time: day.endTime }));
 }
 
 /**
@@ -181,15 +172,16 @@ export function scheduleDaysStatus(schedule) {
     if (!days.length) {
         return null;
     }
-    if (days.length > MAX_DAYS) {
+    const dates = datesOf(days);
+    if (dates.length > MAX_DAYS) {
         return { tone: 'error', text: `An activity can run on at most ${MAX_DAYS} days. Choose a shorter range or switch off some days.` };
     }
-    if (schedule.multi && days.length < 2) {
+    if (schedule.multi && dates.length < 2) {
         return { tone: 'incomplete', text: 'Choose the first and the last day: an activity of several days is held on at least two.' };
     }
 
-    for (const [index, day] of days.entries()) {
-        const label = days.length > 1 ? `Day ${index + 1} (${dayName(day.date)})` : null;
+    for (const day of days) {
+        const label = days.length > 1 ? `${dayTitle(day, days)} (${dayName(day.date)})` : null;
         if (!day.startTime || !day.endTime) {
             return days.length > 1 ? { tone: 'incomplete', text: `${label}: set its start and end time.` } : null;
         }
@@ -199,31 +191,83 @@ export function scheduleDaysStatus(schedule) {
         }
     }
 
-    return { tone: 'ok', text: days.length > 1 ? `Schedule set for all ${days.length} days.` : 'Schedule set.' };
+    return { tone: 'ok', text: dates.length > 1 ? `Schedule set for all ${dates.length} days.` : 'Schedule set.' };
 }
 
 /**
  * The days for a date range (every date from the first to the last): dates already in the schedule keep their
- * times, new ones get the times of the first day (the same time every day by default).
+ * times, new ones get the times (and time slots) of the first day (the same every day by default).
  */
 function daysForRange(schedule, from, to) {
-    const existing = Object.fromEntries(schedule.days.filter((day) => day.date).map((day) => [day.date, day]));
-    const template = schedule.days.find((day) => day.startTime || day.endTime) ?? { startTime: '', endTime: '' };
+    const template = schedule.days.find((day) => day.startTime || day.endTime) ?? schedule.days[0] ?? emptyDay();
+    const slots = schedule.days.length ? schedule.days.filter((day) => day.date === template.date) : [template];
     const dates = datesBetween(from, to || from).slice(0, MAX_RANGE_DAYS);
 
-    return dates.map((date) => existing[date] ?? { date, startTime: template.startTime, endTime: template.endTime });
+    return dates.flatMap((date) => {
+        const existing = date ? schedule.days.filter((day) => day.date === date) : [];
+        return existing.length ? existing : slots.map((slot) => ({ ...slot, date }));
+    });
+}
+
+/** "09:30" plus some minutes, on the same day (23:59 at most). */
+const addMinutes = (time, minutes) => {
+    const [hour, minute] = time.split(':').map(Number);
+    const total = Math.min(hour * 60 + minute + minutes, 23 * 60 + 59);
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+};
+
+const minutesBetween = (start, end) => (new Date(`2000-01-01T${end}`) - new Date(`2000-01-01T${start}`)) / 60000;
+
+/**
+ * The days with one more time slot on this date. A day that runs over noon is split there (8:00-17:00 becomes
+ * 8:00-12:00 and 13:00-17:00); after a slot that ends around noon the new one is the afternoon; else it follows the
+ * last one, as long as it (9:00-10:00, then 10:00-11:00).
+ */
+export function addSession(days, date) {
+    const same = days.filter((day) => day.date === date);
+    const last = same.reduce((latest, day) => (day.endTime > latest.endTime ? day : latest), same[0]);
+    const timed = last.startTime && last.endTime > last.startTime;
+    const overNoon = same.length === 1 && timed && last.startTime < '12:00' && last.endTime > '13:00';
+    let times = ['', ''];
+    if (overNoon) {
+        times = ['13:00', last.endTime];
+    } else if (timed && last.endTime >= '11:30' && last.endTime <= '13:00') {
+        times = ['13:00', '17:00'];
+    } else if (timed && last.endTime < '23:00') {
+        times = [last.endTime, addMinutes(last.endTime, minutesBetween(last.startTime, last.endTime))];
+    }
+    const added = { date, session: Math.max(...same.map((day) => Number(day.session))) + 1, startTime: times[0], endTime: times[1] };
+    const at = days.indexOf(same[same.length - 1]);
+
+    return [...days.slice(0, at + 1).map((day) => (overNoon && day === last ? { ...day, endTime: '12:00' } : day)), added, ...days.slice(at + 1)];
 }
 
 /**
- * Month calendar + the schedule: one day (date, start, end) or several days (first and last date, then a table
- * with every date and its own start and end time).
- * value: { multi, from, to, days: [{ date, startTime, endTime }] }; onChange receives the next value.
+ * Month calendar + the schedule: one day (date, start, end) or several days (first and last date, then every
+ * date with its own times). A date can have several time slots ("Add another time"), each its own Time In and Time Out,
+ * e.g. for different participants (ScheduleDays: openDate, onOpenDate, onCopy and participants are passed on to it).
+ * children: what is shown under the days (the registration time); options: above them (the participants).
+ * value: { multi, from, to, days: [{ date, session, startTime, endTime }] }; onChange receives the next value.
  * status: result of scheduleDaysStatus() or a forced message { tone, text }; errors: server messages for the schedule.
- * scheduleActivities puts a dot on days that have other activities; with `audience` ({ programIds, yearLevels }), a
- * day already taken for it (audienceClashes: first come, first served) is marked and cannot be picked.
+ * scheduleActivities puts a dot on days that have other activities (listed under the calendar, and in the day's tooltip); with `audience` ({ programIds, yearLevels }), a
+ * day already taken for it (audienceClashes: first come, first served) is marked (it needs other participants).
  */
-export default function ScheduleCalendar({ value, onChange, scheduleActivities, status, errors = [], audience = null }) {
+export default function ScheduleCalendar({
+    value,
+    onChange,
+    scheduleActivities,
+    status,
+    errors = [],
+    audience = null,
+    options = null,
+    children,
+    openDate,
+    onOpenDate,
+    onCopy,
+    participants = null,
+}) {
     const busy = useFormBusy();
+    const wide = useMediaQuery((theme) => theme.breakpoints.up('lg'));
     const todayValue = formatDate(new Date());
     const [month, setMonth] = useState(() => (value.from ? new Date(`${value.from}T00:00:00`) : new Date()));
     // several days: the next calendar click picks the first ('from') or the last ('to') day; once both are
@@ -291,15 +335,14 @@ export default function ScheduleCalendar({ value, onChange, scheduleActivities, 
             // keep the day already chosen as the first day
             onChange({ ...value, multi: true, to: value.from, days: daysForRange(value, value.from, value.from) });
         } else {
-            const first = heldDays(value)[0] ?? value.days[0] ?? { date: value.from, startTime: '', endTime: '' };
-            onChange({ multi: false, from: first.date, to: first.date, days: [first] });
+            const first = heldDays(value)[0] ?? value.days[0] ?? emptyDay(value.from);
+            onChange({ multi: false, from: first.date, to: first.date, days: value.days.filter((day) => day.date === first.date) });
         }
     };
 
     const pickDate = (date) => {
         if (!value.multi) {
-            const day = value.days[0] ?? { startTime: '', endTime: '' };
-            onChange({ ...value, from: date, to: date, days: [{ ...day, date }] });
+            onChange({ ...value, from: date, to: date, days: (value.days.length ? value.days : [emptyDay()]).map((day) => ({ ...day, date })) });
             return;
         }
         // several days: first click = first day, second = last day (an earlier date, or a click once both are
@@ -315,20 +358,12 @@ export default function ScheduleCalendar({ value, onChange, scheduleActivities, 
 
     const setDay = (index, patch) => onChange({ ...value, days: value.days.map((day, position) => (position === index ? { ...day, ...patch } : day)) });
 
-    /** The first day's times on every day. */
-    const sameTimeEveryDay = () => {
-        const [first] = heldDays(value);
-        onChange({ ...value, days: value.days.map((day) => ({ ...day, startTime: first.startTime, endTime: first.endTime })) });
-    };
-
     const held = heldDays(value);
-    // the days table can be searched (a range can list months of dates)
-    const [dayQuery, setDayQuery] = useState('');
-    const dayTerm = dayQuery.trim().toLowerCase();
-    const shown = (day) => !dayTerm || daySearchText(day).includes(dayTerm);
-    const shownCount = held.filter(shown).length;
-    const selectedDates = new Set(held.map((day) => day.date));
-    const single = value.days[0] ?? { date: '', startTime: '', endTime: '' };
+    const dates = datesOf(held);
+    const selectedDates = new Set(dates);
+    const single = value.days[0] ?? emptyDay();
+    const onPicked = scheduleActivities.filter((entry) => selectedDates.has(entry.date));
+    const pickedClashes = audienceClashes(scheduleActivities, dates, audience);
 
     return (
         <Stack spacing={2.5}>
@@ -342,298 +377,217 @@ export default function ScheduleCalendar({ value, onChange, scheduleActivities, 
                     </Typography>
                 </Box>
                 <ToggleButtonGroup exclusive size="small" color="primary" value={value.multi} onChange={(_, multi) => setMode(multi)} disabled={busy} aria-label="How many days">
-                    <ToggleButton value={false} sx={{ px: 2, textTransform: 'none', fontWeight: 600 }}>
+                    <ToggleButton value={false} sx={{ px: 2, textTransform: 'none', fontWeight: 600, whiteSpace: 'nowrap' }}>
                         One day
                     </ToggleButton>
-                    <ToggleButton value={true} sx={{ px: 2, textTransform: 'none', fontWeight: 600 }}>
+                    <ToggleButton value={true} sx={{ px: 2, textTransform: 'none', fontWeight: 600, whiteSpace: 'nowrap' }}>
                         Several days
                     </ToggleButton>
                 </ToggleButtonGroup>
             </Box>
 
-            <Paper variant="outlined" sx={{ p: 2, bgcolor: 'action.hover' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 2 }}>
-                    <IconButton
-                        disabled={busy}
-                        onClick={() => shiftMonth(-1)}
-                        aria-label="Previous month"
-                        size="small"
-                        sx={{ border: 1, borderColor: 'divider', bgcolor: 'background.paper' }}
-                    >
-                        <Icon name="chevronLeft" className="h-5 w-5" />
-                    </IconButton>
-                    <Typography sx={{ fontWeight: 600 }}>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</Typography>
-                    <IconButton
-                        disabled={busy}
-                        onClick={() => shiftMonth(1)}
-                        aria-label="Next month"
-                        size="small"
-                        sx={{ border: 1, borderColor: 'divider', bgcolor: 'background.paper' }}
-                    >
-                        <Icon name="chevronRight" className="h-5 w-5" />
-                    </IconButton>
-                </Box>
-
-                {value.multi && (
-                    <Typography variant="caption" sx={{ display: 'block', mb: 1, textAlign: 'center', color: 'primary.main', fontWeight: 600 }}>
-                        {picking === 'from' || !value.from ? 'Click the first day' : picking === 'to' ? 'Now click the last day' : 'Click a day to start a new range'}
-                    </Typography>
-                )}
-
-                <Box className="calendar-days" sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 0.5, textAlign: 'center' }}>
-                    {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
-                        <Typography key={day} variant="caption" sx={{ fontWeight: 600, color: 'text.secondary', py: 0.5 }}>
-                            {day}
-                        </Typography>
-                    ))}
-                    {cells.map((cell, index) => {
-                        if (!cell) {
-                            return <span key={`blank-${index}`} />;
-                        }
-
-                        const selected = selectedDates.has(cell.dateValue);
-                        const past = cell.dateValue < todayValue;
-                        // other activities on that day (for information: activities may share a time)
-                        const dot = 'warning.light';
-                        // already taken for these programs and year levels: not for this activity (unless it already has it)
-                        const clash = clashes[cell.dateValue];
-                        const blocked = Boolean(clash) && !selected;
-
-                        const button = (
-                            <ButtonBase
-                                key={cell.dateValue}
-                                disabled={past || busy || blocked}
-                                onClick={() => pickDate(cell.dateValue)}
-                                aria-pressed={selected}
-                                aria-label={clash ? `${cell.dateValue}: ${clash.text}` : undefined}
-                                sx={(theme) => ({
-                                    width: '100%',
-                                    position: 'relative',
-                                    minHeight: 36,
-                                    borderRadius: 2,
-                                    fontSize: '0.875rem',
-                                    color: past ? 'text.disabled' : selected ? 'primary.contrastText' : clash ? 'error.main' : 'text.primary',
-                                    bgcolor: selected ? (clash ? 'error.main' : 'primary.main') : clash && !past ? alpha(theme.palette.error.main, 0.1) : 'transparent',
-                                    textDecoration: blocked && !past ? 'line-through' : 'none',
-                                    '&.Mui-disabled': { color: past ? 'text.disabled' : clash ? 'error.main' : undefined },
-                                    // a past date (it cannot be picked): grey stripes
-                                    backgroundImage:
-                                        past && !selected ? `repeating-linear-gradient(135deg, ${alpha(theme.palette.text.primary, 0.07)} 0 4px, transparent 4px 8px)` : 'none',
-                                    '&:hover': { bgcolor: selected ? 'primary.dark' : alpha(theme.palette.primary.main, 0.12) },
-                                })}
+            <Box sx={twoColumns()}>
+                <Stack spacing={2}>
+                    <Paper variant="outlined" sx={{ p: 2, bgcolor: 'action.hover' }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 2 }}>
+                            <IconButton
+                                disabled={busy}
+                                onClick={() => shiftMonth(-1)}
+                                aria-label="Previous month"
+                                size="small"
+                                sx={{ border: 1, borderColor: 'divider', bgcolor: 'background.paper' }}
                             >
-                                {cell.day}
-                                {cell.dayActivities.length > 0 && (
-                                    <Box
-                                        component="span"
-                                        sx={{
-                                            position: 'absolute',
-                                            bottom: 4,
-                                            left: '50%',
-                                            width: 6,
-                                            height: 6,
-                                            ml: '-3px',
-                                            borderRadius: '50%',
-                                            bgcolor: selected ? 'common.white' : dot,
-                                        }}
-                                    />
-                                )}
-                            </ButtonBase>
-                        );
+                                <Icon name="chevronLeft" className="h-5 w-5" />
+                            </IconButton>
+                            <Typography sx={{ fontWeight: 600 }}>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</Typography>
+                            <IconButton
+                                disabled={busy}
+                                onClick={() => shiftMonth(1)}
+                                aria-label="Next month"
+                                size="small"
+                                sx={{ border: 1, borderColor: 'divider', bgcolor: 'background.paper' }}
+                            >
+                                <Icon name="chevronRight" className="h-5 w-5" />
+                            </IconButton>
+                        </Box>
 
-                        // a taken day says by what, and what is still open (a disabled button gets no hover: the span does)
-                        return clash && !past ? (
-                            <Tooltip key={cell.dateValue} title={clash.text} arrow>
-                                <Box component="span" sx={{ display: 'flex' }}>
-                                    {button}
-                                </Box>
-                            </Tooltip>
-                        ) : (
-                            button
-                        );
-                    })}
-                </Box>
+                        {value.multi && (
+                            <Typography variant="caption" sx={{ display: 'block', mb: 1, textAlign: 'center', color: 'primary.main', fontWeight: 600 }}>
+                                {picking === 'from' || !value.from ? 'Click the first day' : picking === 'to' ? 'Now click the last day' : 'Click a day to start a new range'}
+                            </Typography>
+                        )}
 
-                <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap', mt: 2 }}>
-                    {[
-                        ['primary.main', 'Selected'],
-                        ['warning.light', 'Has other activities'],
-                        ...(audience ? [['error.main', 'Taken for these programs and year levels (first come, first served)']] : []),
-                    ].map(([color, label]) => (
-                        <Typography key={label} variant="caption" sx={{ color: 'text.secondary', display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
-                            <Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: color }} />
-                            {label}
-                        </Typography>
-                    ))}
-                    <Typography variant="caption" sx={{ color: 'text.secondary', display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
-                        <Box
-                            component="span"
-                            sx={(theme) => ({
-                                width: 14,
-                                height: 10,
-                                borderRadius: '2px',
-                                border: 1,
-                                borderColor: 'divider',
-                                backgroundImage: `repeating-linear-gradient(135deg, ${alpha(theme.palette.text.primary, 0.07)} 0 4px, transparent 4px 8px)`,
-                            })}
-                        />
-                        Past dates (cannot be picked)
-                    </Typography>
-                </Stack>
-            </Paper>
-
-            {value.multi ? (
-                <>
-                    {/* the range, picked on the calendar above */}
-                    <Typography variant="body2" sx={{ color: value.from ? 'text.primary' : 'text.secondary', fontWeight: value.from ? 600 : 400 }}>
-                        {value.from
-                            ? value.to && value.to !== value.from
-                                ? `${longDate(value.from)} – ${longDate(value.to)}`
-                                : `${longDate(value.from)} (now click the last day)`
-                            : 'Pick the first and the last day on the calendar.'}
-                    </Typography>
-
-                    {/* each date and its times */}
-                    {value.days.some((day) => day.date) && (
-                        <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
-                            <Box sx={{ px: 2, py: 1.25, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, borderBottom: 1, borderColor: 'divider' }}>
-                                <Typography sx={{ fontWeight: 600 }}>
-                                    {held.length} {held.length === 1 ? 'day' : 'days'}
+                        <Box className="calendar-days" sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 0.5, textAlign: 'center' }}>
+                            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+                                <Typography key={day} variant="caption" sx={{ fontWeight: 600, color: 'text.secondary', py: 0.5 }}>
+                                    {day}
                                 </Typography>
-                                <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                                    <Button
-                                        size="small"
-                                        onClick={sameTimeEveryDay}
-                                        disabled={busy || held.length < 2 || !held[0]?.startTime || !held[0]?.endTime}
-                                        startIcon={<Icon name="clock" className="h-4 w-4" />}
-                                    >
-                                        Use Day 1&apos;s time for all
-                                    </Button>
-                                </Stack>
-                            </Box>
-                            <Box sx={{ px: 2, py: 1.25, borderBottom: 1, borderColor: 'divider' }}>
-                                <TextInput
-                                    id="activityDaySearch"
-                                    size="small"
-                                    value={dayQuery}
-                                    onChange={(event) => setDayQuery(event.target.value)}
-                                    placeholder="Search days (e.g. Dec 10, Monday)"
-                                    sx={{ width: { xs: '100%', sm: 340 } }}
-                                    slotProps={{
-                                        htmlInput: { 'aria-label': 'Search days' },
-                                        input: {
-                                            startAdornment: (
-                                                <InputAdornment position="start">
-                                                    <Icon name="search" className="h-4 w-4" />
-                                                </InputAdornment>
-                                            ),
-                                            endAdornment: dayQuery && (
-                                                <InputAdornment position="end">
-                                                    <IconButton size="small" edge="end" aria-label="Clear search" onClick={() => setDayQuery('')}>
-                                                        <Icon name="x" className="h-4 w-4" />
-                                                    </IconButton>
-                                                </InputAdornment>
-                                            ),
-                                        },
-                                    }}
-                                />
-                            </Box>
-                            <TableContainer sx={{ maxHeight: 320 }}>
-                                <Table size="small" stickyHeader aria-label="Schedule of each day">
-                                    <TableHead>
-                                        <TableRow>
-                                            <TableCell sx={{ fontWeight: 600, width: 64 }}>Day</TableCell>
-                                            <TableCell sx={{ fontWeight: 600 }}>Date</TableCell>
-                                            <TableCell sx={{ fontWeight: 600, minWidth: 130 }}>Start time</TableCell>
-                                            <TableCell sx={{ fontWeight: 600, minWidth: 130 }}>End time</TableCell>
-                                        </TableRow>
-                                    </TableHead>
-                                    <TableBody>
-                                        {shownCount === 0 && (
-                                            <TableRow>
-                                                <TableCell colSpan={4} sx={{ color: 'text.secondary', textAlign: 'center', py: 3 }}>
-                                                    No days match “{dayQuery.trim()}”.
-                                                </TableCell>
-                                            </TableRow>
-                                        )}
-                                        {value.days.map((day, index) => {
-                                            if (!day.date || !shown(day)) {
-                                                return null;
-                                            }
-                                            const invalid = day.startTime && day.endTime && day.endTime <= day.startTime;
-                                            return (
-                                                <TableRow key={day.date} hover>
-                                                    <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{held.indexOf(day) + 1}</TableCell>
-                                                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{dayName(day.date)}</TableCell>
-                                                    <TableCell>
-                                                        <TextInput
-                                                            id={`activityDay${index}Start`}
-                                                            type="time"
-                                                            required
-                                                            value={day.startTime}
-                                                            onChange={(event) => setDay(index, { startTime: event.target.value })}
-                                                            slotProps={{ htmlInput: { 'aria-label': `${dayName(day.date)} start time` } }}
-                                                        />
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <TextInput
-                                                            id={`activityDay${index}End`}
-                                                            type="time"
-                                                            required
-                                                            value={day.endTime}
-                                                            error={Boolean(invalid)}
-                                                            onChange={(event) => setDay(index, { endTime: event.target.value })}
-                                                            slotProps={{ htmlInput: { 'aria-label': `${dayName(day.date)} end time` } }}
-                                                        />
-                                                    </TableCell>
-                                                </TableRow>
-                                            );
+                            ))}
+                            {cells.map((cell, index) => {
+                                if (!cell) {
+                                    return <span key={`blank-${index}`} />;
+                                }
+
+                                const selected = selectedDates.has(cell.dateValue);
+                                const past = cell.dateValue < todayValue;
+                                // other activities on that day (for information: activities may share a time)
+                                const dot = 'warning.light';
+                                // already taken for these participants: it can be picked, then needs other participants
+                                const clash = clashes[cell.dateValue];
+
+                                const button = (
+                                    <ButtonBase
+                                        key={cell.dateValue}
+                                        disabled={past || busy}
+                                        onClick={() => pickDate(cell.dateValue)}
+                                        aria-pressed={selected}
+                                        aria-label={
+                                            cell.dayActivities.length
+                                                ? `${cell.dateValue}: ${clash ? `${clash.text}. ` : ''}${cell.dayActivities.map(activityText).join('; ')}`
+                                                : undefined
+                                        }
+                                        sx={(theme) => ({
+                                            width: '100%',
+                                            position: 'relative',
+                                            minHeight: 36,
+                                            borderRadius: 2,
+                                            fontSize: '0.875rem',
+                                            color: past ? 'text.disabled' : selected ? 'primary.contrastText' : clash ? 'error.main' : 'text.primary',
+                                            bgcolor: selected ? (clash ? 'error.main' : 'primary.main') : clash && !past ? alpha(theme.palette.error.main, 0.1) : 'transparent',
+                                            '&.Mui-disabled': { color: past ? 'text.disabled' : undefined },
+                                            // a past date (it cannot be picked): grey stripes
+                                            backgroundImage:
+                                                past && !selected
+                                                    ? `repeating-linear-gradient(135deg, ${alpha(theme.palette.text.primary, 0.07)} 0 4px, transparent 4px 8px)`
+                                                    : 'none',
+                                            '&:hover': { bgcolor: selected ? 'primary.dark' : alpha(theme.palette.primary.main, 0.12) },
                                         })}
-                                    </TableBody>
-                                </Table>
-                            </TableContainer>
-                        </Paper>
-                    )}
-                </>
-            ) : (
-                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' }, gap: 2 }}>
-                    {/* the date is picked on the calendar above */}
-                    <Typography variant="body2" sx={{ gridColumn: '1 / -1', color: single.date ? 'text.primary' : 'text.secondary', fontWeight: single.date ? 600 : 400 }}>
-                        {single.date ? longDate(single.date) : 'Pick the date on the calendar.'}
+                                    >
+                                        {cell.day}
+                                        {cell.dayActivities.length > 0 && (
+                                            <Box
+                                                component="span"
+                                                sx={{
+                                                    position: 'absolute',
+                                                    bottom: 4,
+                                                    left: '50%',
+                                                    width: 6,
+                                                    height: 6,
+                                                    ml: '-3px',
+                                                    borderRadius: '50%',
+                                                    bgcolor: selected ? 'common.white' : dot,
+                                                }}
+                                            />
+                                        )}
+                                    </ButtonBase>
+                                );
+
+                                // what is on that day and for whom, and when it is taken what is still open
+                                return cell.dayActivities.length && !past ? (
+                                    <Tooltip key={cell.dateValue} title={<ActivityTooltip entries={cell.dayActivities} note={clash?.text} />} arrow>
+                                        <Box component="span" sx={{ display: 'flex' }}>
+                                            {button}
+                                        </Box>
+                                    </Tooltip>
+                                ) : (
+                                    button
+                                );
+                            })}
+                        </Box>
+
+                        <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap', rowGap: 0.5, mt: 1.5 }}>
+                            {[['primary.main', 'Selected'], ['warning.light', 'Has activities'], ...(audience ? [['error.main', 'Taken for these participants']] : [])].map(
+                                ([color, label]) => (
+                                    <Typography key={label} variant="caption" sx={{ color: 'text.secondary', display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                                        <Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: color }} />
+                                        {label}
+                                    </Typography>
+                                ),
+                            )}
+                            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                                <Box
+                                    component="span"
+                                    sx={(theme) => ({
+                                        width: 14,
+                                        height: 10,
+                                        borderRadius: '2px',
+                                        border: 1,
+                                        borderColor: 'divider',
+                                        backgroundImage: `repeating-linear-gradient(135deg, ${alpha(theme.palette.text.primary, 0.07)} 0 4px, transparent 4px 8px)`,
+                                    })}
+                                />
+                                Past
+                            </Typography>
+                        </Stack>
+                    </Paper>
+                    <ScheduleActivities
+                        key={formatDate(month).slice(0, 7)}
+                        id="activityScheduleOthers"
+                        title={`${onPicked.length ? 'Other activities' : 'Activities'} in ${month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`}
+                        entries={cells.flatMap((cell) => (cell && cell.dateValue >= todayValue && !selectedDates.has(cell.dateValue) ? cell.dayActivities : []))}
+                        limit={wide ? 6 : 3}
+                        clashes={clashes}
+                    />
+                </Stack>
+
+                <Stack spacing={2}>
+                    {/* what was picked on the calendar */}
+                    <Typography variant="body2" sx={{ color: value.from ? 'text.primary' : 'text.secondary', fontWeight: value.from ? 600 : 400 }}>
+                        {!value.multi
+                            ? single.date
+                                ? longDate(single.date)
+                                : 'Pick the date on the calendar.'
+                            : !value.from
+                              ? 'Pick the first and the last day on the calendar.'
+                              : value.to && value.to !== value.from
+                                ? `${longDate(value.from)} – ${longDate(value.to)} (${dates.length} days)`
+                                : `${longDate(value.from)} (now click the last day)`}
                     </Typography>
-                    <TextInput
-                        id="activityStartTime"
-                        label="Start Time"
-                        type="time"
-                        required
-                        value={single.startTime}
-                        onChange={(event) => setDay(0, { startTime: event.target.value })}
-                        slotProps={{ inputLabel: { shrink: true } }}
-                    />
-                    <TextInput
-                        id="activityEndTime"
-                        label="End Time"
-                        type="time"
-                        required
-                        value={single.endTime}
-                        onChange={(event) => setDay(0, { endTime: event.target.value })}
-                        slotProps={{ inputLabel: { shrink: true } }}
-                    />
-                </Box>
-            )}
 
-            {errors.map((error) => (
-                <Alert key={error} severity="error">
-                    {error}
-                </Alert>
-            ))}
+                    {/* what is already on the picked dates (of any month) */}
+                    {onPicked.length > 0 && (
+                        <ScheduleActivities
+                            id="activitySchedulePicked"
+                            title={dates.length > 1 ? 'Already on these days' : 'Already on this day'}
+                            entries={onPicked}
+                            limit={3}
+                            clashes={pickedClashes}
+                            showDates={dates.length > 1}
+                        />
+                    )}
 
-            {/* only a problem: nothing while the schedule is fine or still being filled in */}
-            {status?.tone === 'error' && (
-                <Alert id="activityScheduleStatus" severity="error" role="alert">
-                    {status.text}
-                </Alert>
-            )}
+                    {options}
+
+                    {(!value.multi || held.length > 0) && (
+                        <ScheduleDays
+                            days={value.multi ? held : value.days}
+                            multi={value.multi}
+                            onChange={setDay}
+                            onAdd={(date) => onChange({ ...value, days: addSession(value.days, date) })}
+                            onRemove={(index) => onChange({ ...value, days: value.days.filter((_, position) => position !== index) })}
+                            onCopy={onCopy}
+                            openDate={openDate}
+                            onOpenDate={onOpenDate}
+                            participants={participants}
+                        />
+                    )}
+
+                    {children}
+
+                    {errors.map((error) => (
+                        <Alert key={error} severity="error">
+                            {error}
+                        </Alert>
+                    ))}
+
+                    {/* only a problem: nothing while the schedule is fine or still being filled in */}
+                    {status?.tone === 'error' && (
+                        <Alert id="activityScheduleStatus" severity="error" role="alert">
+                            {status.text}
+                        </Alert>
+                    )}
+                </Stack>
+            </Box>
         </Stack>
     );
 }

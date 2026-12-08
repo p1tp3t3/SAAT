@@ -6,8 +6,12 @@ import { DEFAULT_CENTER, DEFAULT_CENTER_LABEL, GeofencePicker, MAX_RADIUS, MIN_R
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import FormControl from '@mui/material/FormControl';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import FormHelperText from '@mui/material/FormHelperText';
 import FormLabel from '@mui/material/FormLabel';
+import Radio from '@mui/material/Radio';
+import RadioGroup from '@mui/material/RadioGroup';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Stack from '@mui/material/Stack';
@@ -15,8 +19,23 @@ import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
+import { LATE_AFTER_MINUTES, REGISTRATION_MINUTES } from '@/utils/schedule';
 
 /** Field groups shared by the activity wizard (modals, edit page) and the full-page create form. */
+
+/** Side by side on a wide screen, else one under the other. columns: their widths ("5fr 7fr"). */
+export const twoColumns = (columns = '1fr 1fr') => ({
+    display: 'grid',
+    gap: 2.5,
+    alignItems: 'start',
+    gridTemplateColumns: {
+        xs: 'minmax(0, 1fr)',
+        lg: columns
+            .split(' ')
+            .map((width) => `minmax(0, ${width})`)
+            .join(' '),
+    },
+});
 
 const tinted = (color) => (theme) => ({
     p: 2,
@@ -116,14 +135,7 @@ export function AudienceFields({ data, setData, programs, errors = {}, programEr
     };
 
     return (
-        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: '5px', p: 2 }}>
-            <Typography sx={{ fontWeight: 600, fontSize: '0.95rem' }}>Who can attend</Typography>
-            <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1.5 }}>
-                {ownProgramsOnly
-                    ? 'Open the activity to the programs you head, and to every year level or to specific ones.'
-                    : 'Open the activity to every program or to specific ones, and to every year level or to specific ones.'}
-            </Typography>
-
+        <Box>
             {!ownProgramsOnly && (
                 <ToggleButtonGroup
                     exclusive
@@ -174,10 +186,38 @@ export function AudienceFields({ data, setData, programs, errors = {}, programEr
                     }
                     disabled={busy}
                 />
-                <FormHelperText error={Boolean(errors.year_levels || errors['year_levels.0'])}>
-                    {errors.year_levels || errors['year_levels.0'] || 'Year levels come from each student’s enrollment in the current semester.'}
-                </FormHelperText>
+                {(errors.year_levels || errors['year_levels.0']) && <FormHelperText error>{errors.year_levels || errors['year_levels.0']}</FormHelperText>}
             </Box>
+        </Box>
+    );
+}
+
+/** When registration (Time In) opens: 15 or 30 minutes before each start. Late is always 15 minutes after it. */
+export function RegistrationField({ value, onChange, error }) {
+    const busy = useFormBusy();
+
+    return (
+        <Box sx={{ border: 1, borderColor: error ? 'error.main' : 'divider', borderRadius: '5px', p: 2 }}>
+            <FormControl disabled={busy} error={Boolean(error)}>
+                <FormLabel id="activityRegistrationLabel" sx={{ fontWeight: 600, fontSize: '0.95rem', color: 'text.primary' }}>
+                    Registration (Time In) opens
+                </FormLabel>
+                <RadioGroup
+                    row
+                    aria-labelledby="activityRegistrationLabel"
+                    name="registration_minutes"
+                    value={Number(value)}
+                    onChange={(event) => onChange(Number(event.target.value))}
+                >
+                    {REGISTRATION_MINUTES.map((minutes) => (
+                        <FormControlLabel key={minutes} value={minutes} control={<Radio size="small" />} label={`${minutes} minutes before`} />
+                    ))}
+                </RadioGroup>
+                {error && <FormHelperText sx={{ mx: 0 }}>{error}</FormHelperText>}
+            </FormControl>
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                Students who time in more than {LATE_AFTER_MINUTES} minutes after the start are marked late.
+            </Typography>
         </Box>
     );
 }
@@ -208,20 +248,22 @@ export function PlaceFields({ place, setPlace, errors = {}, errorPrefix = '', id
     const fieldError = (field) => errors[`${errorPrefix}${field}`];
 
     return (
-        <Stack spacing={2.5}>
-            <TextInput
-                id={`${idPrefix}Location`}
-                label="Venue / Location"
-                value={place.location ?? ''}
-                onChange={(event) => setPlace('location', event.target.value)}
-                error={fieldError('location')}
-            />
-            <ImageField
-                id={`${idPrefix}VenuePhoto`}
-                label="Venue photo"
-                hint="Shown on the map when students tap the activity's pin, so they can find the place."
-                {...imageFieldProps(place, setPlace, { venue_photo: fieldError('venue_photo') }, 'venue_photo')}
-            />
+        <Box sx={twoColumns('5fr 7fr')}>
+            <Stack spacing={2.5}>
+                <TextInput
+                    id={`${idPrefix}Location`}
+                    label="Venue / Location"
+                    value={place.location ?? ''}
+                    onChange={(event) => setPlace('location', event.target.value)}
+                    error={fieldError('location')}
+                />
+                <ImageField
+                    id={`${idPrefix}VenuePhoto`}
+                    label="Venue photo"
+                    hint="Shown on the map when students tap the activity's pin, so they can find the place."
+                    {...imageFieldProps(place, setPlace, { venue_photo: fieldError('venue_photo') }, 'venue_photo')}
+                />
+            </Stack>
 
             <Box sx={tinted('primary')}>
                 <Typography sx={{ fontWeight: 600, fontSize: '1rem' }} variant="h6">
@@ -278,7 +320,7 @@ export function PlaceFields({ place, setPlace, errors = {}, errorPrefix = '', id
                     </Box>
                 </Stack>
             </Box>
-        </Stack>
+        </Box>
     );
 }
 

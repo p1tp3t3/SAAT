@@ -60,9 +60,6 @@ import {
     UsersRound,
     X,
     Zap,
-    Ban,
-    ShieldAlert,
-    ShieldCheck,
 } from 'lucide-react';
 
 /**
@@ -132,9 +129,6 @@ const icons = {
     menu: Menu,
     sun: Sun,
     moon: Moon,
-    shield: ShieldCheck,
-    shieldAlert: ShieldAlert,
-    ban: Ban,
 };
 
 export default function Icon({ name, className = 'w-5 h-5', strokeWidth = 2 }) {

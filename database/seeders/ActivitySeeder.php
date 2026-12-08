@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
  * 26 test activities: 20 completed ones spread over the current semester so far, and 6 upcoming ones.
  * Most are for all programs; some are for specific programs or year levels; some use the geofence.
  * Each has its schedule (activity_schedules): most run one day, some several days with different times each day
- * (attendance is taken per day). They are created by the demo staff (UserSeeder), so each shows in its creator's
+ * (attendance is taken per day), one has different participants each day (DAY_AUDIENCES) and two have several time slots a day (DAY_SESSIONS). They are created by the demo staff (UserSeeder), so each shows in its creator's
  * colour on the calendar: a program head's are the ones only for the programs they head, every third other one
  * is the administrator's and the rest the activity organizer's.
  *
@@ -71,6 +71,26 @@ class ActivitySeeder extends Seeder
         ['Sports Fest', ['Joaquin F. Enriquez Jr. Memorial Sports Complex', 'Joaquin F. Enriquez Jr. Memorial Sports Complex', 'Paseo del Mar'], 16, null, 3],
         ['IT Hackathon', 'Computer Laboratory', 20, ['BSIT'], 1],
         ['Recognition Day Rehearsal', 'Pilar College Auditorium', 26, null, 1],
+    ];
+
+    /** Activities with their own participants each day: [programs (null = all), year levels (none = all)] per day. */
+    private const DAY_AUDIENCES = [
+        'Sports Fest' => [[null, [1, 2]], [null, [3, 4]], [null, []]],
+    ];
+
+    /**
+     * Activities with several time slots a day: for each day, its slots [start hour, end hour, programs (null = all),
+     * year levels (none = all)]. (Instead of DAY_TIMES and DAY_AUDIENCES.)
+     */
+    private const DAY_SESSIONS = [
+        'Founders Day Celebration' => [
+            [[8, 12, null, [1, 2]], [13, 17, null, [3, 4]]],
+            [[8, 12, null, []], [13, 17, ['BEED'], [1]]],
+        ],
+        'Research Congress' => [
+            [[8, 12, ['BSIT'], []], [13, 17, ['BEED'], []]],
+            [[8, 12, null, []], [13, 17, ['BEED'], [1]]],
+        ],
     ];
 
     /**
@@ -171,16 +191,21 @@ class ActivitySeeder extends Seeder
             'organizer_id' => $organizer->id,
             'program_scope' => $programCodes ? 'specific' : 'all',
             'year_levels' => $yearLevels,
+            // registration opens 15 minutes before for the ones over several days, else 30
+            'registration_minutes' => count($days) > 1 ? 15 : 30,
         ]);
         $activity->syncPrograms($programCodes ? collect($programCodes)->map(fn ($code) => $programs[$code])->values()->all() : []);
 
         // its schedule: one row per day, each with its place (its map pin: check-in verifies the location)
-        $activity->syncSchedule(array_map(function (array $day, int $index) use ($location, $status) {
+        $days = isset(self::DAY_SESSIONS[$title]) ? $this->sessions($title, $days) : array_map(fn (array $day, int $index) => [...$day, 'index' => $index], $days, array_keys($days));
+        $activity->syncSchedule(array_map(function (array $day) use ($title, $programs, $location, $status) {
+            $index = $day['index'];
             $place = is_array($location) ? $location[$index] : $location;
             [$latitude, $longitude] = self::PINS[$place] ?? self::VENUE;
 
             return [
                 'date' => $day['date'],
+                'session' => $day['session'] ?? 1,
                 'starts_at' => $day['starts_at']->format('Y-m-d H:i:s'),
                 'ends_at' => $day['ends_at']->format('Y-m-d H:i:s'),
                 // each day has its own QR code
@@ -191,7 +216,36 @@ class ActivitySeeder extends Seeder
                 'latitude' => $latitude,
                 'longitude' => $longitude,
                 'geofence_radius' => 120,
+                ...$this->dayAudience($day['audience'] ?? self::DAY_AUDIENCES[$title][$index] ?? null, $programs),
             ];
-        }, $days, array_keys($days)));
+        }, $days));
+    }
+
+    /** The time slots of these days (DAY_SESSIONS), each with its times and participants. */
+    private function sessions(string $title, array $days): array
+    {
+        return collect($days)->flatMap(fn (array $day, int $index) => collect(self::DAY_SESSIONS[$title][$index])->map(fn (array $slot, int $number) => [
+            'date' => $day['date'],
+            'session' => $number + 1,
+            'starts_at' => $day['starts_at']->setTime($slot[0], 0),
+            'ends_at' => $day['starts_at']->setTime($slot[1], 0),
+            'audience' => [$slot[2], $slot[3]],
+            'index' => $index,
+        ]))->all();
+    }
+
+    /** A day's own participants ([programs, year levels]), or nothing: the activity's. */
+    private function dayAudience(?array $audience, $programs): array
+    {
+        if ($audience === null) {
+            return [];
+        }
+        [$codes, $yearLevels] = $audience;
+
+        return [
+            'program_scope' => $codes ? 'specific' : 'all',
+            'program_ids' => collect($codes)->map(fn (string $code) => $programs[$code])->all(),
+            'year_levels' => $yearLevels,
+        ];
     }
 }

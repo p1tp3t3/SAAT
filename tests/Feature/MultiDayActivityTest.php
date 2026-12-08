@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\AttendanceAnalyticsService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -245,4 +246,223 @@ it('keeps a status for each day: one day can be cancelled while the others run',
     // cancelling the whole activity cancels only the days not completed
     $this->actingAs($this->organizer)->postJson(route('admin.activities.cancel', $activity))->assertOk()->assertJson(['status' => 'completed']);
     expect($activity->fresh()->days()->pluck('status')->all())->toBe(['completed', 'cancelled']);
+});
+
+it('gives each day of an activity its own participants, in their own tables', function () {
+    $nursing = Program::where('abbreviation', 'BSN')->firstOrFail();
+    $form = fn (array $first, array $second) => [
+        'title' => 'Research Week',
+        ...campusPin(),
+        'separate_audiences' => 1,
+        'schedule' => [[...($this->day)(3, '08:00', '12:00'), ...$first], [...($this->day)(4, '08:00', '12:00'), ...$second]],
+    ];
+    $it = ['program_scope' => 'specific', 'program_ids' => [$this->program->id]];
+    $level = ['program_scope' => 'all', 'year_levels' => [4, 3]];
+
+    // a day for specific programs needs one, and each day says who it is for
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), $form($it, ['program_scope' => 'specific']))
+        ->assertSessionHasErrors(['schedule.1.program_ids' => 'Please select at least one program for every day.']);
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), $form($it, []))
+        ->assertSessionHasErrors('schedule.1.program_scope');
+
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), $form($it, $level))->assertSessionHasNoErrors();
+    $activity = Activity::where('title', 'Research Week')->firstOrFail();
+    [$one, $two] = $activity->days()->all();
+
+    expect($activity->program_scope)->toBe('all')
+        ->and($activity->programs)->toHaveCount(0)
+        ->and($activity->audienceOf($one))->toBe(['scope' => 'specific', 'program_ids' => [$this->program->id], 'year_levels' => []])
+        ->and($activity->audienceOf($two))->toBe(['scope' => 'all', 'program_ids' => [], 'year_levels' => [3, 4]])
+        ->and(DB::table('activity_schedule_program')->where('activity_schedule_id', $one->id)->count())->toBe(1)
+        ->and(DB::table('activity_schedule_year_level')->where('activity_schedule_id', $two->id)->count())->toBe(2);
+
+    $this->actingAs($this->organizer)->get(route('admin.activities.show', $activity))
+        ->assertInertia(fn (Assert $page) => $page->where('activity.separate_audiences', true)
+            ->where('activity.schedule.0.programs.0.abbreviation', 'BSIT')
+            ->where('activity.schedule.1.year_levels', [3, 4]));
+
+    // a day is only taken for its own participants: BSN can use day 1, BSIT cannot
+    $other = fn (Program $program) => ['title' => 'Other', ...campusPin(), 'program_scope' => 'specific', 'program_ids' => [$program->id], 'schedule' => [($this->day)(3, '08:00', '12:00')]];
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), $other($this->program))->assertSessionHasErrors('schedule');
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), $other($nursing))->assertSessionHasNoErrors();
+    // and checked per day: BSN is now taken on day 1
+    $this->actingAs($this->organizer)->put(route('admin.activities.update', $activity), $form(['program_scope' => 'specific', 'program_ids' => [$nursing->id]], $level))->assertSessionHasErrors('schedule');
+
+    // a program only used by a day is in use: archived, not deleted
+    expect(Program::find($this->program->id)->activitySchedules()->count())->toBe(1);
+
+    // back to the same participants every day
+    $this->actingAs($this->organizer)->put(route('admin.activities.update', $activity), [
+        'title' => 'Research Week', ...campusPin(), ...$it, 'schedule' => [($this->day)(3, '08:00', '12:00'), ($this->day)(4, '08:00', '12:00')],
+    ])->assertSessionHasNoErrors();
+    expect($activity->fresh()->hasSeparateAudiences())->toBeFalse()
+        ->and($activity->fresh()->programIds())->toBe([$this->program->id])
+        ->and(DB::table('activity_schedule_program')->count() + DB::table('activity_schedule_year_level')->count())->toBe(0);
+});
+
+it('keeps a program head to their own programs on every day', function () {
+    $nursing = Program::where('abbreviation', 'BSN')->firstOrFail();
+    $head = User::factory()->create(['activate' => true]);
+    $head->syncRoles(['Program Head']);
+    $head->headedPrograms()->sync([$this->program->id]);
+    $form = fn (array $second) => [
+        'title' => 'Program Days', ...campusPin(), 'separate_audiences' => 1,
+        'schedule' => [
+            [...($this->day)(3, '08:00', '12:00'), 'program_scope' => 'specific', 'program_ids' => [$this->program->id], 'year_levels' => [1]],
+            [...($this->day)(4, '08:00', '12:00'), ...$second],
+        ],
+    ];
+
+    $this->actingAs($head)->post(route('admin.activities.store'), $form(['program_scope' => 'all']))->assertSessionHasErrors('schedule.1.program_scope');
+    $this->actingAs($head)->post(route('admin.activities.store'), $form(['program_scope' => 'specific', 'program_ids' => [$nursing->id]]))->assertSessionHasErrors('schedule.1.program_ids.0');
+    $this->actingAs($head)->post(route('admin.activities.store'), $form(['program_scope' => 'specific', 'program_ids' => [$this->program->id], 'year_levels' => [2]]))->assertSessionHasNoErrors();
+});
+
+it('expects and checks in only the participants of each day', function () {
+    Storage::fake('local');
+    $nursing = Program::where('abbreviation', 'BSN')->firstOrFail();
+    $nurse = User::factory()->create(['activate' => true]);
+    $nurse->syncRoles(['Participant']);
+    $nurse->setProgram($nursing->id);
+
+    // yesterday was for BSN, today is for BSIT
+    $activity = makeActivity(['title' => 'Split Days', 'organizer_id' => $this->organizer->id]);
+    $activity->syncSchedule([
+        ['date' => now()->subDay()->format('Y-m-d'), 'starts_at' => now()->subDay()->startOfDay(), 'ends_at' => now()->subDay()->startOfDay()->addHour(), 'status' => 'completed', 'location' => 'Clinic', 'program_scope' => 'specific', 'program_ids' => [$nursing->id]],
+        ['date' => now()->format('Y-m-d'), 'starts_at' => now()->subMinutes(10), 'ends_at' => now()->addHour(), 'status' => 'active', 'qr_code' => 'split', 'location' => 'Laboratory', 'program_scope' => 'specific', 'program_ids' => [$this->program->id]],
+    ]);
+    $activity = $activity->fresh();
+    $nurse = $nurse->fresh();
+    $student = $this->participant->fresh();
+
+    expect($activity->endedDaysFor($nurse))->toHaveCount(1)
+        ->and($activity->endedDaysFor($student))->toHaveCount(0)
+        ->and(Activity::availableTo($nurse)->whereKey($activity->id)->exists())->toBeTrue()
+        ->and(Activity::forPrograms([Program::where('abbreviation', 'BEED')->value('id')])->whereKey($activity->id)->exists())->toBeFalse()
+        // for each student the activity is only their days
+        ->and($activity->narrowedTo($nurse)->status)->toBe('completed')
+        ->and($activity->narrowedTo($student)->status)->toBe('active')
+        ->and($activity->narrowedTo($student)->location)->toBe('Laboratory')
+        ->and($activity->days())->toHaveCount(2);
+
+    $this->actingAs($student)->get(route('participant.activities.show', $activity))
+        ->assertInertia(fn (Assert $page) => $page->has('activity.schedule', 1)->where('activity.schedule.0.day', 2)->where('activity.location', 'Laboratory')->where('activity.separate_audiences', false));
+
+    // one student per day is expected
+    $perDay = $activity->days()->map(fn ($day) => app(AttendanceAnalyticsService::class)->expectedOn($activity, collect([$day])))->all();
+    expect($perDay)->toBe([User::withRole('Participant')->inPrograms([$nursing->id])->count(), User::withRole('Participant')->inPrograms([$this->program->id])->count()]);
+
+    $scan = ['source' => 'qr', 'qr_code' => 'split', ...atCampus(), 'agreed' => '1'];
+    $url = route('activities.attendance.scan', $activity);
+    $this->actingAs($nurse)->post($url, [...$scan, 'face_photo' => UploadedFile::fake()->image('face.jpg')], ['Accept' => 'application/json'])
+        ->assertForbidden()
+        ->assertJson(['message' => 'You are not a participant on Day 2 ('.now()->format('M d').'). It is for: BSIT · every year level.']);
+    $this->actingAs($student)->post($url, [...$scan, 'face_photo' => UploadedFile::fake()->image('face.jpg')], ['Accept' => 'application/json'])->assertOk();
+
+    // the analytics: each day out of its own participants, and the report prints
+    $this->actingAs($this->organizer)->get(route('admin.activities.analytics', $activity))
+        ->assertInertia(fn (Assert $page) => $page->where('summary.expected', array_sum($perDay))->where('days.0.expected', $perDay[0])->where('days.1.attended', 1));
+    $this->actingAs($this->organizer)->get(route('reports.activity.pdf', $activity))->assertOk();
+});
+
+it('gives a day several time slots, each with its own times and participants', function () {
+    $teaching = Program::where('abbreviation', 'BEED')->firstOrFail();
+    $slot = fn (int $offset, int $session, string $start, string $end, array $programs = [], array $levels = []) => [
+        ...($this->day)($offset, $start, $end), 'session' => $session,
+        'program_scope' => $programs ? 'specific' : 'all', 'program_ids' => $programs, 'year_levels' => $levels,
+    ];
+    $form = fn (array $schedule) => ['title' => 'Half Days', ...campusPin(), 'separate_audiences' => 1, 'schedule' => $schedule];
+    // day 1: BSIT in the morning, BEED in the afternoon; day 2: everyone in the morning, BEED 1st Year in the afternoon
+    $schedule = [
+        $slot(3, 1, '08:00', '12:00', [$this->program->id]),
+        $slot(3, 2, '13:00', '17:00', [$teaching->id]),
+        $slot(4, 1, '08:00', '12:00'),
+        $slot(4, 2, '13:00', '17:00', [$teaching->id], [1]),
+    ];
+
+    $this->actingAs($this->organizer)->post(route('admin.activities.store'), $form($schedule))->assertSessionHasNoErrors();
+    $activity = Activity::where('title', 'Half Days')->firstOrFail();
+    $first = now()->addDays(3)->format('Y-m-d');
+
+    expect($activity->days())->toHaveCount(4)
+        ->and($activity->dayDates())->toHaveCount(2)
+        ->and($activity->daySlots()[1])->toBe($first.'-2')
+        ->and($activity->days()->map(fn ($day) => $activity->dayName($day))->all())->toBe(['Day 1 Morning', 'Day 1 Afternoon', 'Day 2 Morning', 'Day 2 Afternoon'])
+        ->and($activity->audienceLabel($activity->days()[3]))->toBe('BEED · 1st Year')
+        ->and($activity->days()->pluck('qr_code')->unique())->toHaveCount(4);
+
+    $this->actingAs($this->organizer)->get(route('admin.activities.show', $activity))
+        ->assertInertia(fn (Assert $page) => $page->has('activity.schedule', 4)->where('activity.schedule.1.label', 'Day 1 Afternoon')->where('activity.schedule.1.slot', $first.'-2'));
+    // a BSIT student sees the morning of both days, still by their names
+    $narrowed = $activity->narrowedTo($this->participant->fresh());
+    expect($narrowed->days()->map(fn ($day) => $narrowed->dayName($day))->all())->toBe(['Day 1 Morning', 'Day 2 Morning']);
+
+    // editing keeps each slot's QR code; a third slot makes them sessions
+    $codes = $activity->days()->pluck('qr_code', 'id')->values();
+    $this->actingAs($this->organizer)->put(route('admin.activities.update', $activity), $form([...$schedule, $slot(3, 3, '17:00', '18:00')]))->assertSessionHasNoErrors();
+    $activity = $activity->fresh();
+    expect($activity->dayOfSlot($first.'-2')->qr_code)->toBe($codes[1])
+        ->and($activity->dayName($activity->dayOfSlot($first.'-3')))->toBe('Day 1 Session 3');
+
+    // two slots at the same time: only for different students; and a slot is in it once
+    $store = fn (array $slots) => $this->actingAs($this->organizer)->post(route('admin.activities.store'), [...$form($slots), 'title' => 'Other']);
+    $store([$slot(6, 1, '08:00', '12:00', [$this->program->id]), $slot(6, 2, '11:00', '13:00')])->assertSessionHasErrors('schedule');
+    $store([$slot(6, 1, '08:00', '12:00'), $slot(6, 1, '13:00', '17:00')])->assertSessionHasErrors('schedule.1.date');
+    $store([$slot(6, 1, '08:00', '12:00', [$this->program->id]), $slot(6, 2, '11:00', '13:00', [$teaching->id])])->assertSessionHasNoErrors();
+});
+
+it('takes a Time In and a Time Out at each time slot of a day', function () {
+    Storage::fake('local');
+    $this->travelTo(now()->setTime(8, 5));
+    $teaching = Program::where('abbreviation', 'BEED')->firstOrFail();
+    $teacher = User::factory()->create(['activate' => true]);
+    $teacher->syncRoles(['Participant']);
+    $teacher->setProgram($teaching->id);
+    $today = now()->format('Y-m-d');
+
+    $activity = makeActivity(['title' => 'Two Times', 'organizer_id' => $this->organizer->id]);
+    $activity->syncSchedule([
+        ['date' => $today, 'session' => 1, 'starts_at' => "$today 08:00:00", 'ends_at' => "$today 12:00:00", 'qr_code' => 'am', 'program_scope' => 'all'],
+        ['date' => $today, 'session' => 2, 'starts_at' => "$today 13:00:00", 'ends_at' => "$today 17:00:00", 'qr_code' => 'pm', 'program_scope' => 'specific', 'program_ids' => [$teaching->id]],
+    ]);
+    $activity = $activity->fresh();
+    $scan = function (User $user, string $code) use ($activity) {
+        return $this->actingAs($user->fresh())->post(route('activities.attendance.scan', $activity), [
+            'source' => 'qr', 'qr_code' => $code, ...atCampus(), 'agreed' => '1', 'face_photo' => UploadedFile::fake()->image('face.jpg'),
+        ], ['Accept' => 'application/json']);
+    };
+
+    // 8:05: the morning; the afternoon is not open yet
+    $scan($teacher, 'pm')->assertStatus(422)->assertJsonPath('action_message', 'Time In is not yet available. Attendance for Afternoon ('.now()->format('M d').') opens at 12:30 PM.');
+    $scan($teacher, 'am')->assertOk()->assertJsonPath('mode', 'time-in');
+    $scan($this->participant, 'am')->assertOk();
+
+    // 12:40: the afternoon has opened, and the morning can still Time Out with its own code
+    $this->travelTo(now()->setTime(12, 40));
+    $scan($teacher, 'am')->assertOk()->assertJsonPath('mode', 'time-out');
+    $scan($teacher, 'pm')->assertOk()->assertJsonPath('mode', 'time-in');
+    $scan($this->participant, 'pm')->assertForbidden();
+
+    $this->travelTo(now()->setTime(17, 5));
+    $scan($teacher, 'pm')->assertOk()->assertJsonPath('mode', 'time-out');
+
+    $records = Attendance::where('activity_id', $activity->id)->where('user_id', $teacher->id)->orderBy('session')->get();
+    expect($records->pluck('session')->all())->toBe([1, 2])
+        ->and($records->whereNotNull('check_out_time'))->toHaveCount(2)
+        ->and($activity->endedDaysFor($teacher->fresh()))->toHaveCount(2)
+        ->and($activity->endedDaysFor($this->participant->fresh()))->toHaveCount(1);
+
+    $stats = app(AttendanceAnalyticsService::class)->participantStats($teacher->fresh());
+    expect($stats['attended'])->toBe(2);
+    $this->actingAs($this->organizer)->get(route('admin.activities.analytics', $activity))
+        ->assertInertia(fn (Assert $page) => $page->where('days.0.label', 'Morning')->where('days.0.attended', 2)->where('days.1.attended', 1));
+    $this->actingAs($this->organizer)->get(route('reports.activity.pdf', $activity))->assertOk();
+    $this->actingAs($teacher->fresh())->get(route('participant.history'))
+        ->assertInertia(fn (Assert $page) => $page->has('history', 2)->where('history.0.day_label', 'Afternoon'));
+
+    // a slot with check-ins stays in the schedule
+    $this->travelTo(now()->setTime(17, 6));
+    $this->actingAs($this->organizer)->put(route('admin.activities.update', $activity), [
+        'title' => 'Two Times', ...campusPin(), 'schedule' => [['date' => $today, 'session' => 1, 'start_time' => '08:00', 'end_time' => '12:00']],
+    ])->assertSessionHasErrors('schedule');
 });

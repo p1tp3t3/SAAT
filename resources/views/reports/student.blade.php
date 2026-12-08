@@ -53,27 +53,23 @@
     </tbody>
 </table>
 
-<h2>Attendance Log</h2>
-<table class="records">
-    <thead><tr><th>#</th><th>Activity</th><th>Venue</th><th>Date</th><th>Time In</th><th>Time Out</th><th>Status</th><th class="right">Distance</th></tr></thead>
-    <tbody>
-        @forelse ($log as $record)
-            @php($shots = $photos[$record['id']] ?? [])
-            @php($recordPhotos = array_filter(['Time In · '.$record['time_in'] => $shots[0] ?? null, 'Time Out · '.$record['time_out'] => $shots[1] ?? null]))
-            <tr class="{{ $recordPhotos ? 'with-photos' : '' }}">
-                <td>{{ $loop->iteration }}</td>
-                <td>{{ $record['activity_title'] }}</td>
-                <td>{{ $record['location'] ?? '—' }}</td>
-                <td>{{ $record['date'] }}</td>
-                <td>{{ $record['time_in'] }}</td>
-                <td>{{ $record['time_out'] }}</td>
-                <td>{{ $record['status'] }}</td>
-                <td class="right">{{ $record['distance'] }}</td>
-            </tr>
-            @include('reports.partials.photos', ['photos' => $recordPhotos, 'columns' => 8])
-        @empty
-            <tr><td colspan="8" class="muted">No check-ins yet.</td></tr>
-        @endforelse
-    </tbody>
-</table>
+@forelse ($log as $record)
+    @if ($loop->first)
+        <div class="keep">
+        <h2>Attendance Log</h2>
+    @endif
+    @include('reports.partials.check-in', [
+        'number' => $loop->iteration,
+        'name' => $record['activity_title'],
+        'about' => $record['location'],
+        'details' => ['Date' => $record['date'], 'Time In' => $record['time_in'], 'Time Out' => $record['time_out'], 'Status' => $record['status']],
+        'photos' => $photos[$record['id']] ?? [],
+    ])
+    @if ($loop->first)
+        </div>
+    @endif
+@empty
+    <h2>Attendance Log</h2>
+    <p>No check-ins yet.</p>
+@endforelse
 @endsection

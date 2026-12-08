@@ -19,8 +19,8 @@ class PdfReport
         $dompdf = $pdf->getDomPDF();
         $canvas = $dompdf->getCanvas();
         $font = $dompdf->getFontMetrics()->getFont('Times-Roman');
-        // the footer's line, at the right margin (40pt in, 30pt up: in the footer under the content)
-        $canvas->page_text($canvas->get_width() - 92, $canvas->get_height() - 29, 'Page {PAGE_NUM} of {PAGE_COUNT}', $font, 7, [0, 0, 0]);
+        // the footer's line, at the right margin (30pt) and level with the footer's text
+        $canvas->page_text($canvas->get_width() - 70, $canvas->get_height() - 27, 'Page {PAGE_NUM} of {PAGE_COUNT}', $font, 7, [0, 0, 0]);
 
         return $pdf;
     }

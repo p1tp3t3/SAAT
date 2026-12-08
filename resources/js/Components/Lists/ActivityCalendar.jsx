@@ -8,6 +8,7 @@ import Paper from '@mui/material/Paper';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
+import { datesOf } from '@/utils/schedule';
 import { useMemo, useState } from 'react';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -39,11 +40,12 @@ const daysBetween = (a, b) => Math.round((b - a) / DAY_MS);
 export function runsOf(list) {
     const runs = [];
     list.forEach((activity) => {
-        const days = [...(activity.schedule ?? [])].sort((a, b) => a.date.localeCompare(b.date));
+        const days = [...(activity.schedule ?? [])].sort((a, b) => String(a.start_iso).localeCompare(String(b.start_iso)));
         let run = null;
         days.forEach((day) => {
             const previous = run?.days[run.days.length - 1];
-            if (previous && daysBetween(parse(previous.date), parse(day.date)) === 1) {
+            // (a date can have several time slots)
+            if (previous && daysBetween(parse(previous.date), parse(day.date)) <= 1) {
                 run.days.push(day);
             } else {
                 run = { activity, days: [day] };
@@ -84,7 +86,7 @@ export function weekBars(runs, weekStart) {
             run,
             days,
             start: daysBetween(weekStart, parse(days[0].date)),
-            span: days.length,
+            span: datesOf(days).length,
             before: days[0] !== run.days[0],
             after: days[days.length - 1] !== run.days[run.days.length - 1],
         });
@@ -103,7 +105,7 @@ export function weekBars(runs, weekStart) {
 
 /** "Day 1–2", "Day 3" or nothing (a one-day activity). */
 function dayRange(bar) {
-    if ((bar.run.activity.schedule ?? []).length <= 1) return null;
+    if (datesOf(bar.run.activity.schedule).length <= 1) return null;
     const first = bar.days[0].day;
     const last = bar.days[bar.days.length - 1].day;
     return first === last ? `Day ${first}` : `Day ${first}–${last}`;
@@ -117,14 +119,14 @@ function ActivityBar({ bar }) {
     const last = bar.days[bar.days.length - 1];
     const status = first.status;
     const range = dayRange(bar);
-    const time = bar.span === 1 ? `${first.start_display} – ${first.end_display}` : `${first.start_display} – ${last.end_display}`;
+    const time = `${first.start_display} – ${last.end_display}`;
 
     const tooltip = (
         <Box sx={{ py: 0.5 }}>
             <Typography sx={{ fontWeight: 700, fontSize: '0.8125rem' }}>{activity.title}</Typography>
             {bar.days.map((day) => (
-                <Typography key={day.date} sx={{ fontSize: '0.75rem' }}>
-                    {(activity.schedule ?? []).length > 1 ? `Day ${day.day} · ` : ''}
+                <Typography key={day.slot} sx={{ fontSize: '0.75rem' }}>
+                    {(activity.schedule ?? []).length > 1 ? `${day.label} · ` : ''}
                     {day.date_display} · {day.start_display} – {day.end_display} · {STATUS[day.status] ?? day.status}
                 </Typography>
             ))}

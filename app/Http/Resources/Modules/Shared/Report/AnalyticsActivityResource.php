@@ -21,11 +21,11 @@ class AnalyticsActivityResource extends Resource
             'title' => $this->title,
             'start' => Present::date($this->start_date, 'M d, Y h:i A'),
             'date_range' => $this->dateRange(),
-            'days' => $this->resource->dayCount(),
+            'days' => count($this->resource->dayDates()),
             'location' => $this->resource->hasSeveralPlaces() ? 'Different location each day' : ($this->location ?: null),
             'status' => $this->status,
             'organizer' => $this->organizer?->name,
-            'program_scope' => $this->program_scope,
+            'program_scope' => $this->resource->audience()['scope'],
         ];
     }
 

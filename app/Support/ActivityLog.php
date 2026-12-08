@@ -29,7 +29,6 @@ class ActivityLog
         'profile' => 'Profile',
         'notifications' => 'Notifications',
         'sessions' => 'Sessions',
-        'security' => 'Security',
         'other' => 'Other',
     ];
 
@@ -71,9 +70,6 @@ class ActivityLog
         'admin.settings.maintenance' => ['settings', 'Changed maintenance mode'],
         'admin.settings.mail' => ['settings', 'Updated the email (SMTP) settings'],
         'admin.settings.mail.test' => ['settings', 'Sent a test email'],
-        'admin.security.unlock' => ['security', 'Unlocked sign-in'],
-        'admin.security.block' => ['security', 'Blocked an IP address'],
-        'admin.security.unblock' => ['security', 'Unblocked an IP address'],
         'admin.settings.admin-login' => ['settings', 'Changed the key of the administrators\' sign-in page'],
         'profile.photo.update' => ['profile', 'Changed their profile picture'],
         'profile.photo.destroy' => ['profile', 'Removed their profile picture'],

@@ -7,7 +7,7 @@
 @section('content')
 <table class="meta">
     <tr><td class="muted">Organizer</td><td>{{ $activity->organizer?->name ?? '—' }}</td></tr>
-    <tr><td class="muted">When</td><td>{{ $days->first()?->date->format('M d, Y') }}{{ $days->count() > 1 ? ' - '.$days->last()->date->format('M d, Y').' ('.$days->count().' days)' : '' }}</td></tr>
+    <tr><td class="muted">When</td><td>{{ $days->first()?->date->format('M d, Y') }}{{ $dateCount > 1 ? ' - '.$days->last()->date->format('M d, Y').' ('.$dateCount.' days)' : '' }}</td></tr>
     <tr><td class="muted">Open to</td><td>{{ $audience }}</td></tr>
     <tr><td class="muted">Status</td><td>{{ ucfirst($activity->status) }}</td></tr>
     <tr><td class="muted">Report covers</td><td>{{ $scope }}</td></tr>
@@ -24,7 +24,7 @@
 
 <h2>By Day</h2>
 <table class="records">
-    <thead><tr><th>Day</th><th>Date</th><th>Time</th><th>Venue</th><th>Status</th><th class="right">Expected</th><th class="right">Attended</th><th class="right">Late</th><th class="right">Rate</th></tr></thead>
+    <thead><tr><th>Day</th><th>Date</th><th>Time</th><th>Venue</th>@if ($separateAudiences)<th>Participants</th>@endif<th>Status</th><th class="right">Expected</th><th class="right">Attended</th><th class="right">Late</th><th class="right">Rate</th></tr></thead>
     <tbody>
         @foreach ($byDay as $day)
             <tr>
@@ -32,6 +32,7 @@
                 <td>{{ $day['date'] }}</td>
                 <td>{{ $day['time'] }}</td>
                 <td>{{ $day['location'] ?? '—' }}</td>
+                @if ($separateAudiences)<td>@foreach (explode(' · ', $day['audience']) as $line)<div>{{ ucfirst($line) }}</div>@endforeach</td>@endif
                 <td>{{ $day['status'] }}</td>
                 <td class="right">{{ $day['expected'] }}</td>
                 <td class="right">{{ $day['attended'] }}</td>
@@ -60,27 +61,33 @@
     </tbody>
 </table>
 
-<h2>Check-ins</h2>
-<table class="records">
-    <thead><tr><th>#</th><th>Student</th><th>Program</th><th>Date</th><th>Time In</th><th>Time Out</th><th>Status</th><th class="right">Distance</th></tr></thead>
-    <tbody>
-        @forelse ($attendances as $attendance)
-            @php($photos = ['Time In · '.$attendance->check_in_time?->format('g:i A') => \App\Support\PdfPhoto::thumb($attendance), 'Time Out · '.$attendance->check_out_time?->format('g:i A') => \App\Support\PdfPhoto::thumb($attendance, 'out')])
-            <tr class="{{ array_filter($photos) ? 'with-photos' : '' }}">
-                <td>{{ $loop->iteration }}</td>
-                <td>{{ $attendance->user?->name }}</td>
-                <td>{{ $attendance->user?->program?->abbreviation }}</td>
-                <td>{{ $attendance->check_in_time?->format('M d, Y') }}</td>
-                <td>{{ $attendance->check_in_time?->format('g:i A') }}</td>
-                <td>{{ $attendance->check_out_time?->format('g:i A') ?? '—' }}</td>
-                <td>{{ ucfirst((string) $attendance->status) }}</td>
-                <td class="right">{{ $attendance->distance_from_event !== null ? number_format((float) $attendance->distance_from_event, 1).' m' : '—' }}</td>
-            </tr>
-            @include('reports.partials.photos', ['photos' => $photos, 'columns' => 8])
-        @empty
-            <tr><td colspan="8" class="muted">No check-ins.</td></tr>
-        @endforelse
-    </tbody>
-</table>
+@forelse ($attendances->groupBy(fn ($attendance) => $attendance->slot()) as $slot => $dayRecords)
+    @php($firstDay = $loop->first)
+    @foreach ($dayRecords as $attendance)
+        {{-- a heading stays on the page of its first entry --}}
+        @if ($loop->first)
+            <div class="keep">
+            @if ($firstDay)<h2>Check-ins</h2>@endif
+            @include('reports.partials.day', ['slot' => $slot, 'records' => $dayRecords])
+        @endif
+        @include('reports.partials.check-in', [
+            'number' => $loop->iteration,
+            'name' => $attendance->user?->name,
+            'about' => collect([$attendance->user?->id_number, $attendance->user?->program?->abbreviation])->filter()->implode(' · '),
+            'details' => [
+                'Time In' => $attendance->check_in_time?->format('g:i A'),
+                'Time Out' => $attendance->check_out_time?->format('g:i A'),
+                'Status' => ucfirst((string) $attendance->status),
+            ],
+            'photos' => ['Time In' => \App\Support\PdfPhoto::thumb($attendance), 'Time Out' => \App\Support\PdfPhoto::thumb($attendance, 'out')],
+        ])
+        @if ($loop->first)
+            </div>
+        @endif
+    @endforeach
+@empty
+    <h2>Check-ins</h2>
+    <p>No check-ins.</p>
+@endforelse
 <p class="muted note">Expected: the students it is open to, on each day that has ended. Late counts as attended.</p>
 @endsection

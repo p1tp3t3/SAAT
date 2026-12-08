@@ -88,7 +88,7 @@ class AttendanceController extends Controller
         }
         // each day has its own QR code: the day the scanned code belongs to
         $scannedDay = $needsQr
-            ? $activity->days()->first(fn ($day) => filled($day->qr_code) && hash_equals((string) $day->qr_code, (string) $request->input('qr_code')))
+            ? $activity->dayOfCode((string) $request->input('qr_code'))
             : null;
         if ($needsQr && ! $scannedDay) {
             return response()->json(['message' => 'The activity QR code is invalid.'], 422);
@@ -106,16 +106,23 @@ class AttendanceController extends Controller
         $attendanceDate = $day->dateString();
 
         // a day's QR code only checks students in on that day
-        if ($scannedDay && $scannedDay->dateString() !== $attendanceDate) {
+        if ($scannedDay && $scannedDay->slot() !== $day->slot()) {
             return response()->json([
                 'message' => 'This QR code is for '.($activity->dayLabel($scannedDay) ?? 'another day').'. Scan the QR code of '.($dayLabel ?? 'today').'.',
             ], 422);
+        }
+        // the day can have its own participants
+        if (! $activity->isEligibleOn($attendanceUser, $day)) {
+            return response()->json([
+                'message' => 'You are not a participant on '.($dayLabel ?? 'this day').'. It is for: '.$activity->audienceLabel($day).'.',
+            ], 403);
         }
         $activityEnd = $day->ends_at->copy()->timezone(config('app.timezone'));
 
         $attendance = Attendance::where('activity_id', $activity->id)
             ->where('user_id', $userId)
             ->whereDate('attendance_date', $attendanceDate)
+            ->where('session', $day->session)
             ->first();
 
         $isTimeOutPhase = $activityEnd && $now->gte($activityEnd);
@@ -244,7 +251,7 @@ class AttendanceController extends Controller
             }
         }
 
-        $attendance ??= new Attendance(['activity_id' => $activity->id, 'user_id' => $userId, 'attendance_date' => $attendanceDate]);
+        $attendance ??= new Attendance(['activity_id' => $activity->id, 'user_id' => $userId, 'attendance_date' => $attendanceDate, 'session' => $day->session]);
 
         if ($mode === 'time-in') {
             $attendance->fill([

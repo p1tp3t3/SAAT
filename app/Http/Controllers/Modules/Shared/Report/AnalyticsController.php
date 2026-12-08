@@ -31,10 +31,13 @@ class AnalyticsController extends Controller
             ->get()
             ->filter(fn (Attendance $attendance) => $attendance->user
                 && $attendance->user->hasRole('Participant')
-                && $activity->isEligibleFor($attendance->user))
+                && $activity->expects($attendance->user, $attendance->slot()))
             ->values();
 
-        $expected = $analytics->expectedCountForActivity($activity);
+        // one check-in per student and day: the days that have started (before any has: the first day)
+        $started = $activity->days()->filter(fn (ActivitySchedule $day) => $day->status !== 'cancelled' && $day->starts_at->lte(now()))->values();
+        $counted = $started->isNotEmpty() ? $started : $activity->days()->take(1);
+        $expected = $analytics->expectedOn($activity, $counted);
         $attended = $attendances->whereIn('status', Attendance::ATTENDED)->count();
         $absent = max(0, $expected - $attended);
         $durations = $attendances
@@ -49,13 +52,13 @@ class AnalyticsController extends Controller
                 'attended' => $attended,
                 'present' => $attended,
                 'absent' => $absent,
-                'attendance_rate' => $expected ? round($attended / $expected * 100, 2) : null,
+                'attendance_rate' => $expected ? min(100, round($attended / $expected * 100, 2)) : null,
                 'average_duration' => $durations->isNotEmpty() ? round($durations->avg(), 1) : null,
                 'average_distance' => $averageDistance === null ? null : number_format((float) $averageDistance, 1),
                 'geofence_verified' => $attendances->where('verification_method', 'geofence')->count(),
             ],
-            'programBreakdown' => $this->activityPrograms($activity, $attendances),
-            'days' => $this->activityDays($activity, $attendances, $expected),
+            'programBreakdown' => $this->activityPrograms($activity, $attendances, $counted),
+            'days' => $this->activityDays($activity, $attendances, $analytics),
             'checkInTimes' => $this->checkInTimes($attendances),
             'attendances' => AnalyticsAttendanceResource::many($attendances),
         ]);
@@ -89,20 +92,22 @@ class AnalyticsController extends Controller
     }
 
     /**
-     * Each day of the activity: who checked in that day out of the students expected (null rate for days not held yet).
+     * Each day of the activity: who checked in that day out of the students it is for (null rate for days not held yet).
      */
-    protected function activityDays(Activity $activity, Collection $attendances, int $expected): array
+    protected function activityDays(Activity $activity, Collection $attendances, AttendanceAnalyticsService $analytics): array
     {
         $present = $attendances->whereIn('status', Attendance::ATTENDED);
 
-        return $activity->days()->values()->map(function (ActivitySchedule $day, int $index) use ($present, $expected) {
-            $attended = $present->filter(fn (Attendance $item) => $item->attendance_date?->format('Y-m-d') === $day->dateString())->count();
+        return $activity->days()->values()->map(function (ActivitySchedule $day) use ($activity, $present, $analytics) {
+            $expected = $analytics->expectedOn($activity, collect([$day]));
+            $attended = $present->filter(fn (Attendance $item) => $item->slot() === $day->slot())->count();
             $held = $day->status !== 'cancelled' && $day->starts_at->lte(now());
 
             return [
-                'day' => $index + 1,
+                'day' => $activity->dayNumber($day),
                 'date' => $day->dateString(),
-                'label' => 'Day '.($index + 1),
+                'slot' => $day->slot(),
+                'label' => $activity->dayName($day),
                 'date_display' => $day->starts_at->format('D, M d'),
                 'status' => $day->status,
                 'attended' => $attended,
@@ -138,7 +143,8 @@ class AnalyticsController extends Controller
         return $slots;
     }
 
-    protected function activityPrograms(Activity $activity, Collection $attendances): Collection
+    /** Each program's students, and their check-ins out of those expected on these days. */
+    protected function activityPrograms(Activity $activity, Collection $attendances, Collection $days): Collection
     {
         $participants = User::query()
             ->with('program', 'userProgram', 'roles')
@@ -147,16 +153,18 @@ class AnalyticsController extends Controller
             ->filter(fn (User $participant) => $activity->isEligibleFor($participant))
             ->groupBy(fn (User $participant) => $participant->program_id ?? 0);
 
-        return $participants->map(function (Collection $programParticipants) use ($attendances) {
+        return $participants->map(function (Collection $programParticipants) use ($activity, $attendances, $days) {
             $userIds = $programParticipants->pluck('id');
             $attendedCount = $attendances->whereIn('user_id', $userIds)->whereIn('status', Attendance::ATTENDED)->count();
+            $expected = $programParticipants->sum(fn (User $participant) => $days->filter(fn (ActivitySchedule $day) => $activity->isEligibleOn($participant, $day))->count());
             $program = $programParticipants->first()->program;
 
             return [
                 'program' => $program instanceof Program ? $program->abbreviation : null,
                 'participants' => $programParticipants->count(),
+                'expected' => $expected,
                 'attended' => $attendedCount,
-                'attendance_rate' => $programParticipants->count() ? round($attendedCount / $programParticipants->count() * 100, 2) : null,
+                'attendance_rate' => $expected ? min(100, round($attendedCount / $expected * 100, 2)) : null,
             ];
         })->values();
     }

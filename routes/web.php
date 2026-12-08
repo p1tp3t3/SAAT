@@ -7,7 +7,6 @@ use App\Http\Controllers\Modules\Admin\BackupController;
 use App\Http\Controllers\Modules\Admin\EnrollmentController;
 use App\Http\Controllers\Modules\Admin\ProgramController;
 use App\Http\Controllers\Modules\Admin\SchoolYearController;
-use App\Http\Controllers\Modules\Admin\SecurityMonitorController;
 use App\Http\Controllers\Modules\Admin\SessionController;
 use App\Http\Controllers\Modules\Admin\StudentBulkUpdateController;
 use App\Http\Controllers\Modules\Admin\SystemReportController;
@@ -32,54 +31,10 @@ use Inertia\Inertia;
 Route::get('/', fn () => Inertia::render('Landing/Index'))->name('home');
 
 // maintenance mode (App\Support\Maintenance): where everyone but the administrators is sent while it runs
-Route::get('/maintenance', [MaintenanceController::class, 'show'])->name('maintenance');
-// its state (the pages re-check it when a live update may have been missed)
-Route::get('/maintenance/status', [MaintenanceController::class, 'status'])->name('maintenance.status');
-
-// One dashboard address for every role (the page shown depends on the role).
-Route::get('/dashboard', [DashboardController::class, 'index'])
-    ->middleware(['auth', 'verified'])
-    ->name('dashboard');
-
-// Participant pages
-Route::middleware(['auth', 'role:Participant'])->group(function () {
-    // the profile: a view of the student's details; only the profile picture is changed (API)
-    Route::get('/profile', [ProfileController::class, 'show'])->name('profile.show');
-    Route::post('/profile/photo', [ProfileController::class, 'updatePhoto'])->name('profile.photo.update');
-    Route::delete('/profile/photo', [ProfileController::class, 'destroyPhoto'])->name('profile.photo.destroy');
-
-    Route::redirect('/participant', '/dashboard')->name('participant.home');
-    Route::get('/participant/scanner', [ParticipantController::class, 'scanner'])->name('participant.scanner');
-    Route::get('/participant/history', [ParticipantController::class, 'history'])->name('participant.history');
-    Route::get('/participant/activities', [ParticipantController::class, 'activities'])->name('participant.activities.index');
-    Route::get('/participant/activities/{activity}', [ParticipantController::class, 'show'])->name('participant.activities.show');
-});
-
-Route::middleware(['auth', 'verified'])->group(function () {
-    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
-    // Generate Report (activity organizers and program heads): the filters, then the PDF
-    Route::get('/reports/generate', [ReportGeneratorController::class, 'page'])->name('reports.generate');
-    Route::post('/reports/filters', [ReportGeneratorController::class, 'store'])->name('reports.filters.store');
-    Route::delete('/reports/filters/{filter}', [ReportGeneratorController::class, 'destroy'])->name('reports.filters.destroy');
-    Route::get('/reports/filters/{filter}/pdf', [ReportGeneratorController::class, 'pdf'])->name('reports.filters.pdf');
-    // one student's or one activity's report (the Generate Report button on its page)
-    Route::get('/reports/students/{user}/pdf', [RecordReportController::class, 'student'])->name('reports.student.pdf');
-    Route::get('/reports/activities/{activity}/pdf', [RecordReportController::class, 'activity'])->name('reports.activity.pdf');
-    // a student's profile (About; Analytics for activity organizers and program heads): administrators, activity
-    // organizers (their activities' students) and program heads (their programs' students)
-    Route::get('/students/{user}', [StudentProfileController::class, 'show'])->name('students.profile');
-    // profile pictures, for signed-in users (avatars in menus and lists)
-    Route::get('/users/{user}/photo', [ProfileController::class, 'photo'])->name('users.photo');
-    // deleting notifications: one, or all of them
-    Route::delete('/notifications', [NotificationController::class, 'clear'])->name('notifications.clear');
-    // marking them read: all, or one (opening it)
-    Route::post('/notifications/read', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
-    Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->whereNumber('notification')->name('notifications.read');
-    Route::delete('/notifications/{notification}', [NotificationController::class, 'destroy'])->whereNumber('notification')->name('notifications.destroy');
-    // an activity's poster or venue photo (kind: poster | venue)
-    Route::get('/activities/{activity}/images/{kind}', [ActivityController::class, 'image'])->whereIn('kind', ['poster', 'venue'])->name('activities.image');
-    Route::post('/activities/{activity}/attendance/scan', [AttendanceController::class, 'scan'])->name('activities.attendance.scan');
-    Route::post('/admin/activities/{activity}/attendance/scan', [AttendanceController::class, 'scan'])->name('admin.activities.attendance.scan');
+Route::prefix('maintenance')->group(function () {
+    Route::get('/', [MaintenanceController::class, 'show'])->name('maintenance');
+    // its state (the pages re-check it when a live update may have been missed)
+    Route::get('status', [MaintenanceController::class, 'status'])->name('maintenance.status');
 });
 
 // The attendance kiosk: a screen at the venue, without signing in, by its signed link only (App\Support\KioskLink:
@@ -88,6 +43,65 @@ Route::middleware('signed')->prefix('kiosk/{activity}')->name('kiosk.')->group(f
     Route::get('/', [KioskController::class, 'show'])->name('show');
     Route::get('feed', [KioskController::class, 'feed'])->middleware('throttle:live-feeds')->name('feed');
     Route::get('photos/{attendance}/{type?}', [KioskController::class, 'photo'])->whereIn('type', ['in', 'out'])->name('photo');
+});
+
+// Participant pages
+Route::middleware(['auth', 'role:Participant'])->group(function () {
+    // the profile: a view of the student's details; only the profile picture is changed (API)
+    Route::prefix('profile')->name('profile.')->group(function () {
+        Route::get('/', [ProfileController::class, 'show'])->name('show');
+        Route::post('photo', [ProfileController::class, 'updatePhoto'])->name('photo.update');
+        Route::delete('photo', [ProfileController::class, 'destroyPhoto'])->name('photo.destroy');
+    });
+
+    Route::prefix('participant')->name('participant.')->group(function () {
+        Route::redirect('/', '/dashboard')->name('home');
+        Route::get('scanner', [ParticipantController::class, 'scanner'])->name('scanner');
+        Route::get('history', [ParticipantController::class, 'history'])->name('history');
+        Route::get('activities', [ParticipantController::class, 'activities'])->name('activities.index');
+        Route::get('activities/{activity}', [ParticipantController::class, 'show'])->name('activities.show');
+    });
+});
+
+// Everyone signed in (each page checks what the role may see)
+Route::middleware(['auth', 'verified'])->group(function () {
+    // One dashboard address for every role (the page shown depends on the role).
+    Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+    Route::prefix('notifications')->name('notifications.')->group(function () {
+        Route::get('/', [NotificationController::class, 'index'])->name('index');
+        // deleting: one, or all of them
+        Route::delete('/', [NotificationController::class, 'clear'])->name('clear');
+        Route::delete('{notification}', [NotificationController::class, 'destroy'])->whereNumber('notification')->name('destroy');
+        // marking them read: all, or one (opening it)
+        Route::post('read', [NotificationController::class, 'markAllRead'])->name('read-all');
+        Route::post('{notification}/read', [NotificationController::class, 'markRead'])->whereNumber('notification')->name('read');
+    });
+
+    Route::prefix('reports')->name('reports.')->group(function () {
+        // Generate Report (activity organizers and program heads): the filters, then the PDF
+        Route::get('generate', [ReportGeneratorController::class, 'page'])->name('generate');
+        Route::prefix('filters')->name('filters.')->group(function () {
+            Route::post('/', [ReportGeneratorController::class, 'store'])->name('store');
+            Route::delete('{filter}', [ReportGeneratorController::class, 'destroy'])->name('destroy');
+            Route::get('{filter}/pdf', [ReportGeneratorController::class, 'pdf'])->name('pdf');
+        });
+        // one student's or one activity's report (the Generate Report button on its page)
+        Route::get('students/{user}/pdf', [RecordReportController::class, 'student'])->name('student.pdf');
+        Route::get('activities/{activity}/pdf', [RecordReportController::class, 'activity'])->name('activity.pdf');
+    });
+
+    Route::prefix('activities/{activity}')->name('activities.')->group(function () {
+        // an activity's poster or venue photo (kind: poster | venue)
+        Route::get('images/{kind}', [ActivityController::class, 'image'])->whereIn('kind', ['poster', 'venue'])->name('image');
+        Route::post('attendance/scan', [AttendanceController::class, 'scan'])->name('attendance.scan');
+    });
+
+    // a student's profile (About; Analytics for activity organizers and program heads): administrators, activity
+    // organizers (their activities' students) and program heads (their programs' students)
+    Route::get('students/{user}', [StudentProfileController::class, 'show'])->name('students.profile');
+    // profile pictures, for signed-in users (avatars in menus and lists)
+    Route::get('users/{user}/photo', [ProfileController::class, 'photo'])->name('users.photo');
 });
 
 // Program Head pages (read-only, their own program)
@@ -99,124 +113,136 @@ Route::middleware(['auth', 'verified', 'can:viewProgramHead'])->prefix('program-
     Route::get('analytics', [ProgramHeadController::class, 'analytics'])->middleware('report.filter')->name('analytics');
 });
 
-// Activities and their attendance: activity organizers + administrators
-Route::middleware(['auth', 'verified', 'can:viewOrganizerAccess'])->prefix('admin')->name('admin.')->group(function () {
-    Route::redirect('/', '/dashboard')->name('dashboard');
+// Staff pages: /admin/..., named admin.... Each group below says who can open it.
+Route::middleware(['auth', 'verified'])->prefix('admin')->name('admin.')->group(function () {
+    // scanning: the controller checks who may
+    Route::post('activities/{activity}/attendance/scan', [AttendanceController::class, 'scan'])->name('activities.attendance.scan');
 
-    Route::resource('activities', ActivityController::class);
-    Route::post('activities/{activity}/activate', [ActivityController::class, 'activate'])->name('activities.activate');
-    Route::post('activities/{activity}/restore', [ActivityController::class, 'restore'])->name('activities.restore');
-    Route::post('activities/{activity}/force-start', [ActivityController::class, 'forceStart'])->name('activities.force-start');
-    Route::post('activities/{activity}/force-stop', [ActivityController::class, 'forceStop'])->name('activities.force-stop');
-    Route::post('activities/{activity}/complete', [ActivityController::class, 'complete'])->name('activities.complete');
-    Route::post('activities/{activity}/cancel', [ActivityController::class, 'cancel'])->name('activities.cancel');
+    // Activities and their attendance: activity organizers + administrators
+    Route::middleware('can:viewOrganizerAccess')->group(function () {
+        Route::redirect('/', '/dashboard')->name('dashboard');
 
-    // "Open Kiosk": to the kiosk's signed link (KioskLink)
-    Route::get('activities/{activity}/kiosk', [KioskController::class, 'open'])->name('activities.kiosk');
-    Route::get('activities/{activity}/attendance/updates', [AttendanceController::class, 'updates'])->middleware('throttle:live-feeds')->name('activities.attendance.updates');
-    Route::get('activities/{activity}/attendance/{attendance}/photo/{type?}', [AttendanceController::class, 'photo'])->name('activities.attendance.photo');
-    Route::get('activities/{activity}/analytics', [AnalyticsController::class, 'activity'])->name('activities.analytics');
-});
+        Route::resource('activities', ActivityController::class);
+        Route::prefix('activities/{activity}')->name('activities.')->group(function () {
+            Route::post('activate', [ActivityController::class, 'activate'])->name('activate');
+            Route::post('restore', [ActivityController::class, 'restore'])->name('restore');
+            Route::post('force-start', [ActivityController::class, 'forceStart'])->name('force-start');
+            Route::post('force-stop', [ActivityController::class, 'forceStop'])->name('force-stop');
+            Route::post('complete', [ActivityController::class, 'complete'])->name('complete');
+            Route::post('cancel', [ActivityController::class, 'cancel'])->name('cancel');
 
-// Programs: administrators manage them (below), activity organizers only view them
-Route::middleware(['auth', 'verified', 'can:viewPrograms'])->prefix('admin')->name('admin.')->group(function () {
-    Route::get('programs', [ProgramController::class, 'index'])->name('programs.index');
-    Route::get('programs/{program}', [ProgramController::class, 'show'])->whereNumber('program')->name('programs.show');
-});
+            // "Open Kiosk": to the kiosk's signed link (KioskLink)
+            Route::get('kiosk', [KioskController::class, 'open'])->name('kiosk');
+            Route::get('attendance/updates', [AttendanceController::class, 'updates'])->middleware('throttle:live-feeds')->name('attendance.updates');
+            Route::get('attendance/{attendance}/photo/{type?}', [AttendanceController::class, 'photo'])->name('attendance.photo');
+            Route::get('analytics', [AnalyticsController::class, 'activity'])->name('analytics');
+        });
+    });
 
-// Activity organizer-only pages: their participants, analytics and reports (administrators do not have them)
-Route::middleware(['auth', 'verified', 'can:viewActivityOrganizer'])->prefix('admin')->name('admin.')->group(function () {
-    // a student's analytics: for activity organizers (students of their activities)
-    Route::get('participants/{user}/analytics', [AnalyticsController::class, 'participant'])->name('participants.analytics');
-    // the activity organizer's participants and analytics (their activities; administrators do not have them)
-    Route::get('participants', [ActivityOrganizerController::class, 'participants'])->name('participants.index');
-    Route::get('analytics', [ActivityOrganizerController::class, 'analytics'])->middleware('report.filter')->name('analytics');
-});
+    // Programs: administrators manage them (below), activity organizers only view them
+    Route::middleware('can:viewPrograms')->prefix('programs')->name('programs.')->group(function () {
+        Route::get('/', [ProgramController::class, 'index'])->name('index');
+        Route::get('{program}', [ProgramController::class, 'show'])->whereNumber('program')->name('show');
+    });
 
-// the activity organizers' Reports pages (attendance and activities); they share one filter (RememberReportFilter)
-Route::middleware(['auth', 'verified', 'can:viewActivityOrganizer', 'report.filter'])->prefix('admin/reports')->name('admin.reports.')->group(function () {
-    Route::get('/', [ReportController::class, 'summary'])->name('summary');
-    Route::get('attendance', [ReportController::class, 'attendance'])->name('attendance');
-    Route::get('activities', [ReportController::class, 'activities'])->name('activities');
-});
+    // Activity organizer-only pages: their participants, analytics and reports (administrators do not have them)
+    Route::middleware('can:viewActivityOrganizer')->group(function () {
+        Route::get('participants', [ActivityOrganizerController::class, 'participants'])->name('participants.index');
+        // a student's analytics (students of their activities)
+        Route::get('participants/{user}/analytics', [AnalyticsController::class, 'participant'])->name('participants.analytics');
 
-// the administrators' Reports: users, and security and logs (attendance and activities are the activity organizers');
-// they share the report filter (RememberReportFilter)
-Route::middleware(['auth', 'verified', 'can:viewAdmin', 'report.filter'])->prefix('admin/system-reports')->name('admin.system-reports.')->group(function () {
-    Route::get('users', [SystemReportController::class, 'users'])->name('users');
-    Route::get('security', [SystemReportController::class, 'security'])->name('security');
-});
+        // analytics and reports share one filter (RememberReportFilter)
+        Route::middleware('report.filter')->group(function () {
+            Route::get('analytics', [ActivityOrganizerController::class, 'analytics'])->name('analytics');
+            Route::prefix('reports')->name('reports.')->group(function () {
+                Route::get('/', [ReportController::class, 'summary'])->name('summary');
+                Route::get('attendance', [ReportController::class, 'attendance'])->name('attendance');
+                Route::get('activities', [ReportController::class, 'activities'])->name('activities');
+            });
+        });
+    });
 
-// Administrator-only pages
-Route::middleware(['auth', 'verified', 'can:viewAdmin'])->prefix('admin')->name('admin.')->group(function () {
-    Route::resource('programs', ProgramController::class)->except(['index', 'show']);
-    Route::post('programs/{program}/restore', [ProgramController::class, 'restore'])->name('programs.restore');
+    // Administrator-only pages
+    Route::middleware('can:viewAdmin')->group(function () {
+        // their reports: users, security and logs, and what every user did (changes and sign-ins); they share the
+        // report filter (RememberReportFilter)
+        Route::middleware('report.filter')->group(function () {
+            Route::get('system-reports/users', [SystemReportController::class, 'users'])->name('system-reports.users');
+            Route::get('system-reports/security', [SystemReportController::class, 'security'])->name('system-reports.security');
+            Route::get('activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
+        });
 
-    // the list of school years (created automatically); only their semester dates are edited
-    // the Security Monitor: sign-in attacks and locks right now, the security checks, the live feed
-    Route::get('security-monitor', [SecurityMonitorController::class, 'index'])->name('security.index');
-    Route::get('security-monitor/logs/{log}', [SecurityMonitorController::class, 'show'])->whereNumber('log')->name('security.logs.show');
-    Route::post('security-monitor/unlock', [SecurityMonitorController::class, 'unlock'])->middleware('throttle:30,1')->name('security.unlock');
-    Route::post('security-monitor/blocked-ips', [SecurityMonitorController::class, 'block'])->middleware('throttle:30,1')->name('security.block');
-    Route::delete('security-monitor/blocked-ips', [SecurityMonitorController::class, 'unblock'])->middleware('throttle:30,1')->name('security.unblock');
+        Route::resource('programs', ProgramController::class)->except(['index', 'show']);
+        Route::post('programs/{program}/restore', [ProgramController::class, 'restore'])->name('programs.restore');
 
-    Route::get('school-years', [SchoolYearController::class, 'index'])->name('school-years.index');
-    Route::put('school-years/{schoolYear}/semesters', [SchoolYearController::class, 'updateSemesters'])->name('school-years.semesters.update');
+        // the list of school years (created automatically); only their semester dates are edited
+        Route::prefix('school-years')->name('school-years.')->group(function () {
+            Route::get('/', [SchoolYearController::class, 'index'])->name('index');
+            Route::put('{schoolYear}/semesters', [SchoolYearController::class, 'updateSemesters'])->name('semesters.update');
+        });
 
-    // a student's enrollment history (program + year level per semester)
-    Route::post('users/{user}/enrollments', [EnrollmentController::class, 'store'])->name('users.enrollments.store');
-    Route::delete('users/{user}/enrollments/{enrollment}', [EnrollmentController::class, 'destroy'])->name('users.enrollments.destroy');
+        // before the users resource: "import" and "bulk-update" are not a {user}
+        Route::prefix('users')->name('users.')->group(function () {
+            // importing users: upload, review, save
+            Route::get('import-template/{format}', [UserController::class, 'downloadImportTemplate'])->whereIn('format', ['csv', 'xlsx'])->name('import-template');
+            Route::get('import-errors/{token}', [UserController::class, 'downloadImportErrors'])->name('import-errors');
+            Route::post('import', [UserController::class, 'import'])->name('import');
+            Route::prefix('import')->name('import.')->group(function () {
+                Route::get('batches/{batch}', [UserController::class, 'importProgress'])->name('progress');
+                Route::delete('batches/{batch}', [UserController::class, 'cancelImportBatch'])->name('batch.cancel');
+                Route::get('batches/{batch}/finish', [UserController::class, 'finishImport'])->name('finish');
+                Route::get('{token}', [UserController::class, 'importPreview'])->name('preview');
+                Route::patch('{token}/rows/{row}', [UserController::class, 'updateImportRow'])->whereNumber('row')->name('rows.update');
+                Route::post('{token}/commit', [UserController::class, 'commitImport'])->name('commit');
+                Route::delete('{token}', [UserController::class, 'cancelImport'])->name('cancel');
+            });
 
-    Route::get('users/import-template/{format}', [UserController::class, 'downloadImportTemplate'])
-        ->whereIn('format', ['csv', 'xlsx'])
-        ->name('users.import-template');
-    Route::post('users/import', [UserController::class, 'import'])->name('users.import');
-    Route::get('users/import/{token}', [UserController::class, 'importPreview'])->name('users.import.preview');
-    Route::patch('users/import/{token}/rows/{row}', [UserController::class, 'updateImportRow'])->whereNumber('row')->name('users.import.rows.update');
-    Route::post('users/import/{token}/commit', [UserController::class, 'commitImport'])->name('users.import.commit');
-    Route::get('users/import/batches/{batch}', [UserController::class, 'importProgress'])->name('users.import.progress');
-    Route::delete('users/import/batches/{batch}', [UserController::class, 'cancelImportBatch'])->name('users.import.batch.cancel');
-    Route::get('users/import/batches/{batch}/finish', [UserController::class, 'finishImport'])->name('users.import.finish');
-    Route::delete('users/import/{token}', [UserController::class, 'cancelImport'])->name('users.import.cancel');
-    Route::get('users/import-errors/{token}', [UserController::class, 'downloadImportErrors'])->name('users.import-errors');
-    // bulk update of students' program and year level (ID Number, Program, Year Level): upload, review, save
-    Route::get('users/bulk-update/template/{format}', [StudentBulkUpdateController::class, 'template'])->whereIn('format', ['csv', 'xlsx'])->name('users.bulk-update.template');
-    Route::post('users/bulk-update', [StudentBulkUpdateController::class, 'upload'])->name('users.bulk-update');
-    Route::get('users/bulk-update/batches/{batch}', [StudentBulkUpdateController::class, 'progress'])->name('users.bulk-update.progress');
-    Route::delete('users/bulk-update/batches/{batch}', [StudentBulkUpdateController::class, 'stop'])->name('users.bulk-update.stop');
-    Route::get('users/bulk-update/batches/{batch}/finish', [StudentBulkUpdateController::class, 'finish'])->name('users.bulk-update.finish');
-    Route::get('users/bulk-update/{token}', [StudentBulkUpdateController::class, 'preview'])->name('users.bulk-update.preview');
-    Route::post('users/bulk-update/{token}/commit', [StudentBulkUpdateController::class, 'commit'])->name('users.bulk-update.commit');
-    Route::delete('users/bulk-update/{token}', [StudentBulkUpdateController::class, 'cancel'])->name('users.bulk-update.cancel');
-    Route::resource('users', UserController::class);
-    Route::post('users/{user}/assign-role', [UserController::class, 'assignRole'])->name('users.assign-role');
-    Route::patch('users/{user}/active', [UserController::class, 'setActive'])->name('users.active');
+            // bulk update of students' program and year level (ID Number, Program, Year Level): upload, review, save
+            Route::post('bulk-update', [StudentBulkUpdateController::class, 'upload'])->name('bulk-update');
+            Route::prefix('bulk-update')->name('bulk-update.')->group(function () {
+                Route::get('template/{format}', [StudentBulkUpdateController::class, 'template'])->whereIn('format', ['csv', 'xlsx'])->name('template');
+                Route::get('batches/{batch}', [StudentBulkUpdateController::class, 'progress'])->name('progress');
+                Route::delete('batches/{batch}', [StudentBulkUpdateController::class, 'stop'])->name('stop');
+                Route::get('batches/{batch}/finish', [StudentBulkUpdateController::class, 'finish'])->name('finish');
+                Route::get('{token}', [StudentBulkUpdateController::class, 'preview'])->name('preview');
+                Route::post('{token}/commit', [StudentBulkUpdateController::class, 'commit'])->name('commit');
+                Route::delete('{token}', [StudentBulkUpdateController::class, 'cancel'])->name('cancel');
+            });
+        });
+        Route::resource('users', UserController::class);
+        Route::prefix('users/{user}')->name('users.')->group(function () {
+            Route::post('assign-role', [UserController::class, 'assignRole'])->name('assign-role');
+            Route::patch('active', [UserController::class, 'setActive'])->name('active');
+            // a student's enrollment history (program + year level per semester)
+            Route::post('enrollments', [EnrollmentController::class, 'store'])->name('enrollments.store');
+            Route::delete('enrollments/{enrollment}', [EnrollmentController::class, 'destroy'])->name('enrollments.destroy');
+        });
 
-    // what every user did (changes and sign-ins)
-    // one of the administrators' reports: it shares the report filter (RememberReportFilter)
-    Route::get('activity-logs', [ActivityLogController::class, 'index'])->middleware('report.filter')->name('activity-logs.index');
+        // participants' signed-in devices (one at a time); signing a participant out
+        Route::prefix('sessions')->name('sessions.')->group(function () {
+            Route::get('/', [SessionController::class, 'index'])->name('index');
+            Route::delete('{user}', [SessionController::class, 'destroy'])->name('destroy');
+        });
 
-    // participants' signed-in devices (one at a time); signing a participant out
-    Route::get('sessions', [SessionController::class, 'index'])->name('sessions.index');
-    Route::delete('sessions/{user}', [SessionController::class, 'destroy'])->name('sessions.destroy');
+        Route::prefix('backups')->name('backups.')->group(function () {
+            Route::get('/', [BackupController::class, 'index'])->name('index');
+            Route::post('/', [BackupController::class, 'store'])->name('store');
+            Route::get('{backup}', [BackupController::class, 'download'])->where('backup', '[A-Za-z0-9._-]+')->name('download');
+            Route::delete('{backup}', [BackupController::class, 'destroy'])->where('backup', '[A-Za-z0-9._-]+')->name('destroy');
+        });
 
-    // backups of the database and the uploaded files
-    Route::get('backups', [BackupController::class, 'index'])->name('backups.index');
-    Route::post('backups', [BackupController::class, 'store'])->name('backups.store');
-    Route::get('backups/{backup}', [BackupController::class, 'download'])->where('backup', '[A-Za-z0-9._-]+')->name('backups.download');
-    Route::delete('backups/{backup}', [BackupController::class, 'destroy'])->where('backup', '[A-Za-z0-9._-]+')->name('backups.destroy');
-
-    Route::prefix('settings')->name('settings.')->group(function () {
-        Route::get('/', [SettingsController::class, 'index'])->name('index');
-        Route::post('/clear-cache', [SettingsController::class, 'clearCache'])->name('clear-cache');
-        // maintenance mode: on (now or scheduled, with a reason) or off
-        Route::put('/maintenance', [SettingsController::class, 'maintenance'])->name('maintenance');
-        // email (SMTP): the server, the account and the sender; a test email
-        Route::put('/mail', [SettingsController::class, 'mail'])->name('mail');
-        Route::post('/mail/test', [SettingsController::class, 'testMail'])->middleware('throttle:6,1')->name('mail.test');
-        // the administrators' sign-in page: its key
-        Route::put('/admin-login', [SettingsController::class, 'adminLogin'])->name('admin-login');
-        Route::get('logs', [SettingsController::class, 'logs'])->name('logs');
+        Route::prefix('settings')->name('settings.')->group(function () {
+            Route::get('/', [SettingsController::class, 'index'])->name('index');
+            Route::post('/clear-cache', [SettingsController::class, 'clearCache'])->name('clear-cache');
+            // maintenance mode: on (now or scheduled, with a reason) or off
+            Route::put('/maintenance', [SettingsController::class, 'maintenance'])->name('maintenance');
+            // email (SMTP): the server, the account and the sender; a test email
+            Route::put('/mail', [SettingsController::class, 'mail'])->name('mail');
+            Route::post('/mail/test', [SettingsController::class, 'testMail'])->middleware('throttle:6,1')->name('mail.test');
+            // the administrators' sign-in page: its key
+            Route::put('/admin-login', [SettingsController::class, 'adminLogin'])->name('admin-login');
+            Route::get('logs', [SettingsController::class, 'logs'])->name('logs');
+        });
     });
 });
 

@@ -1,3 +1,5 @@
+import { eachDay } from '@/utils/schedule';
+
 /** Small display helpers shared by components and pages. */
 
 export const ucfirst = (value = '') => (value ? String(value).charAt(0).toUpperCase() + String(value).slice(1) : '');
@@ -9,9 +11,16 @@ export const pct = (value) => (value === null || value === undefined ? 'N/A' : `
 /** "1st, 2nd Year" for [1, 2]. */
 export const yearLevelsLabel = (levels = []) => (levels.length ? `${levels.map((level) => ['1st', '2nd', '3rd', '4th'][level - 1] ?? `${level}th`).join(', ')} Year` : '');
 
+/** The programs an activity, or one of its days, is for: "All Programs" or "BSIT, BSN". */
+export const programsLabel = ({ program_scope, programs }) =>
+    program_scope === 'specific' ? programs?.map((program) => program.abbreviation).join(', ') || 'Specific programs' : 'All Programs';
+
 /** Who an activity is for: "All Programs" or "BSIT, BSN", with " · 1st, 2nd Year" when limited to year levels. */
 export const targetLabel = (activity) => {
-    const programs = activity.program_scope === 'specific' ? activity.programs?.map((program) => program.abbreviation).join(', ') || 'Specific programs' : 'All Programs';
+    if (activity.separate_audiences) {
+        return `Different ${eachDay(activity.schedule)}`;
+    }
+    const programs = programsLabel(activity);
     const years = yearLevelsLabel(activity.year_levels ?? []);
     return years ? `${programs} · ${years}` : programs;
 };

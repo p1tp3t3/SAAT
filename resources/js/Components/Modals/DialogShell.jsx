@@ -25,7 +25,9 @@ import { X } from 'lucide-react';
  */
 export default function DialogShell({ show, onClose, maxWidth = 'md', labelledBy, fixedHeight, dismissible = false, children }) {
     // fixedHeight (e.g. 860): the dialog keeps that height (or the screen's, if smaller) whatever it shows.
-    const paper = fixedHeight ? { paper: { sx: { height: `min(${fixedHeight}px, calc(100% - 64px))` } } } : undefined;
+    const paper = fixedHeight
+        ? { paper: { sx: { m: 2, width: 'calc(100% - 32px)', height: `min(${fixedHeight}px, calc(100% - 32px))`, maxHeight: 'calc(100% - 32px)' } } }
+        : undefined;
 
     // a click on the backdrop is ignored unless the dialog is view-only
     const close = onClose
