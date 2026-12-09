@@ -1,11 +1,14 @@
 <?php
 
-use App\Models\Activity;
+use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Program;
+use App\Models\Semester;
 use App\Models\User;
 use App\Services\AttendanceAnalyticsService;
+use App\Services\EnrollmentService;
+use App\Services\ProgramAttendanceService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -13,7 +16,7 @@ use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * Activities of several days (activity_schedules): each day has its own times, and attendance is taken per day.
+ * Activities of several days (activity_days): each day has its own times, and attendance is taken per day.
  */
 
 beforeEach(function () {
@@ -39,8 +42,8 @@ it('creates an activity of several days, each with its own schedule', function (
         'schedule' => [($this->day)(3, '08:00', '12:00'), ($this->day)(4, '13:00', '17:00'), ($this->day)(5, '09:00', '11:30')],
     ])->assertSessionHasNoErrors();
 
-    $activity = Activity::where('title', 'Sports Fest')->firstOrFail();
-    $days = $activity->schedules()->get();
+    $activity = ActivitySchedule::whereRelation('series', 'title', 'Sports Fest')->firstOrFail();
+    $days = $activity->activityDays()->get();
 
     expect($days)->toHaveCount(3)
         ->and($days[1]->starts_at->format('H:i'))->toBe('13:00')
@@ -65,9 +68,9 @@ it('creates an activity of several days, each with its own schedule', function (
         'schedule' => [($this->day)(3, '08:00', '12:00'), ($this->day)(4, '08:00', '12:00')],
     ])->assertSessionHasNoErrors();
 
-    expect($activity->schedules()->count())->toBe(2)
+    expect($activity->activityDays()->count())->toBe(2)
         // a day still in the schedule keeps its QR code (printed copies keep working)
-        ->and($activity->schedules()->first()->qr_code)->toBe($codes[0]);
+        ->and($activity->activityDays()->first()->qr_code)->toBe($codes[0]);
 });
 
 it('checks every day for a valid time, and lets activities share a time', function () {
@@ -116,7 +119,7 @@ it('takes attendance on each day of the activity', function () {
     ]);
     // they attended day 1
     Attendance::create([
-        'activity_id' => $activity->id, 'user_id' => $this->participant->id, 'attendance_date' => now()->subDay()->format('Y-m-d'),
+        'activity_schedule_id' => $activity->id, 'user_id' => $this->participant->id, 'attendance_date' => now()->subDay()->format('Y-m-d'),
         'check_in_time' => now()->subDay(), 'status' => 'present',
     ]);
 
@@ -128,8 +131,8 @@ it('takes attendance on each day of the activity', function () {
         ->assertOk()
         ->assertJson(['success' => true, 'day' => 'Day 2 ('.now()->format('M d').')']);
 
-    expect(Attendance::where('activity_id', $activity->id)->where('user_id', $this->participant->id)->count())->toBe(2)
-        ->and(Attendance::where('activity_id', $activity->id)->whereDate('attendance_date', now()->format('Y-m-d'))->exists())->toBeTrue();
+    expect(Attendance::where('activity_schedule_id', $activity->id)->where('user_id', $this->participant->id)->count())->toBe(2)
+        ->and(Attendance::where('activity_schedule_id', $activity->id)->whereDate('attendance_date', now()->format('Y-m-d'))->exists())->toBeTrue();
 
     // day 1's QR code does not check anyone in on day 2
     $dayOneCode = $activity->fresh()->days()->first()->qr_code;
@@ -156,7 +159,7 @@ it('counts each ended day as an expected attendance', function () {
     // attended 2 of the 3 days
     foreach ([4, 3] as $ago) {
         Attendance::create([
-            'activity_id' => $activity->id, 'user_id' => $this->participant->id, 'attendance_date' => now()->subDays($ago)->format('Y-m-d'),
+            'activity_schedule_id' => $activity->id, 'user_id' => $this->participant->id, 'attendance_date' => now()->subDays($ago)->format('Y-m-d'),
             'check_in_time' => now()->subDays($ago)->setTime(8, 5), 'status' => 'present',
         ]);
     }
@@ -166,7 +169,7 @@ it('counts each ended day as an expected attendance', function () {
     expect($stats['eligible'])->toBe(3)
         ->and($stats['attended'])->toBe(2)
         ->and($stats['missed'])->toBe(1);
-    expect(ActivitySchedule::where('activity_id', $activity->id)->count())->toBe(3);
+    expect(ActivityDay::where('activity_schedule_id', $activity->id)->count())->toBe(3);
 });
 
 it('holds each day at its own place and checks in against the pin of that day', function () {
@@ -183,7 +186,7 @@ it('holds each day at its own place and checks in against the pin of that day', 
         ],
     ])->assertSessionHasNoErrors();
 
-    $activity = Activity::where('title', 'Two Venues')->firstOrFail();
+    $activity = ActivitySchedule::whereRelation('series', 'title', 'Two Venues')->firstOrFail();
     [$first, $second] = $activity->days()->all();
     expect([$first->location, $second->location])->toBe(['Gymnasium', 'Sports Complex'])
         ->and($second->latitude)->toBe(6.91874)
@@ -200,7 +203,7 @@ it('holds each day at its own place and checks in against the pin of that day', 
     ])->assertSessionHasErrors(['schedule.0.latitude' => 'Set the location of every day on the map.']);
 
     // on the second day, check-in is verified against the sports complex, not the campus
-    $this->travelTo(now()->addDays(4)->setTime(8, 30));
+    $this->travelTo(now()->addDays(4)->setTime(8, 10));
     $url = route('activities.attendance.scan', $activity);
     $scan = ['source' => 'qr', 'qr_code' => $second->qr_code, 'preflight' => 1, 'accuracy' => 10];
 
@@ -230,7 +233,7 @@ it('keeps a status for each day: one day can be cancelled while the others run',
         ->assertJson(['message' => 'Day 2 ('.now()->addDay()->format('M d').') cancelled!', 'status' => 'active']);
     $days = $activity->fresh()->days();
     expect($days[0]->status)->toBe('active')->and($days[1]->status)->toBe('cancelled')
-        ->and(Activity::query()->status('active')->whereKey($activity->id)->exists())->toBeTrue();
+        ->and(ActivitySchedule::query()->status('active')->whereKey($activity->id)->exists())->toBeTrue();
 
     // a cancelled day takes no attendance
     $this->travelTo(now()->addDay());
@@ -241,7 +244,7 @@ it('keeps a status for each day: one day can be cancelled while the others run',
     // day 1 was held (completed) and day 2 cancelled: the activity is completed
     expect($activity->fresh()->days()[0]->status)->toBe('completed')
         ->and($activity->fresh()->status)->toBe('completed')
-        ->and(Activity::query()->status('completed')->whereKey($activity->id)->exists())->toBeTrue();
+        ->and(ActivitySchedule::query()->status('completed')->whereKey($activity->id)->exists())->toBeTrue();
 
     // cancelling the whole activity cancels only the days not completed
     $this->actingAs($this->organizer)->postJson(route('admin.activities.cancel', $activity))->assertOk()->assertJson(['status' => 'completed']);
@@ -266,15 +269,15 @@ it('gives each day of an activity its own participants, in their own tables', fu
         ->assertSessionHasErrors('schedule.1.program_scope');
 
     $this->actingAs($this->organizer)->post(route('admin.activities.store'), $form($it, $level))->assertSessionHasNoErrors();
-    $activity = Activity::where('title', 'Research Week')->firstOrFail();
+    $activity = ActivitySchedule::whereRelation('series', 'title', 'Research Week')->firstOrFail();
     [$one, $two] = $activity->days()->all();
 
     expect($activity->program_scope)->toBe('all')
         ->and($activity->programs)->toHaveCount(0)
         ->and($activity->audienceOf($one))->toBe(['scope' => 'specific', 'program_ids' => [$this->program->id], 'year_levels' => []])
         ->and($activity->audienceOf($two))->toBe(['scope' => 'all', 'program_ids' => [], 'year_levels' => [3, 4]])
-        ->and(DB::table('activity_schedule_program')->where('activity_schedule_id', $one->id)->count())->toBe(1)
-        ->and(DB::table('activity_schedule_year_level')->where('activity_schedule_id', $two->id)->count())->toBe(2);
+        ->and(DB::table('activity_day_program')->where('activity_day_id', $one->id)->count())->toBe(1)
+        ->and(DB::table('activity_day_year_level')->where('activity_day_id', $two->id)->count())->toBe(2);
 
     $this->actingAs($this->organizer)->get(route('admin.activities.show', $activity))
         ->assertInertia(fn (Assert $page) => $page->where('activity.separate_audiences', true)
@@ -297,7 +300,7 @@ it('gives each day of an activity its own participants, in their own tables', fu
     ])->assertSessionHasNoErrors();
     expect($activity->fresh()->hasSeparateAudiences())->toBeFalse()
         ->and($activity->fresh()->programIds())->toBe([$this->program->id])
-        ->and(DB::table('activity_schedule_program')->count() + DB::table('activity_schedule_year_level')->count())->toBe(0);
+        ->and(DB::table('activity_day_program')->count() + DB::table('activity_day_year_level')->count())->toBe(0);
 });
 
 it('keeps a program head to their own programs on every day', function () {
@@ -337,8 +340,8 @@ it('expects and checks in only the participants of each day', function () {
 
     expect($activity->endedDaysFor($nurse))->toHaveCount(1)
         ->and($activity->endedDaysFor($student))->toHaveCount(0)
-        ->and(Activity::availableTo($nurse)->whereKey($activity->id)->exists())->toBeTrue()
-        ->and(Activity::forPrograms([Program::where('abbreviation', 'BEED')->value('id')])->whereKey($activity->id)->exists())->toBeFalse()
+        ->and(ActivitySchedule::availableTo($nurse)->whereKey($activity->id)->exists())->toBeTrue()
+        ->and(ActivitySchedule::forPrograms([Program::where('abbreviation', 'BEED')->value('id')])->whereKey($activity->id)->exists())->toBeFalse()
         // for each student the activity is only their days
         ->and($activity->narrowedTo($nurse)->status)->toBe('completed')
         ->and($activity->narrowedTo($student)->status)->toBe('active')
@@ -381,7 +384,7 @@ it('gives a day several time slots, each with its own times and participants', f
     ];
 
     $this->actingAs($this->organizer)->post(route('admin.activities.store'), $form($schedule))->assertSessionHasNoErrors();
-    $activity = Activity::where('title', 'Half Days')->firstOrFail();
+    $activity = ActivitySchedule::whereRelation('series', 'title', 'Half Days')->firstOrFail();
     $first = now()->addDays(3)->format('Y-m-d');
 
     expect($activity->days())->toHaveCount(4)
@@ -446,7 +449,7 @@ it('takes a Time In and a Time Out at each time slot of a day', function () {
     $this->travelTo(now()->setTime(17, 5));
     $scan($teacher, 'pm')->assertOk()->assertJsonPath('mode', 'time-out');
 
-    $records = Attendance::where('activity_id', $activity->id)->where('user_id', $teacher->id)->orderBy('session')->get();
+    $records = Attendance::where('activity_schedule_id', $activity->id)->where('user_id', $teacher->id)->orderBy('session')->get();
     expect($records->pluck('session')->all())->toBe([1, 2])
         ->and($records->whereNotNull('check_out_time'))->toHaveCount(2)
         ->and($activity->endedDaysFor($teacher->fresh()))->toHaveCount(2)
@@ -465,4 +468,197 @@ it('takes a Time In and a Time Out at each time slot of a day', function () {
     $this->actingAs($this->organizer)->put(route('admin.activities.update', $activity), [
         'title' => 'Two Times', ...campusPin(), 'schedule' => [['date' => $today, 'session' => 1, 'start_time' => '08:00', 'end_time' => '12:00']],
     ])->assertSessionHasErrors('schedule');
+});
+
+it('works out every rate from the same days: ended, not cancelled, in the period and program picked', function () {
+    $this->travelTo(now()->setTime(12, 0));
+    $other = User::factory()->create(['activate' => true]);
+    $other->syncRoles(['Participant']);
+    $other->setProgram($this->program->id);
+    $bsit = User::withRole('Participant')->inProgram($this->program->id)->count();
+
+    // two days held, today's morning slot running, one cancelled day to come
+    $activity = makeActivity(['title' => 'Week', 'organizer_id' => $this->organizer->id, 'program_scope' => 'specific', 'program_ids' => [$this->program->id]]);
+    $slot = fn (int $offset, int $start, int $end, string $status) => [
+        'date' => now()->addDays($offset)->format('Y-m-d'), 'starts_at' => now()->addDays($offset)->setTime($start, 0), 'ends_at' => now()->addDays($offset)->setTime($end, 0), 'status' => $status,
+    ];
+    $activity->syncSchedule([$slot(-2, 8, 10, 'completed'), $slot(-1, 8, 10, 'completed'), $slot(0, 11, 14, 'active'), $slot(1, 8, 10, 'cancelled')]);
+    $checkIn = fn (User $user, int $offset) => Attendance::create([
+        'activity_schedule_id' => $activity->id, 'user_id' => $user->id, 'attendance_date' => now()->addDays($offset)->format('Y-m-d'), 'check_in_time' => now()->addDays($offset), 'status' => 'present',
+    ]);
+    // day 1: both; day 2: one; today (running): one
+    $checkIn($this->participant, -2);
+    $checkIn($other, -2);
+    $checkIn($this->participant, -1);
+    $checkIn($other, 0);
+    $rate = fn (int $attended, int $expected) => round($attended / $expected * 100, 2);
+    $sameRate = fn (int $attended, int $expected) => fn ($value) => abs($value - $rate($attended, $expected)) < 0.001;
+
+    $analytics = app(AttendanceAnalyticsService::class);
+    $row = fn (...$args) => $analytics->activityPerformance($this->organizer->id, ...$args)->first(fn (array $item) => $item['activity']->id === $activity->id);
+
+    // the two ended days; then only the first; then for a program it is not for
+    expect($row())->toMatchArray(['present' => 3, 'expected' => $bsit * 2, 'attendance_rate' => $rate(3, $bsit * 2)]);
+    $first = now()->subDays(2)->format('Y-m-d');
+    expect($row($first, $first))->toMatchArray(['present' => 2, 'expected' => $bsit, 'attendance_rate' => $rate(2, $bsit)])
+        ->and($row(null, null, Program::where('abbreviation', 'BSN')->value('id')))->toMatchArray(['present' => 0, 'expected' => 0]);
+
+    // the activities report: the students who attended, and the check-ins its rate is of (before the filter below: it is remembered)
+    $this->actingAs($this->organizer)->get(route('admin.reports.activities'))
+        ->assertInertia(fn (Assert $page) => $page->where('activities', fn ($rows) => array_intersect_key(collect($rows)->firstWhere('title', 'Week'), ['attendances_count' => 0, 'check_ins' => 0]) === ['attendances_count' => 2, 'check_ins' => '3 of '.($bsit * 2).' check-ins']));
+
+    // the attendance report's cards follow its filters, for the expected and the attended alike
+    $this->actingAs($this->organizer)->get(route('admin.reports.attendance', ['activity_id' => $activity->id, 'period' => 'dates', 'date_from' => $first, 'date_to' => $first]))
+        ->assertInertia(fn (Assert $page) => $page->where('summary.present', 2)->where('summary.total_participants', $bsit)->where('summary.attendance_rate', $sameRate(2, $bsit)));
+
+    // the program service (analytics overview, participants, program heads) counts the days held of a running activity too
+    $service = app(ProgramAttendanceService::class);
+    $students = $service->students([$this->program->id]);
+    $stats = fn (bool $live = false) => $service->activityStats(collect([$activity->fresh()]), $students, $live)->first();
+    expect($stats())->toMatchArray(['present' => 3, 'expected' => $bsit * 2, 'ended' => false, 'held' => true, 'attendance_rate' => $rate(3, $bsit * 2)])
+        // monitoring it: today's check-ins too
+        ->and($stats(true))->toMatchArray(['present' => 4, 'expected' => $bsit * 3]);
+
+    // the roster is of the day now (Time In has closed: absent), with the days attended so far
+    $roster = $service->roster($activity->fresh(), $students)->keyBy(fn (array $entry) => $entry['user']->id);
+    expect($roster[$this->participant->id])->toMatchArray(['status' => 'absent', 'days_attended' => 2, 'days_opened' => 3])
+        ->and($roster[$other->id])->toMatchArray(['status' => 'present', 'days_attended' => 2, 'days_opened' => 3]);
+
+    // a cancelled last day does not keep it from ending
+    $this->travelTo(now()->setTime(15, 0));
+    expect($stats())->toMatchArray(['present' => 4, 'expected' => $bsit * 3, 'ended' => true]);
+});
+
+it('keeps the dates that have check-ins when the schedule is edited', function () {
+    $activity = makeActivity(['title' => 'Moved', 'organizer_id' => $this->organizer->id]);
+    $activity->syncSchedule(collect([1, 2])->map(fn (int $offset) => [
+        'date' => now()->addDays($offset)->format('Y-m-d'), 'starts_at' => now()->addDays($offset)->setTime(8, 0), 'ends_at' => now()->addDays($offset)->setTime(10, 0),
+    ])->all());
+    Attendance::create(['activity_schedule_id' => $activity->id, 'user_id' => $this->participant->id, 'attendance_date' => now()->addDay()->format('Y-m-d'), 'check_in_time' => now(), 'status' => 'present']);
+    $save = fn (array $days) => $this->actingAs($this->organizer)->putJson(route('admin.activities.update', $activity), [
+        'title' => 'Moved', 'location' => 'Gym', ...atCampus(), 'program_scope' => 'specific', 'program_ids' => [$this->program->id], 'schedule' => $days,
+    ]);
+
+    $save([($this->day)(2, '08:00', '10:00')])->assertUnprocessable()
+        ->assertJsonPath('errors.schedule.0', now()->addDay()->format('M d').' already has check-ins, so it cannot be removed or moved to another date.');
+    // the other day can go
+    $save([($this->day)(1, '08:00', '10:00')])->assertOk();
+    expect($activity->fresh()->days())->toHaveCount(1);
+});
+
+it('keeps the participants of a past activity when students move up a year, and counts each once in the report', function () {
+    $this->travelTo('2026-10-05 12:00');
+    $enroll = fn (User $student, int $level) => app(EnrollmentService::class)->enroll($student, Semester::current(), $this->program->id, $level);
+    $freshman = User::factory()->participant()->create();
+    $enroll($freshman, 1);
+
+    // two days for 1st years, both attended
+    $activity = makeActivity(['title' => 'Freshmen Days', 'organizer_id' => $this->organizer->id, 'program_scope' => 'specific', 'program_ids' => [$this->program->id], 'year_levels' => [1]]);
+    $activity->syncSchedule(collect([3, 2])->map(fn (int $ago) => [
+        'date' => now()->subDays($ago)->format('Y-m-d'), 'starts_at' => now()->subDays($ago)->setTime(8, 0), 'ends_at' => now()->subDays($ago)->setTime(10, 0), 'status' => 'completed',
+    ])->all());
+    foreach ([3, 2] as $ago) {
+        Attendance::create(['activity_schedule_id' => $activity->id, 'user_id' => $freshman->id, 'attendance_date' => now()->subDays($ago)->format('Y-m-d'), 'check_in_time' => now()->subDays($ago)->setTime(8, 0), 'status' => 'present']);
+    }
+    $row = fn () => collect(app()->make(AttendanceAnalyticsService::class)->activityPerformance($this->organizer->id))->first(fn (array $item) => $item['activity']->id === $activity->id);
+    $numbers = fn () => collect($row())->except('activity')->all();
+    $before = $numbers();
+
+    expect($before['present'])->toBe(2)
+        ->and($before['attended_participants'])->toBe(1)
+        ->and($before['expected'])->toBe($before['expected_participants'] * 2);
+    $this->actingAs($this->organizer)->get(route('admin.reports.activities'))
+        ->assertInertia(fn (Assert $page) => $page->where('activities', function ($rows) use ($before) {
+            $shown = collect($rows)->firstWhere('title', 'Freshmen Days');
+
+            return $shown['attendances_count'] === 1 && $shown['expected'] === $before['expected_participants'] && $shown['check_ins'] === "2 of {$before['expected']} check-ins";
+        }));
+
+    // the next school year: they are in 2nd year, and there is a new 1st year
+    $this->travelTo('2027-10-05 12:00');
+    $enroll($freshman, 2);
+    $new = User::factory()->participant()->create();
+    $enroll($new, 1);
+    $freshman = $freshman->fresh();
+    $new = $new->fresh();
+    $activity = $activity->fresh();
+
+    expect($numbers())->toBe($before)
+        ->and($activity->isEligibleFor($freshman))->toBeTrue()
+        ->and($activity->isEligibleFor($new))->toBeFalse()
+        ->and(ActivitySchedule::availableTo($freshman)->whereKey($activity->id)->exists())->toBeTrue()
+        ->and(ActivitySchedule::availableTo($new)->whereKey($activity->id)->exists())->toBeFalse()
+        ->and(app(AttendanceAnalyticsService::class)->participantStats($freshman))->toMatchArray(['attended' => 2]);
+
+    // one still to come goes by their year level now
+    $next = makeActivity(['title' => 'Next', 'organizer_id' => $this->organizer->id, 'year_levels' => [1]]);
+    $next->syncSchedule([['date' => '2028-02-01', 'starts_at' => '2028-02-01 08:00:00', 'ends_at' => '2028-02-01 10:00:00']]);
+    $next = $next->fresh();
+    expect($next->isEligibleFor($new))->toBeTrue()
+        ->and($next->isEligibleFor($freshman))->toBeFalse()
+        ->and(ActivitySchedule::availableTo($new)->whereKey($next->id)->exists())->toBeTrue()
+        ->and(ActivitySchedule::availableTo($freshman)->whereKey($next->id)->exists())->toBeFalse();
+});
+
+it('keeps the results of past activities when students join, change programs or leave', function () {
+    $this->travelTo('2026-10-05 12:00');
+    $bsn = Program::where('abbreviation', 'BSN')->value('id');
+    $enroll = fn (User $student, int $program, string $status = 'enrolled') => app(EnrollmentService::class)->enroll($student, Semester::current(), $program, 1, $status);
+    [$shifter, $quiet, $graduate] = User::factory()->participant()->count(3)->create()->all();
+    foreach ([$shifter, $quiet, $graduate] as $student) {
+        $enroll($student, $this->program->id);
+    }
+
+    $held = function (string $title, array $audience = []) {
+        $activity = makeActivity(['title' => $title, 'organizer_id' => $this->organizer->id, ...$audience]);
+        $activity->syncSchedule([['date' => now()->subDay()->format('Y-m-d'), 'starts_at' => now()->subDay()->setTime(8, 0), 'ends_at' => now()->subDay()->setTime(10, 0), 'status' => 'completed']]);
+
+        return $activity->fresh();
+    };
+    $everyone = $held('Everyone');
+    $bsitOnly = $held('BSIT only', ['program_scope' => 'specific', 'program_ids' => [$this->program->id]]);
+    foreach ([$everyone, $bsitOnly] as $activity) {
+        Attendance::create(['activity_schedule_id' => $activity->id, 'user_id' => $shifter->id, 'attendance_date' => now()->subDay()->format('Y-m-d'), 'check_in_time' => now()->subDay()->setTime(8, 0), 'status' => 'present']);
+    }
+    $numbers = fn (ActivitySchedule $activity) => collect(app()->make(AttendanceAnalyticsService::class)->activityPerformance($this->organizer->id)
+        ->first(fn (array $item) => $item['activity']->id === $activity->id))->except('activity')->all();
+    $before = [$numbers($everyone), $numbers($bsitOnly)];
+    expect($before[1]['present'])->toBe(1);
+
+    // the next semester: one changes programs, one graduates, one is not enrolled yet, and a new student joins
+    $this->travelTo('2027-03-01 12:00');
+    $enroll($shifter, $bsn);
+    $enroll($graduate, $this->program->id, 'graduated');
+    $new = User::factory()->participant()->create();
+    $enroll($new, $this->program->id);
+    $second = $held('Second semester');
+
+    // and the school year after it, so the second semester is past too
+    $this->travelTo('2027-10-05 12:00');
+    $latest = User::factory()->participant()->create();
+    $enroll($latest, $this->program->id);
+    [$shifter, $quiet, $graduate, $new, $latest] = collect([$shifter, $quiet, $graduate, $new, $latest])->map->fresh()->all();
+
+    expect([$numbers($everyone), $numbers($bsitOnly)])->toBe($before);
+
+    // the same for one student, from the model and from the query
+    $attends = function (User $user, ActivitySchedule $activity) {
+        $eligible = $activity->fresh()->isEligibleFor($user);
+        expect(ActivitySchedule::availableTo($user)->whereKey($activity->id)->exists())->toBe($eligible);
+
+        return $eligible;
+    };
+    expect($attends($shifter, $bsitOnly))->toBeTrue()
+        ->and($attends($new, $everyone))->toBeFalse()
+        ->and($attends($new, $bsitOnly))->toBeFalse()
+        ->and($attends($new, $second))->toBeTrue()
+        ->and($attends($latest, $second))->toBeFalse()
+        // without an enrollment in the second semester, they are still a student of their program
+        ->and($attends($quiet, $second))->toBeTrue();
+    expect(app(AttendanceAnalyticsService::class)->participantStats($latest)['missed'])->toBe(0);
+
+    // one to come is for their program now
+    $next = makeActivity(['title' => 'Next', 'organizer_id' => $this->organizer->id, 'program_scope' => 'specific', 'program_ids' => [$bsn]]);
+    $next->syncSchedule([['date' => '2027-11-01', 'starts_at' => '2027-11-01 08:00:00', 'ends_at' => '2027-11-01 10:00:00']]);
+    expect($attends($shifter, $next))->toBeTrue()->and($attends($new, $next))->toBeFalse();
 });

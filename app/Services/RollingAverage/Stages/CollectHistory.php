@@ -2,7 +2,7 @@
 
 namespace App\Services\RollingAverage\Stages;
 
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Services\RollingAverage\AnalysisContext;
 use Closure;
 
@@ -16,11 +16,11 @@ class CollectHistory
 
     public function handle(AnalysisContext $context, Closure $next): AnalysisContext
     {
-        $checkIns = $context->user->attendances->keyBy(fn ($attendance) => $attendance->activity_id.'|'.$attendance->slot());
+        $checkIns = $context->user->attendances->keyBy(fn ($attendance) => $attendance->activity_schedule_id.'|'.$attendance->slot());
 
         $context->history = $context->endedActivities
-            ->filter(fn (Activity $activity) => $activity->isEligibleFor($context->user))
-            ->flatMap(function (Activity $activity) use ($checkIns, $context) {
+            ->filter(fn (ActivitySchedule $activity) => $activity->isEligibleFor($context->user))
+            ->flatMap(function (ActivitySchedule $activity) use ($checkIns, $context) {
                 $days = $activity->endedDaysFor($context->user);
                 if ($context->period) {
                     [$from, $to] = $context->period;

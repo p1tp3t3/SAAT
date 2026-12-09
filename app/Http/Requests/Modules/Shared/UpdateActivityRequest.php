@@ -3,7 +3,7 @@
 namespace App\Http\Requests\Modules\Shared;
 
 use App\Http\Requests\Concerns\ThrottlesRequest;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 
 class UpdateActivityRequest extends ActivityRequest
 {
@@ -23,12 +23,20 @@ class UpdateActivityRequest extends ActivityRequest
         $user = $this->user();
         $activity = $this->route('activity');
 
-        if (! $user || ! $activity instanceof Activity) {
+        if (! $user || ! $activity instanceof ActivitySchedule) {
             return false;
         }
 
         return $user->hasRole('Administrator')
             || ($user->organizesActivities() && (int) $activity->organizer_id === (int) $user->id);
+    }
+
+    /** The form leaves the activity's title as it is (it is changed on the activity's page). */
+    protected function prepareForValidation(): void
+    {
+        parent::prepareForValidation();
+
+        $this->mergeIfMissing(['title' => $this->route('activity')->title]);
     }
 
     public function rules(): array

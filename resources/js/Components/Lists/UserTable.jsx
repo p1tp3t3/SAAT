@@ -78,7 +78,6 @@ export default function UserTable({ list, currentUserId, onEdit, onDelete, title
                 {
                     key: 'actions',
                     label: 'Actions',
-                    align: 'right',
                     render: (user) => (
                         <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
                             {/* the account's switch: green when active, red when deactivated */}

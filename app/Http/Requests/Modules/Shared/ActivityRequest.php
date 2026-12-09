@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests\Modules\Shared;
 
-use App\Models\Activity;
+use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Program;
@@ -99,7 +99,7 @@ abstract class ActivityRequest extends FormRequest
     }
 
     /**
-     * The days to save: [date, session, starts_at, ends_at], the day's own participants (dayAudience) and its place (location,
+     * The days to save: [date, session, starts_at, ends_at, registration_minutes], the day's own participants (dayAudience) and its place (location,
      * latitude, longitude, geofence_radius), with its venue photo as venue_photo_upload / remove_venue_photo and shared_place (the
      * place is the one for every day). Without a schedule, one day from start_date to end_date.
      *
@@ -116,6 +116,7 @@ abstract class ActivityRequest extends FormRequest
                 'session' => $day['session'],
                 'starts_at' => $day['date'].' '.$day['start_time'].':00',
                 'ends_at' => $day['date'].' '.$day['end_time'].':00',
+                'registration_minutes' => isset($day['registration_minutes']) ? (int) $day['registration_minutes'] : null,
                 ...$this->dayAudience($day),
                 ...($this->separateLocations()
                     ? [...$this->place($day, $this->file("schedule.{$day['_index']}.venue_photo"), filter_var($day['remove_venue_photo'] ?? false, FILTER_VALIDATE_BOOLEAN)), 'shared_place' => false]
@@ -152,15 +153,17 @@ abstract class ActivityRequest extends FormRequest
     {
         return [
             'title' => ['required', 'string', 'max:255'],
+            // the schedule's own title in its activity (the form always sends it)
+            'schedule_title' => ['sometimes', 'required', 'string', 'max:255'],
             // one or more days (a date can have several time slots), each with its own start and end time; after()
             // checks the number of dates and their time slots
-            'schedule' => ['nullable', 'array', 'min:1', 'max:'.(self::MAX_DAYS * ActivitySchedule::MAX_SESSIONS)],
+            'schedule' => ['nullable', 'array', 'min:1', 'max:'.(self::MAX_DAYS * ActivityDay::MAX_SESSIONS)],
             'schedule.*.date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
             'schedule.*.session' => ['nullable', 'integer', 'between:1,255'],
             'schedule.*.start_time' => ['required', 'date_format:H:i'],
             'schedule.*.end_time' => ['required', 'date_format:H:i'],
-            // registration (Time In) opens this many minutes before each start
-            'registration_minutes' => ['sometimes', 'required', 'integer', Rule::in(Activity::REGISTRATION_MINUTES)],
+            // registration (Time In) opens this many minutes before its start (left out: as it was, or 30)
+            'schedule.*.registration_minutes' => ['nullable', 'integer', Rule::in(ActivityDay::REGISTRATION_MINUTES)],
             'description' => ['nullable', 'string'],
             'start_date' => ['required', 'date', 'after_or_equal:today'],
             // where it is held: one place for every day, or (separate_locations) a place per day
@@ -232,6 +235,7 @@ abstract class ActivityRequest extends FormRequest
             'schedule.max' => 'An activity can run for at most '.self::MAX_DAYS.' days.',
             'schedule.*.date.after_or_equal' => 'A day of the schedule is in the past.',
             'schedule.*.start_time.required' => 'Set a start time for every day.',
+            'schedule.*.registration_minutes.in' => 'Registration opens 15 or 30 minutes before the start.',
             'schedule.*.end_time.required' => 'Set an end time for every day.',
             'end_date.after' => 'The end time must be after the start time.',
             'program_ids.required_if' => 'Please select at least one program.',
@@ -258,6 +262,7 @@ abstract class ActivityRequest extends FormRequest
     public function attributes(): array
     {
         return [
+            'schedule_title' => 'schedule title',
             'start_date' => 'start time',
             'end_date' => 'end time',
             'geofence_radius' => 'geofence radius',
@@ -320,7 +325,7 @@ abstract class ActivityRequest extends FormRequest
                     AudienceConflicts::dates($days)->all(),
                     ($audience['program_scope'] ?? 'all') === 'specific' ? array_map('intval', (array) ($audience['program_ids'] ?? [])) : Program::pluck('id')->map(fn ($id) => (int) $id)->all(),
                     array_map('intval', (array) ($audience['year_levels'] ?? [])),
-                    $current instanceof Activity ? $current->id : null,
+                    $current instanceof ActivitySchedule ? $current->id : null,
                 );
                 // with participants per day, each day (time slot) is checked for its own
                 $days = $this->scheduleDays();
@@ -346,11 +351,19 @@ abstract class ActivityRequest extends FormRequest
         $activity = $this->route('activity');
         $shared = $this->only(['program_scope', 'program_ids', 'year_levels']);
 
+        // nor a whole date with check-ins (they would no longer count anywhere)
+        if ($activity instanceof ActivitySchedule) {
+            $dates = collect($this->scheduleDays())->pluck('date')->all();
+            Attendance::query()->where('activity_schedule_id', $activity->id)->whereIn('attendance_date', $activity->dayDates())->distinct()->pluck('attendance_date')
+                ->reject(fn ($date) => in_array($date->format('Y-m-d'), $dates, true))
+                ->each(fn ($date) => $validator->errors()->add('schedule', $date->format('M d').' already has check-ins, so it cannot be removed or moved to another date.'));
+        }
+
         foreach (collect($this->scheduleInput())->groupBy('date') as $date => $slots) {
             $name = Carbon::parse($date)->format('M d');
 
-            if ($slots->count() > ActivitySchedule::MAX_SESSIONS) {
-                $validator->errors()->add('schedule', "{$name} can have at most ".ActivitySchedule::MAX_SESSIONS.' time slots.');
+            if ($slots->count() > ActivityDay::MAX_SESSIONS) {
+                $validator->errors()->add('schedule', "{$name} can have at most ".ActivityDay::MAX_SESSIONS.' time slots.');
             }
             if ($slots->pluck('session')->duplicates()->isNotEmpty()) {
                 $validator->errors()->add('schedule.'.$slots->last()['_index'].'.date', 'Each date can only be in the schedule once for each of its time slots.');
@@ -369,8 +382,8 @@ abstract class ActivityRequest extends FormRequest
                 }
             }
 
-            if ($activity instanceof Activity) {
-                $recorded = Attendance::query()->where('activity_id', $activity->id)->whereDate('attendance_date', $date)->distinct()->pluck('session');
+            if ($activity instanceof ActivitySchedule) {
+                $recorded = Attendance::query()->where('activity_schedule_id', $activity->id)->whereDate('attendance_date', $date)->distinct()->pluck('session');
                 if ($recorded->diff($slots->pluck('session'))->isNotEmpty()) {
                     $validator->errors()->add('schedule', "{$name}: a time slot that already has check-ins cannot be removed.");
                 }

@@ -4,15 +4,16 @@ import { AboutList, AboutRow, EnrollmentHistoryTable, ProfileHeader, ProfileTabs
 import RollingAverageAnalysis from '@/Components/Cards/RollingAverageAnalysis';
 import StatCard from '@/Components/Cards/StatCard';
 import StudentAttendanceLog from '@/Components/Lists/StudentAttendanceLog';
-import ContentCard from '@/Components/Others/ContentCard';
+import StudentDaysTable from '@/Components/Lists/StudentDaysTable';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
 import { pct } from '@/utils/format';
 import { Link, usePage } from '@inertiajs/react';
-import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
+import { useState } from 'react';
 
 /** Where "Back" goes: the list the viewer came from (users / participants / students). */
 function backHref(user) {
@@ -21,9 +22,17 @@ function backHref(user) {
     return route('program-head.students');
 }
 
-/** Analytics: attendance numbers, and the rolling average analysis step by step. */
+/** Analytics: attendance numbers (clicking one lists the days it counts), and the rolling average analysis. */
 function Analytics({ analytics, studentId }) {
-    const { stats, analysis, analysisWindow } = analytics;
+    const { stats, days, analysis, analysisWindow } = analytics;
+    const [view, setView] = useState(null);
+    const cards = [
+        { key: 'eligible', label: 'Eligible Activities', value: stats.eligible, icon: 'calendar', description: 'Ended activities open to the student (each day counts)' },
+        { key: 'attended', label: 'Attended', value: stats.attended, icon: 'checkCircle', description: 'Checked in (on time or late)' },
+        { key: 'missed', label: 'Missed', value: stats.missed, icon: 'x', description: 'Eligible but did not check in' },
+        { key: 'rate', label: 'Attendance Rate', value: pct(stats.attendance_rate), icon: 'chart', description: 'Attended out of eligible' },
+    ];
+    const only = { attended: (day) => day.status !== 'absent', missed: (day) => day.status === 'absent' }[view];
 
     return (
         <>
@@ -32,31 +41,26 @@ function Analytics({ analytics, studentId }) {
                 <GenerateReportButton href={route('reports.student.pdf', studentId)} />
             </Box>
             <Box sx={{ mb: 4, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' } }}>
-                <StatCard label="Eligible Activities" value={stats.eligible} icon="calendar" description="Ended activities open to the student" />
-                <StatCard label="Attended" value={stats.attended} icon="checkCircle" description="Checked in (on time or late)" />
-                <StatCard label="Missed" value={stats.missed} icon="x" description="Eligible but did not check in" />
-                <StatCard label="Attendance Rate" value={pct(stats.attendance_rate)} icon="chart" description="Attended out of eligible" />
+                {cards.map(({ key, ...card }) => (
+                    <StatCard key={key} {...card} selected={view === key} onClick={() => setView(view === key ? null : key)} />
+                ))}
             </Box>
 
-            <Box sx={{ mb: 4, display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', lg: '3fr 2fr' }, alignItems: 'start' }}>
-                <RollingAverageAnalysis analysis={analysis} window={analysisWindow} />
-                <ContentCard title="Decision Support">
-                    {analysis.flag_reason && (
-                        <Alert severity={analysis.below_threshold ? 'error' : 'warning'} sx={{ mb: 2 }}>
-                            {analysis.flag_reason}
-                        </Alert>
-                    )}
-                    <Typography variant="body2">{analysis.reason}</Typography>
-                    <Typography variant="body2" sx={{ fontWeight: 600, mt: 1.5 }}>
-                        {analysis.consecutive_absences > 0
-                            ? `${analysis.consecutive_absences} absence${analysis.consecutive_absences === 1 ? '' : 's'} in a row: this needs attention.`
-                            : 'No consecutive absence pattern detected.'}
-                    </Typography>
-                    <Typography sx={{ color: 'text.secondary', mt: 1.5 }} variant="body2">
-                        This analysis comes from the student&apos;s recent attendance only.
-                    </Typography>
-                </ContentCard>
-            </Box>
+            {view && (
+                <StudentDaysTable
+                    key={view}
+                    list={only ? days.filter(only) : days}
+                    title={cards.find((card) => card.key === view).label}
+                    action={
+                        <Button size="small" onClick={() => setView(null)}>
+                            Close
+                        </Button>
+                    }
+                    sx={{ mb: 4 }}
+                />
+            )}
+
+            <RollingAverageAnalysis analysis={analysis} window={analysisWindow} sx={{ mb: 4 }} />
         </>
     );
 }

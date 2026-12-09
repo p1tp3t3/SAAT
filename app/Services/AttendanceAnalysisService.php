@@ -2,12 +2,11 @@
 
 namespace App\Services;
 
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\User;
 use App\Services\RollingAverage\AnalysisContext;
 use App\Services\RollingAverage\Stages\CollectHistory;
 use App\Services\RollingAverage\Stages\ComputeRollingAverage;
-use App\Services\RollingAverage\Stages\ComputeWeightedAverage;
 use App\Services\RollingAverage\Stages\DetectTrend;
 use App\Services\RollingAverage\Stages\FlagBelowThreshold;
 use App\Services\RollingAverage\Stages\SummarizePattern;
@@ -20,7 +19,7 @@ use Illuminate\Support\Collection;
  * The rolling average analysis of each participant's attendance (config/attendance_analysis.php): data analytics
  * of what already happened, no prediction.
  *
- *   history → rolling window → rolling (moving) average → weighted average → trend → pattern → below-threshold flag
+ *   history → rolling window → rolling (moving) average → trend → pattern → below-threshold flag
  *
  * Each stage is a class in App\Services\RollingAverage\Stages that fills in the AnalysisContext.
  */
@@ -31,7 +30,6 @@ class AttendanceAnalysisService
         CollectHistory::class,
         TakeRollingWindow::class,
         ComputeRollingAverage::class,
-        ComputeWeightedAverage::class,
         DetectTrend::class,
         SummarizePattern::class,
         FlagBelowThreshold::class,
@@ -68,7 +66,7 @@ class AttendanceAnalysisService
     public function analyzeWithin(Collection $users, Collection $activities, Carbon $from, Carbon $to, ?int $window = null): Collection
     {
         $window ??= max(1, (int) config('attendance_analysis.rolling_window', 5));
-        $ended = $activities->filter(fn (Activity $activity) => $activity->status !== 'cancelled' && $activity->endedDays()->isNotEmpty())->values();
+        $ended = $activities->filter(fn (ActivitySchedule $activity) => $activity->status !== 'cancelled' && $activity->endedDays()->isNotEmpty())->values();
 
         return $users->map(fn (User $user) => $this->pipeline
             ->send(new AnalysisContext($user, $ended, $window, [$from, $to]))
@@ -84,14 +82,14 @@ class AttendanceAnalysisService
     public function dashboardAnalyses(?int $organizerId = null): Collection
     {
         $students = User::query()
-            ->with(['program', 'roles', 'userProgram', 'currentEnrollment', 'attendances'])
+            ->with(['program', 'roles', 'userProgram', 'currentEnrollment', 'enrollments', 'attendances'])
             ->whereHas('roles', fn ($roles) => $roles->where('name', 'Participant'))
             ->orderByName()
             ->get();
 
         if ($organizerId !== null) {
             $theirs = $this->endedActivities()->where('organizer_id', $organizerId);
-            $students = $students->filter(fn (User $student) => $theirs->contains(fn (Activity $activity) => $activity->isEligibleFor($student)));
+            $students = $students->filter(fn (User $student) => $theirs->contains(fn (ActivitySchedule $activity) => $activity->isEligibleFor($student)));
         }
 
         return $this->analyzeMany($students)->filter(fn (array $analysis) => $analysis['activities_analyzed'] > 0)->values();
@@ -101,12 +99,12 @@ class AttendanceAnalysisService
     protected function endedActivities(): Collection
     {
         // started ones too: an activity of several days counts its days that have ended (CollectHistory)
-        return Activity::query()
-            ->with('schedules')
+        return ActivitySchedule::query()
+            ->with('activityDays')
             ->status(['pending', 'active', 'completed'])
             ->startedBefore(now())
             ->get()
-            ->filter(fn (Activity $activity) => $activity->endedDays()->isNotEmpty())
+            ->filter(fn (ActivitySchedule $activity) => $activity->endedDays()->isNotEmpty())
             ->values();
     }
 }

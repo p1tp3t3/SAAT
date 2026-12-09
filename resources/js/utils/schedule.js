@@ -6,11 +6,13 @@
 /** A date has at most this many time slots (ActivitySchedule::MAX_SESSIONS). */
 export const MAX_SESSIONS = 8;
 
-/** Registration (Time In) opens this many minutes before each start: the choices (Activity::REGISTRATION_MINUTES). */
+/** Registration (Time In) opens this many minutes before a day's (time slot's) start: the choices (ActivitySchedule::REGISTRATION_MINUTES). */
 export const REGISTRATION_MINUTES = [15, 30];
 
-/** Timing in more than this many minutes after the start is late, always (Attendance::LATE_AFTER_MINUTES). */
-export const LATE_AFTER_MINUTES = 15;
+export const DEFAULT_REGISTRATION_MINUTES = 30;
+
+/** Timing in from the start is late, for this many minutes; after that Time In is closed: absent (Attendance::LATE_MINUTES). */
+export const LATE_MINUTES = 15;
 
 /** What a day is found by: "2026-12-17", or for its other time slots "2026-12-17-2" (ActivitySchedule::slotOf). */
 export const slotOf = ({ date, session = 1 }) => (Number(session) > 1 ? `${date}-${Number(session)}` : date);
@@ -26,6 +28,13 @@ export const eachDay = (days = []) => (datesOf(days).length < days.length ? 'eac
 
 /** "Different each day (see schedule)" / "Different each time slot (see schedule)" */
 export const differs = (days = [], where = 'see schedule') => `Different ${eachDay(days)} (${where})`;
+
+/** When registration opens is not the same for all of these days (from the server). */
+export const registrationDiffers = (days = []) => new Set(days.map((day) => day.registration_minutes)).size > 1;
+
+/** "Opens 30 min before the start, late from the start, absent after 15 min": an activity's (from the server). */
+export const registrationText = ({ schedule = [], late_minutes: late }, where) =>
+    `${registrationDiffers(schedule) ? differs(schedule, where) : `Opens ${schedule[0]?.registration_minutes ?? DEFAULT_REGISTRATION_MINUTES} min before the start`}, late from the start, absent after ${late} min`;
 
 /** "2 days", "2 days, 4 time slots" */
 export function scheduleCount(days = []) {

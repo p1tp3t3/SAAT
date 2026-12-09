@@ -1,6 +1,6 @@
 <?php
 
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
@@ -46,14 +46,20 @@ expect()->extend('toBeOne', function () {
 |
 */
 
+/** The headers of an Inertia request for only these props of a page (router.reload({ only })). */
+function partial(string $component, string $props): array
+{
+    return ['X-Inertia-Partial-Component' => $component, 'X-Inertia-Partial-Data' => $props];
+}
+
 /**
  * An activity of one day: its start_date / end_date, QR code, status and place (location, latitude, longitude, geofence_radius)
  * become its day in the schedule (the activity itself no longer has them). Without a pin, the day is on the campus.
  */
-function makeActivity(array $attributes): Activity
+function makeActivity(array $attributes): ActivitySchedule
 {
     $day = ['start_date', 'end_date', 'qr_code', 'status', 'location', 'latitude', 'longitude', 'geofence_radius', 'geofence_enabled'];
-    $activity = Activity::create(collect($attributes)->except([...$day, 'program_ids'])->all());
+    $activity = ActivitySchedule::create(collect($attributes)->except([...$day, 'program_ids'])->all());
     $activity->syncPrograms($attributes['program_ids'] ?? []);
 
     if (isset($attributes['start_date'])) {

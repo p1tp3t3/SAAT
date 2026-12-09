@@ -23,19 +23,17 @@ export default function ProgramActivityTable({ list, query = {}, recent = false,
                 },
                 !recent && { key: 'start', label: 'Date', render: (activity) => <StackedCell primary={activity.start_day} secondary={activity.start_time} /> },
                 { key: 'status', label: 'Status', render: (activity) => <StatusChip status={activity.status} /> },
-                { key: 'expected', label: 'Expected', align: 'center' },
-                { key: 'present', label: recent ? 'Attended' : 'Present', align: 'center' },
-                !recent && { key: 'absent', label: 'Absent', align: 'center', render: (activity) => activity.absent ?? '—' },
+                { key: 'expected', label: 'Expected' },
+                { key: 'present', label: recent ? 'Attended' : 'Present' },
+                !recent && { key: 'absent', label: 'Absent', render: (activity) => activity.absent ?? '—' },
                 {
                     key: 'rate',
                     label: 'Rate',
-                    align: 'center',
-                    render: (activity) => (activity.ended ? pct(activity.attendance_rate) : recent ? 'In progress / upcoming' : '—'),
+                    render: (activity) => (activity.attendance_rate !== null ? pct(activity.attendance_rate) : recent ? 'In progress / upcoming' : '—'),
                 },
                 {
                     key: 'actions',
                     label: 'Actions',
-                    align: 'right',
                     render: (activity) => (
                         <RowActions actions={[{ label: 'Monitor attendance', icon: 'eye', href: route('program-head.activity', { activity: activity.id, ...query }) }]} />
                     ),

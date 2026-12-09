@@ -113,11 +113,10 @@ export default function Index({ backups }) {
                     { key: 'name', label: 'Backup', render: (backup) => <StackedCell primary={backup.name} secondary={backup.created_ago} /> },
                     { key: 'contents', label: 'Contains', render: (backup) => <StatusChip label={backup.contents} tone={backup.contents === 'Database' ? 'info' : 'primary'} /> },
                     { key: 'created_at', label: 'Made', render: (backup) => backup.created_at },
-                    { key: 'size', label: 'Size', align: 'right', render: (backup) => fileSize(backup.size) },
+                    { key: 'size', label: 'Size', render: (backup) => fileSize(backup.size) },
                     {
                         key: 'actions',
                         label: 'Actions',
-                        align: 'right',
                         render: (backup) => (
                             <RowActions
                                 actions={[

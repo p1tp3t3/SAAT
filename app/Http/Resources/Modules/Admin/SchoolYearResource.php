@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Modules\Admin;
 
 use App\Http\Resources\Resource;
+use App\Models\Enrollment;
 use App\Models\SchoolYear;
 use App\Models\Semester;
 use App\Support\Present;
@@ -39,7 +40,8 @@ class SchoolYearResource extends Resource
             'current_semester' => $current?->termLabel(),
             'first' => $this->semester($this->semesters->firstWhere('term', 'first')),
             'second' => $this->semester($this->semesters->firstWhere('term', 'second')),
-            'enrolled' => $this->semesters->sum('enrollments_count'),
+            // a student of both semesters counts once
+            'enrolled' => Enrollment::whereIn('semester_id', $this->semesters->modelKeys())->distinct()->count('user_id'),
         ];
     }
 

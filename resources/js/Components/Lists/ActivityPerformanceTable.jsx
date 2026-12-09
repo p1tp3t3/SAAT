@@ -1,4 +1,4 @@
-import DataTable from '@/Components/Lists/DataTable';
+import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
 import { pct } from '@/utils/format';
 
 /**
@@ -12,10 +12,10 @@ export default function ActivityPerformanceTable({ list }) {
             rows={list}
             empty="No activity attendance data available."
             columns={[
-                { key: 'title', label: 'Activity', cellSx: { fontWeight: 500 } },
-                { key: 'expected', label: 'Expected', align: 'center' },
-                { key: 'attended', label: 'Attended', align: 'center' },
-                { key: 'rate', label: 'Rate', align: 'center', cellSx: { fontWeight: 600 }, render: (item) => pct(item.attendance_rate) },
+                { key: 'title', label: 'Activity', render: (item) => <StackedCell primary={item.title} secondary={item.schedule} /> },
+                { key: 'expected', label: 'Expected' },
+                { key: 'attended', label: 'Attended' },
+                { key: 'rate', label: 'Rate', cellSx: { fontWeight: 600 }, render: (item) => pct(item.attendance_rate) },
             ]}
         />
     );

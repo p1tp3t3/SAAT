@@ -7,10 +7,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Shared\ScanAttendanceRequest;
 use App\Http\Resources\Modules\Shared\AttendanceLogResource;
 use App\Http\Resources\Modules\Shared\ParticipantCardResource;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\User;
 use App\Services\GeofenceService;
+use App\Support\ActivityFiles;
 use App\Support\Notifications;
 use App\Support\Present;
 use Illuminate\Http\JsonResponse;
@@ -26,14 +27,14 @@ class AttendanceController extends Controller
     /**
      * Live feed for the attendance log on the activity details page (the kiosk has its own: KioskController).
      */
-    public function updates(Activity $activity): JsonResponse
+    public function updates(ActivitySchedule $activity): JsonResponse
     {
         $this->authorizeActivityView($activity);
         // administrators do not see attendance
         abort_unless(request()->user()->seesAttendance(), 403);
 
         $attendances = Attendance::query()
-            ->where('activity_id', $activity->id)
+            ->where('activity_schedule_id', $activity->id)
             ->with('user:id,email')
             ->latest('check_in_time')
             ->latest('id')
@@ -42,23 +43,23 @@ class AttendanceController extends Controller
 
         return response()->json([
             'attendances' => AttendanceLogResource::many($attendances),
-            'count' => Attendance::where('activity_id', $activity->id)->count(),
+            'count' => Attendance::where('activity_schedule_id', $activity->id)->count(),
         ]);
     }
 
-    public function photo(Activity $activity, Attendance $attendance, string $type = 'in')
+    public function photo(ActivitySchedule $activity, Attendance $attendance, string $type = 'in')
     {
         $this->authorizeActivityView($activity);
         abort_unless(request()->user()->seesAttendance(), 403);
-        abort_unless((int) $attendance->activity_id === (int) $activity->id, 404);
+        abort_unless((int) $attendance->activity_schedule_id === (int) $activity->id, 404);
 
         return $this->attendancePhoto($attendance, $type);
     }
 
     /**
-     * Record a Time In (before the activity ends) or Time Out (after it ends). Always answers JSON.
+     * Record a Time In (until 15 minutes after the start) or Time Out (after the activity ends). Always answers JSON.
      */
-    public function scan(ScanAttendanceRequest $request, Activity $activity): JsonResponse
+    public function scan(ScanAttendanceRequest $request, ActivitySchedule $activity): JsonResponse
     {
 
         if ($activity->isArchived()) {
@@ -119,7 +120,7 @@ class AttendanceController extends Controller
         }
         $activityEnd = $day->ends_at->copy()->timezone(config('app.timezone'));
 
-        $attendance = Attendance::where('activity_id', $activity->id)
+        $attendance = Attendance::where('activity_schedule_id', $activity->id)
             ->where('user_id', $userId)
             ->whereDate('attendance_date', $attendanceDate)
             ->where('session', $day->session)
@@ -143,6 +144,15 @@ class AttendanceController extends Controller
         // a cancelled day takes no attendance
         if ($mode === 'time-in' && $day->status === 'cancelled') {
             return response()->json(['message' => 'Attendance is not currently available for this activity.'], 422);
+        }
+
+        // from the start they are late; 15 minutes after it Time In is closed, and they are absent (no record)
+        if ($mode === 'time-in' && Attendance::timeInStatus($day, $now) === 'absent') {
+            return response()->json([
+                'message' => 'Time In is closed. You are considered absent.',
+                'action_message' => 'Time In'.($dayLabel ? " for {$dayLabel}" : '').' closed at '.$day->timeInClosesAt()->timezone(config('app.timezone'))->format('g:i A')
+                    .', '.Attendance::LATE_MINUTES.' minutes after the start. You are considered absent.',
+            ], 422);
         }
 
         // The location is always verified, against the day's own place (each day can be held somewhere else);
@@ -178,7 +188,7 @@ class AttendanceController extends Controller
             );
 
             Log::info('Attendance geofence verification', [
-                'activity_id' => $activity->id,
+                'activity_schedule_id' => $activity->id,
                 'participant_accuracy' => $accuracy,
                 'configured_radius' => $radius,
                 'distance' => $geofenceResult['distance'],
@@ -244,19 +254,19 @@ class AttendanceController extends Controller
 
         $facePhotoPath = null;
         if ($request->hasFile('face_photo') && $isSelf) {
-            // the file goes in attendance-photos/; only its name is saved
-            $facePhotoPath = $request->file('face_photo')->store(Attendance::PHOTO_DIRECTORY, 'local');
+            // the file goes in the activity's folder; only its name is saved
+            $facePhotoPath = $request->file('face_photo')->store(ActivityFiles::logs($activity), 'local');
             if (! $facePhotoPath) {
                 return response()->json(['message' => 'The face photo could not be stored. Please try again.'], 500);
             }
         }
 
-        $attendance ??= new Attendance(['activity_id' => $activity->id, 'user_id' => $userId, 'attendance_date' => $attendanceDate, 'session' => $day->session]);
+        $attendance ??= new Attendance(['activity_schedule_id' => $activity->id, 'user_id' => $userId, 'attendance_date' => $attendanceDate, 'session' => $day->session]);
 
         if ($mode === 'time-in') {
             $attendance->fill([
                 'check_in_time' => $now,
-                // late when more than 15 minutes after the day's start (Attendance::LATE_AFTER_MINUTES)
+                // on time before the day's start, late from it
                 'status' => Attendance::timeInStatus($day, $now),
                 'remarks' => 'Time In recorded.',
                 'latitude' => $request->input('latitude'),
@@ -268,7 +278,6 @@ class AttendanceController extends Controller
                     (float) $request->input('latitude'),
                     (float) $request->input('longitude')
                 ) : null,
-                'verification_method' => $geofenceResult ? 'geofence' : 'manual',
                 'marked_at' => $now,
             ]);
 

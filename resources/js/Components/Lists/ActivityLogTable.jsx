@@ -7,7 +7,7 @@ import Typography from '@mui/material/Typography';
 const TONES = { auth: 'secondary', users: 'primary', imports: 'primary', activities: 'info', attendance: 'success', programs: 'info', settings: 'warning', profile: 'primary' };
 
 /** The activity log's entries (administrators). total / limit: when only the latest are shown, the count says so. */
-export default function ActivityLogTable({ list, total, limit }) {
+export default function ActivityLogTable({ list, total, limit, ...props }) {
     return (
         <DataTable
             title="Activity"
@@ -55,6 +55,7 @@ export default function ActivityLogTable({ list, total, limit }) {
             rows={list}
             searchable={false}
             empty="No activity matches these filters."
+            {...props}
         />
     );
 }

@@ -2,12 +2,14 @@
 
 namespace Database\Seeders;
 
-use App\Models\Activity;
+use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\User;
+use App\Support\ActivityFiles;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -20,7 +22,7 @@ use Illuminate\Support\Facades\Storage;
  * Attendance is per day: an activity of several days gets one record per day the student came.
  * Each check-in has its Time In photo (and Time Out photo when the student timed out) and the student's confirmation
  * that they were there, like a real one: sample photos drawn here (an illustrated half-body figure in front of the
- * venue, stamped "Sample photo"), one figure per student, in attendance-photos/ (see the PDF reports).
+ * venue, stamped "Sample photo"), one figure per student, in each activity's photo folder (see the PDF reports).
  *
  *   php artisan db:seed --class=StudentAttendanceSeeder
  *
@@ -55,9 +57,9 @@ class StudentAttendanceSeeder extends Seeder
             ->with(['program', 'userProgram', 'currentEnrollment'])
             ->orderBy('email')
             ->get();
-        $activities = Activity::whereHas('schedules', fn ($days) => $days->where('qr_code', 'like', ActivitySeeder::QR_PREFIX.'%'))
+        $activities = ActivitySchedule::whereHas('activityDays', fn ($days) => $days->where('qr_code', 'like', ActivitySeeder::QR_PREFIX.'%'))
             ->status('completed')
-            ->with('schedules')
+            ->with('activityDays')
             ->orderByStart()
             ->get();
 
@@ -66,8 +68,6 @@ class StudentAttendanceSeeder extends Seeder
 
             return;
         }
-
-        $this->drawSamplePhotos();
 
         mt_srand(self::SEED);
         $rows = [];
@@ -106,6 +106,8 @@ class StudentAttendanceSeeder extends Seeder
             }
         }
 
+        $this->drawSamplePhotos($activities, collect($rows));
+
         foreach (array_chunk($rows, 500) as $chunk) {
             Attendance::insert($chunk);
         }
@@ -115,34 +117,33 @@ class StudentAttendanceSeeder extends Seeder
             count($rows),
             $students->count(),
             $activities->count(),
-            $activities->sum(fn (Activity $activity) => $activity->dayCount())
+            $activities->sum(fn (ActivitySchedule $activity) => $activity->dayCount())
         ));
     }
 
-    /** One day's check-in (from 15 minutes before the start to 40 after; everyone who checks in is present); most also check out. */
-    private function checkIn(User $student, Activity $activity, ActivitySchedule $day, $now): array
+    /** One day's check-in (from 15 minutes before the start to 15 after it, when Time In closes); most also check out. */
+    private function checkIn(User $student, ActivitySchedule $activity, ActivityDay $day, $now): array
     {
-        // most time in around the start; about 1 in 5 more than 15 minutes after it (late)
-        $checkIn = CarbonImmutable::parse($day->starts_at)->addMinutes($this->random() < 0.8 ? mt_rand(-15, 15) : mt_rand(16, 40));
+        // most time in before the start; about 1 in 5 in the 15 minutes from it (late)
+        $checkIn = CarbonImmutable::parse($day->starts_at)->addMinutes($this->random() < 0.8 ? mt_rand(-15, -1) : mt_rand(0, Attendance::LATE_MINUTES));
         // check-in always verifies the location: near the day's own pin
         $geofence = $day->hasPin();
         $checkOut = $this->random() < 0.9 ? CarbonImmutable::parse($day->ends_at)->addMinutes(mt_rand(0, 15)) : null;
         $figure = $student->id % self::SAMPLE_FIGURES;
 
         return [
-            'activity_id' => $activity->id,
+            'activity_schedule_id' => $activity->id,
             'user_id' => $student->id,
             'attendance_date' => $day->dateString(),
             'session' => $day->session,
             'check_in_time' => $checkIn,
             'check_out_time' => $checkOut,
-            // late when more than 15 minutes after the start (the same rule as a real Time In)
-            'status' => $checkIn->gt(CarbonImmutable::parse($day->starts_at)->addMinutes(Attendance::LATE_AFTER_MINUTES)) ? 'late' : 'present',
+            // (the same rule as a real Time In)
+            'status' => Attendance::timeInStatus($day, $checkIn),
             'latitude' => $geofence ? round($day->latitude + mt_rand(-40, 40) / 100000, 7) : null,
             'longitude' => $geofence ? round($day->longitude + mt_rand(-40, 40) / 100000, 7) : null,
             'accuracy' => $geofence ? round(mt_rand(400, 2500) / 100, 2) : null,
             'distance_from_event' => $geofence ? round(mt_rand(300, 9000) / 100, 2) : null,
-            'verification_method' => $geofence ? 'geofence' : 'manual',
             // the photos and the confirmation (ticked under the photo) of the Time In, and of the Time Out
             'face_photo' => self::samplePhoto('in', $figure),
             'face_photo_out' => $checkOut ? self::samplePhoto('out', $figure) : null,
@@ -154,17 +155,17 @@ class StudentAttendanceSeeder extends Seeder
         ];
     }
 
-    /** A sample photo's file name (type: in | out), in Attendance::PHOTO_DIRECTORY. */
+    /** A sample photo's file name (type: in | out), in its activity's folder (ActivityFiles). */
     public static function samplePhoto(string $type, int $figure): string
     {
         return sprintf('sample-%s-%02d.jpg', $type, $figure + 1);
     }
 
     /**
-     * Draws the sample photos once (kept when they are already there): for each figure, a Time In photo in the
+     * Draws the sample photos and puts those its check-ins use in each activity's folder: for each figure, a Time In photo in the
      * venue by day and a Time Out photo by evening light, 360 x 480 like the half-body portraits students take.
      */
-    private function drawSamplePhotos(): void
+    private function drawSamplePhotos(Collection $activities, Collection $rows): void
     {
         if (! function_exists('imagecreatetruecolor')) {
             $this->command?->warn('StudentAttendanceSeeder: the GD extension is missing, so the check-ins have no sample photos.');
@@ -173,11 +174,14 @@ class StudentAttendanceSeeder extends Seeder
         }
 
         $disk = Storage::disk('local');
+        $used = $rows->groupBy('activity_schedule_id')->map(fn (Collection $checkIns) => $checkIns->pluck('face_photo')->concat($checkIns->pluck('face_photo_out'))->filter()->unique());
+        $folders = $activities->mapWithKeys(fn (ActivitySchedule $activity) => [$activity->id => ActivityFiles::logs($activity)]);
         foreach (['in', 'out'] as $type) {
             for ($figure = 0; $figure < self::SAMPLE_FIGURES; $figure++) {
-                $path = Attendance::PHOTO_DIRECTORY.'/'.self::samplePhoto($type, $figure);
-                if (! $disk->exists($path)) {
-                    $disk->put($path, $this->drawPhoto($type, $figure));
+                $photo = $this->drawPhoto($type, $figure);
+                $name = self::samplePhoto($type, $figure);
+                foreach ($used->filter(fn (Collection $names) => $names->contains($name))->keys() as $id) {
+                    $disk->put($folders[$id].'/'.$name, $photo);
                 }
             }
         }

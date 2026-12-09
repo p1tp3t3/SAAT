@@ -15,7 +15,7 @@
 
 <table class="totals">
     <tr>
-        <td><div class="muted">Activities</div><div class="value">{{ $attendances->pluck('activity_id')->unique()->count() }}</div></td>
+        <td><div class="muted">Activities</div><div class="value">{{ $attendances->pluck('activity.activity_id')->unique()->count() }}</div></td>
         <td><div class="muted">Records</div><div class="value">{{ $totals['records'] }}</div></td>
         <td><div class="muted">Attended</div><div class="value">{{ $totals['present'] }}</div></td>
         <td><div class="muted">Late</div><div class="value">{{ $totals['late'] }}</div></td>
@@ -24,7 +24,7 @@
     </tr>
 </table>
 
-@forelse ($attendances->groupBy('activity_id') as $records)
+@forelse ($attendances->groupBy('activity_schedule_id') as $records)
     @php($activity = $records->first()->activity)
     @foreach ($records->groupBy(fn ($attendance) => $attendance->slot()) as $slot => $dayRecords)
         @php($firstDay = $loop->first)

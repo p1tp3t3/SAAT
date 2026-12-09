@@ -15,6 +15,7 @@ use App\Http\Controllers\Modules\DashboardController;
 use App\Http\Controllers\Modules\Participant\ParticipantController;
 use App\Http\Controllers\Modules\ProgramHead\ProgramHeadController;
 use App\Http\Controllers\Modules\Shared\ActivityController;
+use App\Http\Controllers\Modules\Shared\ActivitySeriesController;
 use App\Http\Controllers\Modules\Shared\AttendanceController;
 use App\Http\Controllers\Modules\Shared\KioskController;
 use App\Http\Controllers\Modules\Shared\NotificationController;
@@ -122,10 +123,18 @@ Route::middleware(['auth', 'verified'])->prefix('admin')->name('admin.')->group(
     Route::middleware('can:viewOrganizerAccess')->group(function () {
         Route::redirect('/', '/dashboard')->name('dashboard');
 
-        Route::resource('activities', ActivityController::class);
+        // a reusable activity and its schedules (each schedule: the routes below)
+        Route::post('activities/series', [ActivitySeriesController::class, 'store'])->name('activities.series.store');
+        Route::prefix('activities/series/{series}')->name('activities.series.')->group(function () {
+            Route::put('/', [ActivitySeriesController::class, 'update'])->name('update');
+            Route::get('/', [ActivitySeriesController::class, 'show'])->name('show');
+            Route::post('archive', [ActivitySeriesController::class, 'archive'])->name('archive');
+            Route::post('restore', [ActivitySeriesController::class, 'restore'])->name('restore');
+            Route::delete('/', [ActivitySeriesController::class, 'destroy'])->name('destroy');
+        });
+        Route::resource('activities', ActivityController::class)->except('create');
         Route::prefix('activities/{activity}')->name('activities.')->group(function () {
             Route::post('activate', [ActivityController::class, 'activate'])->name('activate');
-            Route::post('restore', [ActivityController::class, 'restore'])->name('restore');
             Route::post('force-start', [ActivityController::class, 'forceStart'])->name('force-start');
             Route::post('force-stop', [ActivityController::class, 'forceStop'])->name('force-stop');
             Route::post('complete', [ActivityController::class, 'complete'])->name('complete');
@@ -164,11 +173,10 @@ Route::middleware(['auth', 'verified'])->prefix('admin')->name('admin.')->group(
 
     // Administrator-only pages
     Route::middleware('can:viewAdmin')->group(function () {
-        // their reports: users, security and logs, and what every user did (changes and sign-ins); they share the
+        // their reports: users, and what every user did (changes and sign-ins); they share the
         // report filter (RememberReportFilter)
         Route::middleware('report.filter')->group(function () {
             Route::get('system-reports/users', [SystemReportController::class, 'users'])->name('system-reports.users');
-            Route::get('system-reports/security', [SystemReportController::class, 'security'])->name('system-reports.security');
             Route::get('activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
         });
 

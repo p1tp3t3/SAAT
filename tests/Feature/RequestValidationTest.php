@@ -1,6 +1,6 @@
 <?php
 
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\Program;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -52,7 +52,7 @@ it('shares a day between activities for different year levels only: first come, 
     $this->actingAs($this->organizer)
         ->post(route('admin.activities.store'), ['title' => 'Fourth years', 'year_levels' => [4], ...($this->slot)(2, 13, 14)])
         ->assertSessionHasNoErrors();
-    expect(Activity::where('title', 'Later')->exists())->toBeFalse();
+    expect(ActivitySchedule::whereRelation('series', 'title', 'Later')->exists())->toBeFalse();
 
     // now every year level is taken: the day is full
     $this->actingAs($this->organizer)

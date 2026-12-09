@@ -1,6 +1,6 @@
 <?php
 
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use Illuminate\Support\Facades\Broadcast;
 
 Broadcast::channel('App.Models.User.{id}', function ($user, $id) {
@@ -9,6 +9,6 @@ Broadcast::channel('App.Models.User.{id}', function ($user, $id) {
 
 // an activity's live attendance (App\Events\AttendanceEvent): for whoever can see its attendance log:
 // administrators and activity organizers (every activity), and the program head or organizer who created it
-Broadcast::channel('activities.{activity}', function ($user, Activity $activity) {
-    return Activity::visibleToStaff($user) || (int) $activity->organizer_id === (int) $user->id;
+Broadcast::channel('activities.{activity}', function ($user, ActivitySchedule $activity) {
+    return ActivitySchedule::visibleToStaff($user) || (int) $activity->organizer_id === (int) $user->id;
 });

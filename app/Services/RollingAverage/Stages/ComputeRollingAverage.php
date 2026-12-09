@@ -6,7 +6,8 @@ use App\Services\RollingAverage\AnalysisContext;
 use Closure;
 
 /**
- * Stage 3: the rolling average, the plain mean of the window's scores (0-100).
+ * Stage 3: the rolling average, the plain mean of the window's scores (0-100):
+ * (x1 + x2 + ... + xn) / n.
  */
 class ComputeRollingAverage
 {

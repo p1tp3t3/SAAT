@@ -55,8 +55,9 @@ export const numberCellSx = { width: 56, color: 'text.secondary', fontVariantNum
  * Every table starts with a "#" column, and every column with a heading sorts (click: ascending, again: descending,
  * a third time: the original order).
  *
- * columns: [{ key, label, render?: (row) => node, align?, width?, sx?, cellSx?, sortValue?: (row) => value, sortable? }]
+ * columns: [{ key, label, render?: (row) => node, width?, sx?, cellSx?, sortValue?: (row) => value, sortable? }]
  *          without `render`, row[key] is shown. Sorting uses sortValue, else row[key], else the text the cell shows.
+ *          Every column starts on the left, with its heading.
  * rows:    every row (the table filters and pages them); getRowKey picks the React key (default row.id).
  * empty:   text or node shown when there are no rows.
  * title / action: toolbar content on the left / right (after the search box); filter: a control before the search box
@@ -173,12 +174,7 @@ export default function DataTable({
                         <TableRow>
                             {numbered && <TableCell sx={numberHeadSx}>#</TableCell>}
                             {columns.map((column) => (
-                                <TableCell
-                                    key={column.key}
-                                    align={column.align}
-                                    sortDirection={orderBy === column.key ? order : false}
-                                    sx={{ width: column.width, whiteSpace: 'nowrap', ...column.sx }}
-                                >
+                                <TableCell key={column.key} sortDirection={orderBy === column.key ? order : false} sx={{ width: column.width, whiteSpace: 'nowrap', ...column.sx }}>
                                     <SortHeading column={column} orderBy={orderBy} order={order} onSort={toggle} />
                                 </TableCell>
                             ))}
@@ -196,7 +192,7 @@ export default function DataTable({
                                 <TableRow key={getRowKey(row)} hover {...(rowProps ? rowProps(row) : {})}>
                                     {numbered && <TableCell sx={numberCellSx}>{offset + index + 1}</TableCell>}
                                     {columns.map((column) => (
-                                        <TableCell key={column.key} align={column.align} sx={column.cellSx}>
+                                        <TableCell key={column.key} sx={column.cellSx}>
                                             {column.render ? column.render(row) : (row[column.key] ?? '—')}
                                         </TableCell>
                                     ))}

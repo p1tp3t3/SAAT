@@ -1,7 +1,9 @@
 import { pickFilters } from '@/Components/Inputs/ProgramPicker';
 import SelectInput from '@/Components/Inputs/SelectInput';
 import TextInput from '@/Components/Inputs/TextInput';
+import AnchorMenu from '@/Components/Modals/AnchorMenu';
 import Icon from '@/Components/Others/Icon';
+import { usePage } from '@inertiajs/react';
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
@@ -22,6 +24,8 @@ const selectProps = { inputLabel: { shrink: true }, select: { displayEmpty: true
  * - programWhen: { key, values }: the program shows only when that dropdown holds one of the values (e.g. a role:
  *   program heads and students), after the dropdowns; a dropdown with when: { key, values } likewise, after the program
  *   (e.g. the year level: students)
+ * - savedType: the report type of the page (attendance | activities | students | analytics | users | logs): a Saved
+ *   filters button lists the user's saved filters (Generate Report) of that type, and picking one applies it
  * Apply puts them in the page's address (?school_year, ?semester, or ?period=dates&date_from&date_to; ?activity_id;
  * ?program_id, or programKey) and keeps the page's other filters; Reset clears them (?reset=1).
  *
@@ -84,8 +88,10 @@ function FilterBar({
     selects = [],
     search = null,
     programWhen = null,
+    savedType = null,
     sx,
 }) {
+    const saved = (usePage().props.savedReportFilters ?? []).filter((filter) => filter.type === savedType);
     const [extra, setExtra] = useState(() => ({
         ...Object.fromEntries(selects.map((field) => [field.key, field.selected ?? ''])),
         ...(search ? { [search.key]: search.selected ?? '' } : {}),
@@ -123,6 +129,22 @@ function FilterBar({
             ...(activities ? { activity_id: values.activity_id } : {}),
             ...(programs ? { [programKey]: showProgram ? values.program : '' } : {}),
             ...sent(),
+        });
+    };
+
+    // a saved filter: its period and program (and role / year level, where the page has them); the page's other filters stay
+    const applySaved = ({ values: from }) => {
+        const has = (key) => selects.some((field) => field.key === key);
+        const byDates = from.period === 'dates';
+        pickFilters({
+            period: byDates ? 'dates' : 'term',
+            school_year: byDates ? '' : (from.school_year ?? ''),
+            semester: byDates ? '' : (from.semester ?? ''),
+            date_from: byDates ? (from.date_from ?? '') : '',
+            date_to: byDates ? (from.date_to ?? '') : '',
+            ...(programs ? { [programKey]: from.program ?? '' } : {}),
+            ...(has('role') ? { role: from.role ?? '' } : {}),
+            ...(has('year_level') ? { year_level: from.year_level ?? '' } : {}),
         });
     };
 
@@ -273,6 +295,26 @@ function FilterBar({
             )}
 
             <Box sx={{ display: 'flex', gap: 1 }}>
+                {savedType && (
+                    <AnchorMenu
+                        tooltip="Saved filters"
+                        trigger={
+                            <IconButton aria-label="Saved filters" sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, color: 'text.secondary' }}>
+                                <Icon name="bookmark" className="h-5 w-5" />
+                            </IconButton>
+                        }
+                        items={
+                            saved.length
+                                ? saved.map((filter) => ({
+                                      key: filter.id,
+                                      label: filter.name || filter.type_label,
+                                      secondary: [filter.period_label, filter.role_label, filter.program, filter.year_level_label].filter(Boolean).join(' · '),
+                                      onClick: () => applySaved(filter),
+                                  }))
+                                : [{ label: 'No saved filters of this report yet', disabled: true }]
+                        }
+                    />
+                )}
                 <Tooltip title="Apply filter">
                     <IconButton
                         type="submit"

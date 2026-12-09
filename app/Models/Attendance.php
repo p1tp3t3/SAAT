@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ActivityFiles;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -10,7 +11,7 @@ class Attendance extends Model
     protected $attributes = ['session' => 1];
 
     protected $fillable = [
-        'activity_id',
+        'activity_schedule_id',
         'user_id',
         'attendance_date',
         'session',
@@ -22,7 +23,6 @@ class Attendance extends Model
         'longitude',
         'accuracy',
         'distance_from_event',
-        'verification_method',
         'face_photo',
         'face_photo_out',
         'agreed_at',
@@ -49,19 +49,20 @@ class Attendance extends Model
         'face_photo_out',
     ];
 
-    /** The folder of check-in photos on the "local" disk (the database keeps only the file names). */
-    public const PHOTO_DIRECTORY = 'attendance-photos';
-
-    /** A Time In more than this many minutes after the day's start is late. */
-    public const LATE_AFTER_MINUTES = 15;
+    /** A Time In before the day's start is on time; from the start, late for this many minutes; then Time In is closed: absent. */
+    public const LATE_MINUTES = 15;
 
     /** The statuses that count as attended (rates, reports, analyses): late counts in full. */
     public const ATTENDED = ['present', 'late'];
 
-    /** present, or late when timed in more than LATE_AFTER_MINUTES after the day's start. */
-    public static function timeInStatus(ActivitySchedule $day, \DateTimeInterface $at): string
+    /** present before the day's start, late from it, absent once Time In has closed (ActivityDay::timeInClosesAt). */
+    public static function timeInStatus(ActivityDay $day, \DateTimeInterface $at): string
     {
-        return $at > $day->starts_at->copy()->addMinutes(self::LATE_AFTER_MINUTES) ? 'late' : 'present';
+        return match (true) {
+            $at < $day->starts_at => 'present',
+            $at <= $day->timeInClosesAt() => 'late',
+            default => 'absent',
+        };
     }
 
     public function attended(): bool
@@ -74,15 +75,15 @@ class Attendance extends Model
     {
         $filename = $type === 'out' ? $this->face_photo_out : $this->face_photo;
 
-        return $filename ? self::PHOTO_DIRECTORY.'/'.basename($filename) : null;
+        return $filename ? ActivityFiles::log($this, $filename) : null;
     }
 
     /** A record without a day (one made before days existed, or by hand) belongs to its activity's first day. */
     protected static function booted(): void
     {
         static::creating(function (Attendance $attendance) {
-            if ($attendance->attendance_date === null && $attendance->activity_id) {
-                $first = ActivitySchedule::query()->where('activity_id', $attendance->activity_id)->orderBy('starts_at')->first();
+            if ($attendance->attendance_date === null && $attendance->activity_schedule_id) {
+                $first = ActivityDay::query()->where('activity_schedule_id', $attendance->activity_schedule_id)->orderBy('starts_at')->first();
                 $attendance->attendance_date = $first?->dateString() ?? now()->toDateString();
                 $attendance->session = $first?->session ?? 1;
             }
@@ -95,12 +96,12 @@ class Attendance extends Model
         return $this->attendance_date?->format('Y-m-d') ?? $this->activity?->start_date?->format('Y-m-d');
     }
 
-    /** The day (time slot) of the activity this record is for (ActivitySchedule::slot). */
+    /** The day (time slot) of the activity this record is for (ActivityDay::slot). */
     public function slot(): ?string
     {
         $date = $this->dayDate();
 
-        return $date === null ? null : ActivitySchedule::slotOf($date, $this->session);
+        return $date === null ? null : ActivityDay::slotOf($date, $this->session);
     }
 
     /** Attended (present) on a day of the activity that has ended: it counts in rates and totals. */
@@ -111,9 +112,10 @@ class Attendance extends Model
             && in_array($this->slot(), $this->activity->endedDays()->map->slot()->all(), true);
     }
 
+    /** The schedule of the activity it is for. */
     public function activity(): BelongsTo
     {
-        return $this->belongsTo(Activity::class);
+        return $this->belongsTo(ActivitySchedule::class, 'activity_schedule_id');
     }
 
     public function user(): BelongsTo

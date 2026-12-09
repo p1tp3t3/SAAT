@@ -18,7 +18,7 @@ import Typography from '@mui/material/Typography';
 import { attendanceService } from '@/Services/Attendance/AttendanceService';
 import { playBeep } from '@/utils/sound';
 import { bestPosition, distanceInMeters, formatDistance, geofenceStatus, locationVerdict } from '@/utils/geo';
-import { datesOf, differs, eachDay } from '@/utils/schedule';
+import { datesOf, differs, eachDay, registrationText } from '@/utils/schedule';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 // ServiceError already carries the server's action / distance message.
@@ -342,6 +342,7 @@ export default function Activity({ activity, maxGpsAccuracy }) {
             >
                 <SectionCard title="Details" sx={{ gridArea: 'details' }}>
                     <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' } }}>
+                        <Detail label="Schedule" value={activity.schedule_title} />
                         <Detail
                             label="Date"
                             value={
@@ -354,7 +355,7 @@ export default function Activity({ activity, maxGpsAccuracy }) {
                             label="Time"
                             value={multiDay ? differs(activity.schedule, 'see below') : [activity.start_time, activity.end_time].filter(Boolean).join(' – ') || 'TBA'}
                         />
-                        <Detail label="Registration" value={`Opens ${activity.registration_minutes} min before the start, late after ${activity.late_after_minutes} min`} />
+                        <Detail label="Registration" value={registrationText(activity, 'see below')} />
                         <Detail label={activity.separate_locations ? 'Location (this day)' : 'Location'} value={activity.location || 'TBA'} />
                         <Detail label="Location check" value={geofenceEnabled ? `Within ${Math.round(radius)} m` : 'Not required'} />
                     </Box>

@@ -6,7 +6,7 @@ use App\Services\RollingAverage\AnalysisContext;
 use Closure;
 
 /**
- * Stage 5: the trend, the newer half of the window against the older half. More than `trend_threshold_points`
+ * Stage 4: the trend, the newer half of the window against the older half. More than `trend_threshold_points`
  * better is improving, worse is declining, else stable.
  */
 class DetectTrend

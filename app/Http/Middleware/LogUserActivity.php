@@ -33,7 +33,8 @@ class LogUserActivity
         if ($request->isMethodSafe() || ! $request->user() || $response->getStatusCode() >= 400) {
             return false;
         }
-        if (in_array($request->route()?->getName(), self::SKIPPED, true) || $request->boolean('preflight')) {
+        // (broadcasting/*: the browser connecting to the live updates on every page, not something the user did)
+        if (in_array($request->route()?->getName(), self::SKIPPED, true) || $request->boolean('preflight') || $request->is('broadcasting/*')) {
             return false;
         }
 

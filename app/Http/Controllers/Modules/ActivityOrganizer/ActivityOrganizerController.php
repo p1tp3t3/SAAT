@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\RollingAverageResource;
 use App\Http\Resources\Modules\Shared\StudentAttendanceResource;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\Program;
 use App\Models\User;
 use App\Services\ProgramAttendanceService;
@@ -49,7 +49,7 @@ class ActivityOrganizerController extends Controller
     }
 
     /**
-     * The organizer's activities (cancelled ones left out), the participants at least one of them is open to
+     * The organizer's activities (without those cancelled, or archived before they were held), the participants at least one of them is open to
      * (narrowed to ?program=<id>), and the page props for the program picker.
      */
     private function scope(Request $request): array
@@ -58,15 +58,17 @@ class ActivityOrganizerController extends Controller
         abort_unless($organizer->hasRole('Activity Organizer'), 403);
 
         $term = TermFilter::fromRequest($request);
-        $activities = $term->activities(Activity::query())
-            ->where('organizer_id', $organizer->id)
+        $activities = $term->activities(ActivitySchedule::query())
+            ->organizedBy($organizer->id)
             ->status(['pending', 'active', 'completed'])
-            ->with(['organizer', 'schedules'])
+            ->with(['organizer', 'activityDays'])
             ->orderByStart('desc')
-            ->get();
+            ->get()
+            ->filter(fn (ActivitySchedule $activity) => $this->attendance->isHeld($activity))
+            ->values();
 
         $students = $term->filterStudents($this->attendance->students(null))
-            ->filter(fn (User $student) => $activities->contains(fn (Activity $activity) => $activity->isEligibleFor($student)))
+            ->filter(fn (User $student) => $activities->contains(fn (ActivitySchedule $activity) => $activity->isEligibleFor($student)))
             ->values();
 
         $programs = Program::query()->whereIn('id', $students->pluck('program_id')->filter()->unique())->orderBy('abbreviation')->get();
@@ -75,14 +77,15 @@ class ActivityOrganizerController extends Controller
         $yearLevel = ProgramAttendanceService::pickedYearLevel($request);
 
         return [
-            'activities' => $activities,
+            // a period: only the days in it count
+            'activities' => $term->countIn($activities),
             'students' => $this->attendance->inYearLevel($selected ? $students->where('program_id', $selected)->values() : $students, $yearLevel, $term),
             'props' => [
                 'programs' => ProgramResource::many($programs),
                 'selectedProgram' => $selected,
                 'selectedYearLevel' => $yearLevel,
                 ...$term->props(),
-                'activityCount' => $activities->count(),
+                'activityCount' => ActivitySchedule::countActivities($activities),
             ],
         ];
     }

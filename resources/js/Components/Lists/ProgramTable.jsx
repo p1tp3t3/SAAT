@@ -28,12 +28,11 @@ export default function ProgramTable({ list, onEdit, onDelete, title, action, ar
             action={action}
             columns={[
                 { key: 'program_name', label: 'Program', render: (program) => <StackedCell primary={program.program_name} secondary={program.abbreviation} /> },
-                { key: 'users_count', label: 'Users', align: 'center' },
-                { key: 'activities_count', label: 'Activities', align: 'center' },
+                { key: 'users_count', label: 'Users' },
+                { key: 'activities_count', label: 'Activities' },
                 {
                     key: 'actions',
                     label: 'Actions',
-                    align: 'right',
                     render: (program) => {
                         const view = { label: 'View', icon: 'eye', href: route('admin.programs.show', program.id) };
                         const manage = !canManage

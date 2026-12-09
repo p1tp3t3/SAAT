@@ -50,7 +50,7 @@ class ProfileController extends Controller
         $user = $request->user();
         $old = $user->avatarPath();
 
-        // the file goes in avatars/; only its name is saved (on the profile)
+        // the file goes in profiles/; only its name is saved (on the profile)
         $path = $request->file('photo')->store(User::AVATAR_DIRECTORY, self::DISK);
         $user->profile()->updateOrCreate(['user_id' => $user->id], ['avatar' => basename($path)]);
         $user->unsetRelation('profile');

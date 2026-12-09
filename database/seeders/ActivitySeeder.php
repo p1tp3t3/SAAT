@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Activity;
+use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Program;
 use App\Models\Semester;
@@ -12,15 +13,18 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
 
 /**
- * 26 test activities: 20 completed ones spread over the current semester so far, and 6 upcoming ones.
+ * 26 test activities with 31 schedules: 20 held this semester so far, and 6 upcoming ones. They are reusable: a title listed again
+ * (in COMPLETED or AGAIN) is another schedule of the same activity, e.g. the Clean-Up Drive is held three times. One is no longer
+ * used (ARCHIVED).
  * Most are for all programs; some are for specific programs or year levels; some use the geofence.
- * Each has its schedule (activity_schedules): most run one day, some several days with different times each day
+ * Each has its schedule (activity_days): most run one day, some several days with different times each day
  * (attendance is taken per day), one has different participants each day (DAY_AUDIENCES) and two have several time slots a day (DAY_SESSIONS). They are created by the demo staff (UserSeeder), so each shows in its creator's
  * colour on the calendar: a program head's are the ones only for the programs they head, every third other one
  * is the administrator's and the rest the activity organizer's.
  *
  *   php artisan db:seed --class=ActivitySeeder
  *
+ * Each has a sample poster and venue photos (ActivityPictureSeeder).
  * Seeded activities have a QR code starting with "seed-"; the seeder is skipped when they already exist.
  */
 class ActivitySeeder extends Seeder
@@ -37,7 +41,7 @@ class ActivitySeeder extends Seeder
     ];
 
     /**
-     * Completed, oldest first: title, location (or one per day), programs (null = all), year levels (null = all),
+     * Completed schedules, oldest first (a title listed again: the same activity held again): title, location (or one per day), programs (null = all), year levels (null = all),
      * and how many days it runs (1 when left out).
      */
     private const COMPLETED = [
@@ -46,6 +50,7 @@ class ActivitySeeder extends Seeder
         ['Mass of the Holy Spirit', 'Pilar College Chapel', null, null],
         ['Student Handbook Orientation', 'Pilar College Auditorium', null, [1, 2]],
         ['Linggo ng Wika Program', 'Pilar College Gymnasium', null, null],
+        ['Clean-Up Drive', ['Pilar College Grounds', 'Paseo del Mar'], null, null, 2],
         ['IT Week Opening', 'Computer Laboratory', ['BSIT'], null],
         ['Health and Wellness Seminar', 'Audio-Visual Room', ['BSN', 'BSHM'], null],
         ['Career Guidance Talk', 'Audio-Visual Room', null, [3, 4]],
@@ -56,6 +61,7 @@ class ActivitySeeder extends Seeder
         ['Leadership Training', 'Conference Hall', null, null, 2],
         ['Entrepreneurship Fair', 'Pilar College Grounds', ['BSBA'], null],
         ['Thesis Colloquium', 'Conference Hall', null, [4]],
+        ['General Assembly', 'Pilar College Gymnasium', null, null],
         ['Clean-Up Drive', 'Pilar College Grounds', null, null],
         ['Founders Day Celebration', 'Pilar College Gymnasium', null, null, 2],
         ['Mental Health Awareness Talk', 'Audio-Visual Room', null, null],
@@ -72,6 +78,23 @@ class ActivitySeeder extends Seeder
         ['IT Hackathon', 'Computer Laboratory', 20, ['BSIT'], 1],
         ['Recognition Day Rehearsal', 'Pilar College Auditorium', 26, null, 1],
     ];
+
+    /** Activities above that are held again (pending): title, location, days from today, how many days it runs */
+    private const AGAIN = [
+        ['Clean-Up Drive', 'Paseo del Mar', 30, 1],
+        ['General Assembly', 'Pilar College Gymnasium', 34, 1],
+        ['Leadership Training', 'Conference Hall', 38, 2],
+    ];
+
+    /** The titles of the schedules of the activities held several times, in order (the others': their month, "August 2026"). */
+    private const SCHEDULE_TITLES = [
+        'General Assembly' => ['Opening Assembly', 'Midterm Assembly', 'New Year Assembly'],
+        'Clean-Up Drive' => ['Campus and Coast', 'Campus Grounds', 'Paseo del Mar'],
+        'Leadership Training' => ['Batch 1', 'Batch 2'],
+    ];
+
+    /** No longer used: archived (its attendance records are kept). */
+    private const ARCHIVED = 'Student Handbook Orientation';
 
     /** Activities with their own participants each day: [programs (null = all), year levels (none = all)] per day. */
     private const DAY_AUDIENCES = [
@@ -101,7 +124,7 @@ class ActivitySeeder extends Seeder
 
     public function run(): void
     {
-        if (ActivitySchedule::where('qr_code', 'like', self::QR_PREFIX.'%')->exists()) {
+        if (ActivityDay::where('qr_code', 'like', self::QR_PREFIX.'%')->exists()) {
             $this->command?->warn('ActivitySeeder: the test activities already exist, skipped.');
 
             return;
@@ -140,7 +163,9 @@ class ActivitySeeder extends Seeder
             // a multi-day activity must have ended by yesterday
             $first = $start->addDays(min(($index + 1) * $step - 1, max(0, $start->diffInDays(CarbonImmutable::yesterday()) - $dayCount + 1)));
             $days = $this->days($first, $dayCount, 8 + ($index % 4) * 2, 2 + $index % 2);
-            $this->create($creator($programCodes), $programs, $title, $location, $days, 'completed', $programCodes, $yearLevels);
+            // (held again: another schedule of its organizer's activity)
+            $series = Activity::where('title', $title)->first();
+            $this->create($series?->organizer ?? $creator($programCodes), $programs, $title, $location, $days, 'completed', $programCodes, $yearLevels, $series);
         }
 
         foreach (self::UPCOMING as [$title, $location, $inDays, $programCodes, $dayCount]) {
@@ -148,13 +173,23 @@ class ActivitySeeder extends Seeder
             $this->create($creator($programCodes), $programs, $title, $location, $days, 'pending', $programCodes, null);
         }
 
-        $multiDay = collect(self::COMPLETED)->filter(fn (array $row) => ($row[4] ?? 1) > 1)->count()
-            + collect(self::UPCOMING)->filter(fn (array $row) => $row[4] > 1)->count();
+        foreach (self::AGAIN as [$title, $location, $inDays, $dayCount]) {
+            $series = Activity::where('title', $title)->firstOrFail();
+            $days = $this->days(CarbonImmutable::today()->addDays($inDays), $dayCount, 9, 3);
+            $this->create($series->organizer, $programs, $title, $location, $days, 'pending', null, null, $series);
+        }
+
+        Activity::where('title', self::ARCHIVED)->firstOrFail()->update(['archived_at' => now()]);
+
+        // their posters and venue photos
+        $this->call(ActivityPictureSeeder::class);
+
         $this->command?->info(sprintf(
-            'ActivitySeeder: created %d completed and %d upcoming activities (%d of them run several days).',
+            'ActivitySeeder: created %d activities with %d schedules (%d completed, %d upcoming).',
+            Activity::count(),
+            ActivitySchedule::count(),
             count(self::COMPLETED),
-            count(self::UPCOMING),
-            $multiDay
+            count(self::UPCOMING) + count(self::AGAIN)
         ));
     }
 
@@ -181,19 +216,25 @@ class ActivitySeeder extends Seeder
     }
 
     /** @param  string|array<int, string>  $location  one place, or one per day */
-    private function create(User $organizer, $programs, string $title, string|array $location, array $days, string $status, ?array $programCodes, ?array $yearLevels): void
+    private function create(User $organizer, $programs, string $title, string|array $location, array $days, string $status, ?array $programCodes, ?array $yearLevels, ?Activity $series = null): void
     {
-        $activity = Activity::create([
-            'title' => $title,
+        // made two weeks before its first day (today for one further ahead): its reference number is of that date
+        $createdAt = $days[0]['starts_at']->subWeeks(2)->setTime(9, 0)->min(now());
+        // the activity (its title and organizer) the first time it is held, then this schedule of it
+        if (! $series) {
+            $series = new Activity(['title' => $title, 'organizer_id' => $organizer->id]);
+            $series->forceFill(['created_at' => $createdAt, 'updated_at' => $createdAt])->save();
+        }
+        $activity = new ActivitySchedule([
+            'activity_id' => $series->id,
+            'schedule_title' => self::SCHEDULE_TITLES[$title][$series->schedules()->count()] ?? $days[0]['starts_at']->format('F Y'),
             'description' => count($days) > 1
                 ? "$title for the students of Pilar College, over ".count($days).' days.'
                 : "$title for the students of Pilar College.",
-            'organizer_id' => $organizer->id,
             'program_scope' => $programCodes ? 'specific' : 'all',
             'year_levels' => $yearLevels,
-            // registration opens 15 minutes before for the ones over several days, else 30
-            'registration_minutes' => count($days) > 1 ? 15 : 30,
         ]);
+        $activity->forceFill(['created_at' => $createdAt, 'updated_at' => $createdAt])->save();
         $activity->syncPrograms($programCodes ? collect($programCodes)->map(fn ($code) => $programs[$code])->values()->all() : []);
 
         // its schedule: one row per day, each with its place (its map pin: check-in verifies the location)
@@ -208,6 +249,8 @@ class ActivitySeeder extends Seeder
                 'session' => $day['session'] ?? 1,
                 'starts_at' => $day['starts_at']->format('Y-m-d H:i:s'),
                 'ends_at' => $day['ends_at']->format('Y-m-d H:i:s'),
+                // registration opens 30 minutes before the first time of a date, 15 before its later ones
+                'registration_minutes' => ($day['session'] ?? 1) > 1 ? 15 : 30,
                 // each day has its own QR code
                 'qr_code' => self::QR_PREFIX.Str::random(27),
                 // each day has its own status

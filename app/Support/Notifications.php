@@ -4,7 +4,7 @@ namespace App\Support;
 
 use App\Events\NotificationEvent;
 use App\Http\Resources\Modules\Shared\NotificationResource;
-use App\Models\Activity;
+use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Notification;
@@ -65,7 +65,7 @@ class Notifications
      * A Time In / Time Out: to the administrators and whoever created the activity (its page), the program heads of
      * the student's program (their activity page) and the student (their history).
      */
-    public static function attendanceRecorded(Attendance $attendance, Activity $activity, string $mode): void
+    public static function attendanceRecorded(Attendance $attendance, ActivitySchedule $activity, string $mode): void
     {
         $student = $attendance->user;
         $out = $mode === 'time-out';
@@ -101,11 +101,11 @@ class Notifications
      */
     public static function remindUpcoming(): int
     {
-        $days = ActivitySchedule::query()
+        $days = ActivityDay::query()
             ->whereNull('reminded_at')
             ->whereIn('status', ['pending', 'active'])
             ->whereBetween('starts_at', [now(), now()->addHours(self::UPCOMING_HOURS)])
-            ->whereHas('activity', fn ($query) => $query->whereNull('archived_at'))
+            ->whereHas('activity', fn ($query) => $query->notArchived())
             ->with('activity.programs')
             ->get();
 
@@ -120,7 +120,7 @@ class Notifications
                 ->when($programIds !== [], fn ($query) => $query->whereHas('headedPrograms', fn ($programs) => $programs->whereIn('program.id', $programIds)))
                 ->whereKeyNot($staff->pluck('id')->all())->get();
             $students = self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Participant'))
-                ->with(['program', 'currentEnrollment'])->get()
+                ->with(['program', 'enrollments'])->get()
                 ->filter(fn (User $student) => $activity->isEligibleOn($student, $day));
 
             self::send($staff, 'upcoming', $title, $when, route('admin.activities.show', $activity));

@@ -3,7 +3,7 @@
 namespace App\Http\Resources\Modules\Admin;
 
 use App\Http\Resources\Resource;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Support\Present;
 use Illuminate\Http\Request;
 
@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
  * An activity open to a program (the program's view): title, organizer, first day, status, and whether it is
  * limited to chosen programs or open to all (load organizer beforehand).
  *
- * @mixin Activity
+ * @mixin ActivitySchedule
  */
 class ProgramActivityResource extends Resource
 {

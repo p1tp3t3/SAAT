@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Requests\Auth\LoginRequest;
+use App\Models\Activity;
 use App\Models\ActivityLog;
 use App\Models\Program;
 use App\Models\User;
@@ -42,7 +43,8 @@ it('deletes a program nothing uses and archives one in use', function () {
             ->where('programs', fn ($programs) => ! collect($programs)->contains('abbreviation', 'USED')));
     $this->actingAs($this->admin)->get(route('admin.programs.index', ['view' => 'archived']))
         ->assertInertia(fn (Assert $page) => $page->where('view', 'archived')->has('programs', 1)->where('programs.0.abbreviation', 'USED'));
-    $this->actingAs($this->organizer)->get(route('admin.activities.create'))
+    $series = Activity::create(['title' => 'Fair', 'organizer_id' => $this->organizer->id]);
+    $this->actingAs($this->organizer)->get(route('admin.activities.series.show', $series))
         ->assertInertia(fn (Assert $page) => $page->where('programs', fn ($programs) => ! collect($programs)->contains('abbreviation', 'USED')));
 
     // restored
@@ -285,4 +287,10 @@ it('keeps the name and the ID number when an account is edited', function () {
     expect($fresh->name)->toBe($before['name'])
         ->and($fresh->id_number)->toBe($before['id_number'])
         ->and($fresh->email)->toBe('participant-new@campustrack.test');
+});
+
+it('does not log the live updates connecting (the browser does it on every page)', function () {
+    $count = DB::table('activity_logs')->count();
+    $this->actingAs($this->admin)->post('/broadcasting/auth', ['channel_name' => 'private-test', 'socket_id' => '1.1'])->assertSuccessful();
+    expect(DB::table('activity_logs')->count())->toBe($count);
 });

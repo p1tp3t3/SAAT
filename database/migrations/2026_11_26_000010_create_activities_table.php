@@ -5,8 +5,8 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * The activities: who organizes them and who they are for (every program or some: activity_program;
- * every year level or some). Their days, times and places are in activity_schedules.
+ * The reusable activities: each is held one or more times (its schedules: activity_schedules), and archived once it is
+ * no longer used.
  */
 return new class extends Migration
 {
@@ -14,19 +14,12 @@ return new class extends Migration
     {
         Schema::create('activities', function (Blueprint $table) {
             $table->id();
+            // ACT-2026-1208-01: the date it was created and its number that day (Activity::nextReferenceNo)
+            $table->string('reference_no', 24)->unique();
             $table->string('title');
-            $table->text('description')->nullable();
-            // the poster's file name (storage)
-            $table->string('poster')->nullable();
             $table->foreignId('organizer_id')->constrained('users')->cascadeOnDelete();
             // archived: kept for its attendance records, hidden and closed to attendance
             $table->timestamp('archived_at')->nullable()->index();
-            // all programs, or specific ones (activity_program)
-            $table->string('program_scope', 16)->default('all')->index();
-            // the year levels it is limited to (none: every year level)
-            $table->json('year_levels')->nullable();
-            // registration (Time In) opens this many minutes before each start (Activity::REGISTRATION_MINUTES)
-            $table->unsignedTinyInteger('registration_minutes')->default(30);
             $table->timestamps();
         });
     }

@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Activity;
 use App\Models\ActivityLog as Entry;
+use App\Models\ActivitySchedule;
 use App\Models\Program;
 use App\Models\SchoolYear;
 use App\Models\User;
@@ -36,8 +37,12 @@ class ActivityLog
     public const ACTIONS = [
         'admin.activities.store' => ['activities', 'Created activity'],
         'admin.activities.update' => ['activities', 'Updated activity'],
-        'admin.activities.destroy' => ['activities', 'Deleted activity'],
-        'admin.activities.restore' => ['activities', 'Restored activity'],
+        'admin.activities.destroy' => ['activities', 'Deleted a schedule of activity'],
+        'admin.activities.series.store' => ['activities', 'Created activity'],
+        'admin.activities.series.update' => ['activities', 'Renamed activity to'],
+        'admin.activities.series.archive' => ['activities', 'Archived activity'],
+        'admin.activities.series.restore' => ['activities', 'Restored activity'],
+        'admin.activities.series.destroy' => ['activities', 'Deleted activity'],
         'admin.activities.activate' => ['activities', 'Activated activity'],
         'admin.activities.force-start' => ['activities', 'Force-started activity'],
         'admin.activities.force-stop' => ['activities', 'Force-stopped activity'],
@@ -127,6 +132,10 @@ class ActivityLog
             $done = $request->boolean('active') ? 'Activated the account of' : 'Deactivated the account of';
         }
 
+        if ($name === 'admin.activities.store' && $request->filled('series')) {
+            $done = 'Added a schedule to activity';
+        }
+
         $label = $subject ? self::label($subject) : self::labelFromInput($request);
         $description = trim($done.($label ? " {$label}" : ''));
 
@@ -151,7 +160,7 @@ class ActivityLog
     private static function label(Model $subject): string
     {
         return match (true) {
-            $subject instanceof Activity => '"'.$subject->title.'"',
+            $subject instanceof ActivitySchedule, $subject instanceof Activity => '"'.$subject->title.'"',
             $subject instanceof User => $subject->name,
             $subject instanceof Program => $subject->abbreviation,
             $subject instanceof SchoolYear => 'SY '.$subject->name,

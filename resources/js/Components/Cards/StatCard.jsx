@@ -13,8 +13,9 @@ import { alpha } from '@mui/material/styles';
  * Hovering shows a tooltip with the full label (it can be cut off), the value, and `description` if given.
  * loading: a skeleton instead of the value (e.g. while data loads).
  * Clickable with href (opens that page) or onClick (e.g. opens a modal): a light tint on hover, a ripple on click.
+ * selected (true / false): the card is a choice, e.g. the list shown under the cards; the one picked is tinted.
  */
-export default function StatCard({ label, value, icon, caption, description, loading = false, href, onClick, sx }) {
+export default function StatCard({ label, value, icon, caption, description, loading = false, href, onClick, selected, sx }) {
     const clickable = Boolean(href || onClick);
     // a link or a button (with the ripple on click), or a plain tile
     const as = clickable ? { component: ButtonBase, focusRipple: true, ...(href ? { href, LinkComponent: Link } : { onClick }) } : { tabIndex: 0 };
@@ -24,7 +25,7 @@ export default function StatCard({ label, value, icon, caption, description, loa
                 {label}: {loading ? 'loading...' : value}
             </Box>
             {description && <Box sx={{ mt: 0.25, opacity: 0.85 }}>{description}</Box>}
-            {clickable && <Box sx={{ mt: 0.5, fontWeight: 600 }}>{href ? 'Click to open' : 'Click for details'}</Box>}
+            {clickable && <Box sx={{ mt: 0.5, fontWeight: 600 }}>{selected ? 'Click to show everything' : href ? 'Click to open' : 'Click for details'}</Box>}
         </Box>
     );
 
@@ -34,6 +35,8 @@ export default function StatCard({ label, value, icon, caption, description, loa
                 {...as}
                 aria-label={`${label}: ${loading ? 'loading' : value}${clickable ? (href ? ', open' : ', show details') : ''}`}
                 aria-busy={loading || undefined}
+                aria-pressed={onClick ? selected : undefined}
+                aria-current={href && selected ? 'true' : undefined}
                 variant="outlined"
                 sx={[
                     {
@@ -43,6 +46,8 @@ export default function StatCard({ label, value, icon, caption, description, loa
                         borderLeft: 3,
                         borderLeftColor: 'primary.main',
                         height: '100%',
+                        // narrower than its label when the grid needs it (a phone): the label is cut off
+                        minWidth: 0,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
@@ -71,6 +76,7 @@ export default function StatCard({ label, value, icon, caption, description, loa
                             '&:hover': { bgcolor: alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.12 : 0.05), borderColor: 'primary.main' },
                             '&:active': { bgcolor: alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.18 : 0.1) },
                         })),
+                    selected && ((theme) => ({ borderColor: 'primary.main', bgcolor: alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.18 : 0.08) })),
                     ...(Array.isArray(sx) ? sx : [sx]),
                 ]}
             >

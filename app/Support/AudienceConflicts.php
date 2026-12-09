@@ -2,7 +2,7 @@
 
 namespace App\Support;
 
-use App\Models\ActivitySchedule;
+use App\Models\ActivityDay;
 use App\Models\Enrollment;
 use App\Models\Program;
 use Illuminate\Support\Carbon;
@@ -39,16 +39,16 @@ class AudienceConflicts
         $levels = $yearLevels !== [] ? array_values(array_intersect($allLevels, array_map('intval', $yearLevels))) : $allLevels;
         $allPrograms = null;
 
-        $days = ActivitySchedule::query()
+        $days = ActivityDay::query()
             ->whereIn('date', $dates)
             ->where('status', '!=', 'cancelled')
-            ->whereHas('activity', fn ($query) => $query->whereNull('archived_at')
+            ->whereHas('activity', fn ($query) => $query->notArchived()
                 ->when($exceptActivityId !== null, fn ($query) => $query->whereKeyNot($exceptActivityId)))
             ->with('activity.programs')
             ->get();
 
         $result = [];
-        foreach ($days->groupBy(fn (ActivitySchedule $day) => $day->dateString()) as $date => $sameDay) {
+        foreach ($days->groupBy(fn (ActivityDay $day) => $day->dateString()) as $date => $sameDay) {
             // every year level taken that day for these programs (what is still open), and the clashes with the
             // year levels asked for (what the message names)
             $takenAll = [];

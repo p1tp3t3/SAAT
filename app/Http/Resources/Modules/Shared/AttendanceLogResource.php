@@ -23,10 +23,10 @@ class AttendanceLogResource extends Resource
             'name' => $this->user?->name ?? 'Unknown participant',
             'email' => $this->user?->email ?? '—',
             'photo_url' => $this->face_photo
-                ? route('admin.activities.attendance.photo', [RouteKey::encode((int) $this->activity_id, 'activity'), $this->id])
+                ? route('admin.activities.attendance.photo', [RouteKey::encode((int) $this->activity_schedule_id, 'activity'), $this->id])
                 : null,
             'time_out_photo_url' => $this->face_photo_out
-                ? route('admin.activities.attendance.photo', [RouteKey::encode((int) $this->activity_id, 'activity'), $this->id, 'out'])
+                ? route('admin.activities.attendance.photo', [RouteKey::encode((int) $this->activity_schedule_id, 'activity'), $this->id, 'out'])
                 : null,
             // the activity day the record is for (an activity of several days has one record per day)
             'day' => $this->attendance_date?->format('D, M d'),

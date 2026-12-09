@@ -18,7 +18,7 @@ use App\Http\Resources\Modules\Admin\UserDetailResource;
 use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\RoleResource;
 use App\Http\Resources\Modules\Shared\UserResource;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\Enrollment;
 use App\Models\Program;
 use App\Models\Role;
@@ -104,12 +104,12 @@ class UserController extends Controller
         $user->load('roles', 'program', 'organizedActivities', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program');
 
         $eligibleActivitiesCount = $user->hasRole('Participant')
-            ? Activity::availableTo($user)->count()
+            ? ActivitySchedule::availableTo($user)->distinct()->count('activity_schedules.activity_id')
             : 0;
 
         return Inertia::render('Admin/Users/Show', [
             'user' => UserDetailResource::one($user),
-            'organizedCount' => $user->organizedActivities->count(),
+            'organizedCount' => ActivitySchedule::countActivities($user->organizedActivities),
             'organizedActivities' => OrganizedActivityResource::many($user->organizedActivities->take(5)),
             'eligibleActivitiesCount' => $eligibleActivitiesCount,
             // enrollment history: program and year level per semester, newest first

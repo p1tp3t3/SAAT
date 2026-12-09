@@ -3,7 +3,7 @@ import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import { TermPicker, pickFilters } from '@/Components/Inputs/ProgramPicker';
 import ActivityCalendar from '@/Components/Lists/ActivityCalendar';
 import ActivityTable from '@/Components/Lists/ActivityTable';
-import { ActivityListModal, DeleteActivityModal } from '@/Components/Modals/ActivityModals';
+import { SeriesActionModal, SeriesFormModal } from '@/Components/Modals/ActivityModals';
 import FlashMessages from '@/Components/Others/FlashMessages';
 import Icon from '@/Components/Others/Icon';
 import PageHeader from '@/Components/Others/PageHeader';
@@ -15,11 +15,16 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { useState } from 'react';
 
-export default function Index({ activities, scheduleActivities, programs, legend = [], view = 'active', archivedCount = 0, schoolYears, selectedSchoolYear, selectedSemester }) {
-    const { errors, auth } = usePage().props;
-    // Reopen the create modal when the server rejected a submission.
-    const [modal, setModal] = useState(() => (Object.keys(errors).length ? { activity: null } : null));
-    const [deleting, setDeleting] = useState(null);
+/**
+ * The reusable activities (series) as a list, each with its schedules on its own page; the calendar shows the schedules
+ * (activities).
+ */
+export default function Index({ series, activities, legend = [], view = 'active', archivedCount = 0, schoolYears, selectedSchoolYear, selectedSemester }) {
+    const { auth } = usePage().props;
+    // creating an activity ({ date }: picked on the calendar)
+    const [modal, setModal] = useState(null);
+    // archiving or deleting an activity
+    const [action, setAction] = useState(null);
     // list or calendar, kept in the address (?display=calendar) so a reload or the back button keeps it
     const [display, setDisplay] = useState(() =>
         typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('display') === 'calendar' ? 'calendar' : 'list',
@@ -42,7 +47,7 @@ export default function Index({ activities, scheduleActivities, programs, legend
                 title="Activity Management"
                 subtitle="Manage all school activities and events"
                 action={
-                    <PrimaryButton size="large" startIcon={<Icon name="plus" className="h-5 w-5" />} onClick={() => setModal({ activity: null })}>
+                    <PrimaryButton size="large" startIcon={<Icon name="plus" className="h-5 w-5" />} onClick={() => setModal({})}>
                         Create Activity
                     </PrimaryButton>
                 }
@@ -50,7 +55,6 @@ export default function Index({ activities, scheduleActivities, programs, legend
 
             <FlashMessages keys={['success']} />
 
-            {/* the activities in use, or the archived ones (kept for their attendance records) */}
             {/* the activities in use or the archived ones; shown as a list or on a calendar */}
             <Box sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', borderBottom: 1, borderColor: 'divider' }}>
                 <Tabs
@@ -81,27 +85,20 @@ export default function Index({ activities, scheduleActivities, programs, legend
             </Box>
 
             {display === 'calendar' ? (
-                <ActivityCalendar list={activities} legend={legend} filter={termFilter} onPickDate={view === 'archived' ? null : (date) => setModal({ activity: null, date })} />
+                <ActivityCalendar list={activities} legend={legend} filter={termFilter} onPickDate={view === 'archived' ? null : (date) => setModal({ date })} />
             ) : (
                 <ActivityTable
-                    list={activities}
+                    list={series}
                     archived={view === 'archived'}
                     showAttended={!auth?.user?.is_admin}
                     filter={termFilter}
-                    onEdit={(activity) => setModal({ activity })}
-                    onDelete={setDeleting}
+                    onAction={setAction}
+                    onCreate={() => setModal({})}
                 />
             )}
 
-            <ActivityListModal
-                show={!!modal}
-                onClose={() => setModal(null)}
-                activity={modal?.activity ?? null}
-                initialDate={modal?.date ?? null}
-                programs={programs}
-                scheduleActivities={scheduleActivities}
-            />
-            <DeleteActivityModal activity={deleting} onClose={() => setDeleting(null)} />
+            <SeriesFormModal show={!!modal} onClose={() => setModal(null)} date={modal?.date ?? null} />
+            <SeriesActionModal action={action} onClose={() => setAction(null)} />
         </>
     );
 }

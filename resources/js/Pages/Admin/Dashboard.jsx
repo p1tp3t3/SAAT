@@ -48,7 +48,7 @@ export default function Dashboard({ stats, roles, recentActivity, failedSignIns 
                     icon="lock"
                     href={route('admin.users.index', { status: 'inactive' })}
                 />
-                <StatCard label="Sign-ins Today" description="Successful sign-ins today" value={stats.sign_ins_today} icon="user" href={logsToday({ category: 'auth' })} />
+                <StatCard label="Sign-ins Today" description="Successful sign-ins today" value={stats.sign_ins_today} icon="user" href={logsToday({ show: 'sign_ins' })} />
                 <StatCard
                     label="Failed Sign-ins Today"
                     description="Wrong passwords and deactivated accounts trying to sign in, today"
@@ -56,7 +56,13 @@ export default function Dashboard({ stats, roles, recentActivity, failedSignIns 
                     icon="warning"
                     onClick={() => setShowFailed(true)}
                 />
-                <StatCard label="Changes Today" description="Records people created, changed or deleted today" value={stats.changes_today} icon="pencil" href={logsToday()} />
+                <StatCard
+                    label="Changes Today"
+                    description="Records people created, changed or deleted today"
+                    value={stats.changes_today}
+                    icon="pencil"
+                    href={logsToday({ show: 'changes' })}
+                />
             </Box>
 
             <Box sx={{ mt: 4 }}>

@@ -3,14 +3,14 @@
 namespace App\Http\Resources\Modules\Admin;
 
 use App\Http\Resources\Resource;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Support\Present;
 use Illuminate\Http\Request;
 
 /**
  * An activity a user manages, on their details page: id, title and start day.
  *
- * @mixin Activity
+ * @mixin ActivitySchedule
  */
 class OrganizedActivityResource extends Resource
 {

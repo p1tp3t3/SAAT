@@ -27,7 +27,7 @@ export default function Analytics({
         <>
             <PageMeta title="Reports - Analytics" />
             <PageHeader title="Reports - Analytics" subtitle={subtitle} />
-            <ReportFilterBar {...term} programs={programs} selectedProgram={selectedProgram} programKey="program" />
+            <ReportFilterBar savedType="analytics" {...term} programs={programs} selectedProgram={selectedProgram} programKey="program" />
 
             <AnalyticsOverview {...analytics} studentHref={(student) => route('students.profile', { user: student.id, tab: 'analytics' })} />
         </>

@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Modules\Shared;
 
+use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\ScheduleActivityResource;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\Attendance;
+use App\Models\Program;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -13,22 +15,22 @@ use Illuminate\Support\Facades\Storage;
 trait ManagesActivities
 {
     /** Changing an activity (edit, archive, status): administrators, and the activity organizer or program head who created it. */
-    protected function authorizeOrganizerAccess(Activity $activity): void
+    protected function authorizeOrganizerAccess(ActivitySchedule $activity): void
     {
         $user = auth()->user();
 
         abort_unless($user, 403, 'Authentication required.');
-        abort_unless(Activity::canBeManagedBy($activity, $user), 403, 'You can only manage your own activities.');
+        abort_unless(ActivitySchedule::canBeManagedBy($activity, $user), 403, 'You can only manage your own activities.');
     }
 
     /** Viewing an activity and its attendance log: administrators and activity organizers see every activity, program heads their own. */
-    protected function authorizeActivityView(Activity $activity): void
+    protected function authorizeActivityView(ActivitySchedule $activity): void
     {
         $user = auth()->user();
 
         abort_unless($user, 403, 'Authentication required.');
 
-        if (Activity::visibleToStaff($user)) {
+        if (ActivitySchedule::visibleToStaff($user)) {
             return;
         }
 
@@ -39,7 +41,7 @@ trait ManagesActivities
      * Moves each day to pending / active / completed by its own times (a cancelled day stays cancelled).
      * The activity's status follows from its days'.
      */
-    protected function syncStatusBySchedule(Activity $activity): Activity
+    protected function syncStatusBySchedule(ActivitySchedule $activity): ActivitySchedule
     {
         $now = now();
 
@@ -59,26 +61,36 @@ trait ManagesActivities
      */
     protected function scheduleActivities(?int $excludingActivityId = null, ?int $organizerId = null): array
     {
-        $activities = Activity::query()
-            ->select(['id', 'title', 'program_scope', 'year_levels'])
+        $activities = ActivitySchedule::query()
             ->with('programs:id,abbreviation')
             ->notArchived()
             ->scheduled()
             ->when($excludingActivityId !== null, fn ($query) => $query->where('id', '!=', $excludingActivityId))
-            ->when($organizerId !== null, fn ($query) => $query->where('organizer_id', $organizerId))
+            ->when($organizerId !== null, fn ($query) => $query->organizedBy($organizerId))
             ->orderByStart()
             ->get();
 
         return $activities
-            ->flatMap(fn (Activity $activity) => $activity->days()->map(fn ($day) => ScheduleActivityResource::day($activity, $day)))
+            ->flatMap(fn (ActivitySchedule $activity) => $activity->days()->map(fn ($day) => ScheduleActivityResource::day($activity, $day)))
             ->values()
             ->all();
+    }
+
+    /** The programs an activity can be opened to (a program head: only the programs they hold). */
+    protected function programOptions(): array
+    {
+        $user = auth()->user();
+
+        return ProgramResource::many(Program::notArchived()
+            ->when($user?->organizesForOwnProgramsOnly(), fn ($query) => $query->whereIn('id', $user->headedProgramIds()))
+            ->orderBy('abbreviation')
+            ->get());
     }
 
     /**
      * Whether the activity has a QR code (the browser draws it from the code).
      */
-    protected function qrGenerated(Activity $activity): bool
+    protected function qrGenerated(ActivitySchedule $activity): bool
     {
         return $activity->days()->every(fn ($day) => filled($day->qr_code));
     }

@@ -14,10 +14,10 @@ return new class extends Migration
     {
         Schema::create('attendances', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('activity_id')->constrained('activities')->cascadeOnDelete();
+            $table->foreignId('activity_schedule_id')->constrained('activity_schedules')->cascadeOnDelete();
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
             $table->date('attendance_date')->nullable();
-            // the time slot of the date it is for (activity_schedules.session)
+            // the time slot of the date it is for (activity_days.session)
             $table->unsignedTinyInteger('session')->default(1);
             $table->dateTime('check_in_time');
             $table->dateTime('check_out_time')->nullable();
@@ -27,7 +27,6 @@ return new class extends Migration
             $table->decimal('longitude', 10, 7)->nullable();
             $table->decimal('accuracy', 10, 2)->nullable();
             $table->decimal('distance_from_event', 10, 2)->nullable();
-            $table->string('verification_method')->nullable();
             // the Time In / Time Out photos' file names (storage)
             $table->string('face_photo')->nullable();
             $table->string('face_photo_out')->nullable();
@@ -37,7 +36,7 @@ return new class extends Migration
             $table->dateTime('marked_at')->nullable();
             $table->timestamps();
 
-            $table->unique(['activity_id', 'user_id', 'attendance_date', 'session'], 'attendances_activity_user_session_unique');
+            $table->unique(['activity_schedule_id', 'user_id', 'attendance_date', 'session'], 'attendances_schedule_user_session_unique');
         });
     }
 

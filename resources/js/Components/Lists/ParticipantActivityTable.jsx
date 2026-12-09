@@ -31,7 +31,6 @@ export default function ParticipantActivityTable({ list }) {
                 {
                     key: 'actions',
                     label: 'Actions',
-                    align: 'right',
                     render: (activity) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('participant.activities.show', activity.id) }]} />,
                 },
             ]}

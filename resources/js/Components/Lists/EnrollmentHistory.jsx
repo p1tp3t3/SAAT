@@ -134,7 +134,6 @@ export default function EnrollmentHistory({ user, list, semesters, programs, yea
                     {
                         key: 'actions',
                         label: 'Actions',
-                        align: 'right',
                         render: (row) => (
                             <RowActions
                                 actions={[

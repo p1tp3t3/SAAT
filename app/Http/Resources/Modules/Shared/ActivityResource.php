@@ -3,7 +3,7 @@
 namespace App\Http\Resources\Modules\Shared;
 
 use App\Http\Resources\Resource;
-use App\Models\Activity;
+use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Services\ActivityImageService;
@@ -15,11 +15,11 @@ use Illuminate\Http\Request;
  * audience (programs and year levels), images and QR code. $extra adds page-specific fields
  * (e.g. qr_generated, my_status, countdown).
  *
- * @mixin Activity
+ * @mixin ActivitySchedule
  */
 class ActivityResource extends Resource
 {
-    public function __construct(Activity $activity, private array $extra = [])
+    public function __construct(ActivitySchedule $activity, private array $extra = [])
     {
         parent::__construct($activity);
     }
@@ -30,11 +30,16 @@ class ActivityResource extends Resource
 
         return [
             'id' => $this->resource->getRouteKey(),
+            // the activity it is a schedule of (with its reference number), and its own number in it
+            'series_id' => $this->series?->getRouteKey(),
+            'reference_no' => $this->reference_no,
+            'schedule_no' => $this->schedule_no,
+            'schedule_title' => $this->schedule_title,
             'title' => $this->title,
             'description' => $this->description,
             'organizer_id' => $this->organizer_id,
             // whether the signed-in user may edit, archive or change the status of it (others only view it)
-            'can_manage' => $request->user() !== null && Activity::canBeManagedBy($this->resource, $request->user()),
+            'can_manage' => $request->user() !== null && ActivitySchedule::canBeManagedBy($this->resource, $request->user()),
             'organizer' => $this->relationLoaded('organizer') && $this->organizer
                 ? ['id' => $this->organizer->id, 'name' => $this->organizer->name, 'email' => $this->organizer->email, 'role' => $this->organizer->primaryRoleName(), 'color' => $this->organizer->displayColor()]
                 : null,
@@ -49,17 +54,16 @@ class ActivityResource extends Resource
             // the QR code of the day that applies now; each day's is in `schedule` (staff only)
             'qr_code' => $this->qr_code,
             'status' => $this->status,
-            'archived' => $this->archived_at !== null,
-            'archived_at' => Present::date($this->archived_at),
+            'archived' => $this->resource->isArchived(),
+            'archived_at' => Present::date($this->series?->archived_at),
             // who it is for; with separate_audiences each day has its own (in `schedule`), and these are all of them together
             'separate_audiences' => $this->resource->dayCount() > 1 && $this->resource->hasSeparateAudiences(),
             'program_scope' => $audience['scope'],
             'program_ids' => $audience['program_ids'],
             'programs' => ProgramResource::many($this->resource->audiencePrograms()),
             'year_levels' => $audience['year_levels'],
-            // registration (Time In) opens this many minutes before each start; later than late_after_minutes after it is late
-            'registration_minutes' => $this->resource->registrationMinutes(),
-            'late_after_minutes' => Attendance::LATE_AFTER_MINUTES,
+            // from the start a Time In is late, for this many minutes; then it is closed: absent (when it opens: each day's, in `schedule`)
+            'late_minutes' => Attendance::LATE_MINUTES,
             'poster_url' => ActivityImageService::url($this->resource, 'poster'),
             'venue_photo_url' => ActivityImageService::url($this->resource, 'venue'),
             // raw values for forms (datetime-local inputs) and client-side countdowns
@@ -89,7 +93,12 @@ class ActivityResource extends Resource
                 'end_display' => Present::date($day->ends_at, 'g:i A'),
                 'start_iso' => $day->starts_at->toIso8601String(),
                 'end_iso' => $day->ends_at->toIso8601String(),
-                'opens_iso' => $this->resource->opensAt($day)->toIso8601String(),
+                // registration (Time In) opens this many minutes before its start
+                'registration_minutes' => $day->registrationMinutes(),
+                'opens_iso' => $day->opensAt()->toIso8601String(),
+                'opens_display' => Present::date($day->opensAt(), 'g:i A'),
+                'time_in_closes_iso' => $day->timeInClosesAt()->toIso8601String(),
+                'time_in_closes_display' => Present::date($day->timeInClosesAt(), 'g:i A'),
                 'qr_code' => $day->qr_code,
                 'status' => $day->status,
                 ...$this->dayAudience($day),
@@ -106,7 +115,7 @@ class ActivityResource extends Resource
     }
 
     /** Who the day is for (its own participants, or the activity's). */
-    private function dayAudience(ActivitySchedule $day): array
+    private function dayAudience(ActivityDay $day): array
     {
         $audience = $this->resource->audienceOf($day);
 

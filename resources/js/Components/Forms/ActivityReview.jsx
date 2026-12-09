@@ -8,7 +8,7 @@ import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
-import { LATE_AFTER_MINUTES, datesOf, dayTitle, sessionName, shortTime, slotOf } from '@/utils/schedule';
+import { LATE_MINUTES, datesOf, dayTitle, sessionName, shortTime, slotOf } from '@/utils/schedule';
 
 /** More days than this: the rest are behind "Show all". */
 const LISTED = 10;
@@ -107,7 +107,7 @@ function Place({ place, days, collapsible }) {
 /**
  * The activity form's last step: everything entered in the steps before, to check before saving.
  *
- * data: the form's values; days: the schedule [{ date, session, startTime, endTime }];
+ * data: the form's values; days: the schedule [{ date, session, startTime, endTime, registrationMinutes }];
  * describeAudience(day): who can attend, in words (a day's, or the activity's when they are the same every day);
  * placeOf(slot): a day's place, or null when every day is held at the same one (then it is in data);
  * onEdit(step): back to that step (1 to 3).
@@ -137,24 +137,23 @@ export default function ActivityReview({ data, days, describeAudience, placeOf =
     return (
         <Stack id="activityReview" spacing={2}>
             <Box>
-                <Typography sx={{ fontWeight: 600 }}>Review the activity</Typography>
+                <Typography sx={{ fontWeight: 600 }}>Review the schedule</Typography>
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                     Check that everything is correct. Nothing is saved yet.
                 </Typography>
             </Box>
 
             <Box sx={twoColumns()}>
-                <Section title="Activity Details" onEdit={() => onEdit(1)}>
-                    <Item label="Activity Title">{data.title}</Item>
+                <Section title="Schedule Details" onEdit={() => onEdit(1)}>
+                    <Item label="Schedule Title">{data.schedule_title}</Item>
                     <Item label="Description">{description.replace(/<[^>]*>|&nbsp;/g, '').trim() && <RichText value={description} />}</Item>
                     <Item label="Poster">{hasPicture(data, 'poster') && <Picture source={data} field="poster" alt="Poster" />}</Item>
                 </Section>
 
                 <Section title="Schedule & Participants" onEdit={() => onEdit(2)}>
                     {!separateAudiences && <Item label="Participants">{describeAudience({ date: null })}</Item>}
-                    <Item label="Registration (Time In)">
-                        Opens {data.registration_minutes} minutes before the start. Late after {LATE_AFTER_MINUTES} minutes.
-                    </Item>
+                    <Item label="Late">From the start up to {LATE_MINUTES} minutes after it</Item>
+                    <Item label="Absent">No Time In within {LATE_MINUTES} minutes after the start</Item>
                     {listed.map((date, index) => (
                         <Box key={date} sx={index ? { borderTop: 1, borderColor: 'divider', pt: 2 } : undefined}>
                             <Typography sx={{ fontWeight: 600, fontSize: '0.9rem', mb: 0.5 }}>
@@ -172,6 +171,9 @@ export default function ActivityReview({ data, days, describeAudience, placeOf =
                                         <Typography variant="body2">
                                             {sessionName(day, days) && `${sessionName(day, days)}: `}
                                             {day.startTime && day.endTime && `${shortTime(day.startTime)} – ${shortTime(day.endTime)}`}
+                                        </Typography>
+                                        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                                            Registration opens {day.registrationMinutes} minutes before
                                         </Typography>
                                         {separateAudiences && (
                                             <Typography variant="body2" sx={{ color: 'text.secondary' }}>

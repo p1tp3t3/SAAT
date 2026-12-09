@@ -6,6 +6,9 @@
 
 @section('content')
 <table class="meta">
+    <tr><td class="muted">Reference no.</td><td>{{ $activity->reference_no }}</td></tr>
+    <tr><td class="muted">Schedule</td><td>{{ $activity->schedule_title }}</td></tr>
+    <tr><td class="muted">Schedule no.</td><td>{{ $activity->schedule_no }}</td></tr>
     <tr><td class="muted">Organizer</td><td>{{ $activity->organizer?->name ?? '—' }}</td></tr>
     <tr><td class="muted">When</td><td>{{ $days->first()?->date->format('M d, Y') }}{{ $dateCount > 1 ? ' - '.$days->last()->date->format('M d, Y').' ('.$dateCount.' days)' : '' }}</td></tr>
     <tr><td class="muted">Open to</td><td>{{ $audience }}</td></tr>

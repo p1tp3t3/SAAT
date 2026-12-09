@@ -1,6 +1,6 @@
 /**
  * Helpers for the rolling average analyses the server sends (AttendanceAnalysisService, RollingAverageResource):
- * [{ user_id, rolling_attendance, weighted_rolling_average, trend, below_threshold, threshold, activities_analyzed, ... }].
+ * [{ user_id, rolling_attendance, trend, below_threshold, threshold, activities_analyzed, ... }].
  */
 
 /** Average rolling (moving) average attendance (0-100), or null. */

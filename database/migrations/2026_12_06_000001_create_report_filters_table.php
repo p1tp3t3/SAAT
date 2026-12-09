@@ -17,7 +17,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
             $table->string('name', 100)->nullable();
-            // attendance | activities | students
+            // attendance | activities | students | analytics, an administrator's: users | logs
             $table->string('type', 20);
             // dates | term
             $table->string('period', 10);

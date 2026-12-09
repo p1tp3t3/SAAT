@@ -24,7 +24,7 @@ export default function SchoolYearTable({ list, onEdit }) {
                     label: '2nd Semester',
                     render: (year) => <StackedCell primary={year.second?.dates ?? '—'} secondary={year.second ? `${year.second.enrolled} enrolled` : null} />,
                 },
-                { key: 'enrolled', label: 'Enrollments', align: 'center' },
+                { key: 'enrolled', label: 'Enrollments' },
                 {
                     key: 'phase',
                     label: 'Status',
@@ -35,7 +35,6 @@ export default function SchoolYearTable({ list, onEdit }) {
                 {
                     key: 'actions',
                     label: 'Actions',
-                    align: 'right',
                     render: (year) => <RowActions actions={[{ label: 'Edit semester dates', icon: 'pencil', onClick: () => onEdit(year), hidden: !year.editable }]} />,
                 },
             ]}

@@ -2,7 +2,7 @@
 
 namespace App\Events;
 
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Support\KioskLink;
 use Illuminate\Broadcasting\Channel;
@@ -20,7 +20,7 @@ class AttendanceEvent implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets;
 
-    public function __construct(public Activity $activity, public Attendance $attendance, public string $mode) {}
+    public function __construct(public ActivitySchedule $activity, public Attendance $attendance, public string $mode) {}
 
     /**
      * activities.{the activity's route key}: for staff who can see the activity (routes/channels.php); and the

@@ -3,7 +3,7 @@
 namespace App\Http\Resources\Modules\Shared;
 
 use App\Http\Resources\Resource;
-use App\Models\Activity;
+use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Support\Present;
 use Illuminate\Http\Request;
@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 /**
  * An activity on the conflict-aware schedule calendar: title, start, end and status.
  *
- * @mixin Activity
+ * @mixin ActivitySchedule
  */
 class ScheduleActivityResource extends Resource
 {
@@ -27,13 +27,14 @@ class ScheduleActivityResource extends Resource
     }
 
     /** One day of the activity, as a calendar entry. */
-    public static function day(Activity $activity, ActivitySchedule $day): array
+    public static function day(ActivitySchedule $activity, ActivityDay $day): array
     {
         $audience = $activity->audienceOf($day);
 
         return [
             'id' => $activity->getRouteKey(),
             'title' => $activity->title,
+            'schedule_title' => $activity->schedule_title,
             'start' => Present::date($day->starts_at, 'Y-m-d\TH:i'),
             'end' => Present::date($day->ends_at, 'Y-m-d\TH:i'),
             'date' => $day->dateString(),

@@ -6,12 +6,8 @@ import { DEFAULT_CENTER, DEFAULT_CENTER_LABEL, GeofencePicker, MAX_RADIUS, MIN_R
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import FormControl from '@mui/material/FormControl';
-import FormControlLabel from '@mui/material/FormControlLabel';
 import FormHelperText from '@mui/material/FormHelperText';
 import FormLabel from '@mui/material/FormLabel';
-import Radio from '@mui/material/Radio';
-import RadioGroup from '@mui/material/RadioGroup';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Stack from '@mui/material/Stack';
@@ -19,7 +15,6 @@ import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
-import { LATE_AFTER_MINUTES, REGISTRATION_MINUTES } from '@/utils/schedule';
 
 /** Field groups shared by the activity wizard (modals, edit page) and the full-page create form. */
 
@@ -45,11 +40,19 @@ const tinted = (color) => (theme) => ({
     bgcolor: alpha(theme.palette[color].main, theme.palette.mode === 'dark' ? 0.12 : 0.06),
 });
 
-/** Title and description (where it is held is set per day, with PlaceFields). */
+/** A schedule's title and description (where it is held is set per day, with PlaceFields). */
 export function ActivityDetailsFields({ data, setData, errors = {} }) {
     return (
         <>
-            <TextInput id="activityTitle" label="Activity Title" required value={data.title} onChange={(event) => setData('title', event.target.value)} error={errors.title} />
+            <TextInput
+                id="activityScheduleTitle"
+                label="Schedule Title"
+                required
+                placeholder="e.g. Batch 1, First Semester"
+                value={data.schedule_title}
+                onChange={(event) => setData('schedule_title', event.target.value)}
+                error={errors.schedule_title}
+            />
             <RichTextEditor
                 id="activityDescription"
                 label="Description"
@@ -188,36 +191,6 @@ export function AudienceFields({ data, setData, programs, errors = {}, programEr
                 />
                 {(errors.year_levels || errors['year_levels.0']) && <FormHelperText error>{errors.year_levels || errors['year_levels.0']}</FormHelperText>}
             </Box>
-        </Box>
-    );
-}
-
-/** When registration (Time In) opens: 15 or 30 minutes before each start. Late is always 15 minutes after it. */
-export function RegistrationField({ value, onChange, error }) {
-    const busy = useFormBusy();
-
-    return (
-        <Box sx={{ border: 1, borderColor: error ? 'error.main' : 'divider', borderRadius: '5px', p: 2 }}>
-            <FormControl disabled={busy} error={Boolean(error)}>
-                <FormLabel id="activityRegistrationLabel" sx={{ fontWeight: 600, fontSize: '0.95rem', color: 'text.primary' }}>
-                    Registration (Time In) opens
-                </FormLabel>
-                <RadioGroup
-                    row
-                    aria-labelledby="activityRegistrationLabel"
-                    name="registration_minutes"
-                    value={Number(value)}
-                    onChange={(event) => onChange(Number(event.target.value))}
-                >
-                    {REGISTRATION_MINUTES.map((minutes) => (
-                        <FormControlLabel key={minutes} value={minutes} control={<Radio size="small" />} label={`${minutes} minutes before`} />
-                    ))}
-                </RadioGroup>
-                {error && <FormHelperText sx={{ mx: 0 }}>{error}</FormHelperText>}
-            </FormControl>
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                Students who time in more than {LATE_AFTER_MINUTES} minutes after the start are marked late.
-            </Typography>
         </Box>
     );
 }

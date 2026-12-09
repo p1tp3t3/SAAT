@@ -1,9 +1,6 @@
+import AnchorMenu from '@/Components/Modals/AnchorMenu';
 import Button from '@mui/material/Button';
-import ListItemText from '@mui/material/ListItemText';
-import Menu from '@mui/material/Menu';
-import MenuItem from '@mui/material/MenuItem';
 import { ChevronDown, Navigation } from 'lucide-react';
-import { useState } from 'react';
 
 /** How to get there (Google Maps' travelmode values). */
 const MODES = [
@@ -35,43 +32,19 @@ export function directionsUrl({ origin, destination, mode = 'walking' }) {
  * from `origin` ({ lat, lng }, optional: the participant's location) to `destination` ({ lat, lng }, the venue).
  */
 export default function DirectionsButton({ origin, destination, size = 'small', variant = 'outlined', fullWidth, sx }) {
-    const [anchor, setAnchor] = useState(null);
-
     if (!point(destination)) return null;
 
-    const open = (mode) => {
-        setAnchor(null);
-        window.open(directionsUrl({ origin, destination, mode }), '_blank', 'noopener,noreferrer');
-    };
-
     return (
-        <>
-            <Button
-                variant={variant}
-                size={size}
-                fullWidth={fullWidth}
-                onClick={(event) => setAnchor(event.currentTarget)}
-                startIcon={<Navigation size={16} />}
-                endIcon={<ChevronDown size={16} />}
-                aria-haspopup="menu"
-                aria-expanded={Boolean(anchor)}
-                sx={sx}
-            >
-                Directions
-            </Button>
-            <Menu
-                anchorEl={anchor}
-                open={Boolean(anchor)}
-                onClose={() => setAnchor(null)}
-                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-            >
-                {MODES.map(({ mode, label }) => (
-                    <MenuItem key={mode} onClick={() => open(mode)}>
-                        <ListItemText primary={label} />
-                    </MenuItem>
-                ))}
-            </Menu>
-        </>
+        <AnchorMenu
+            trigger={
+                <Button variant={variant} size={size} fullWidth={fullWidth} startIcon={<Navigation size={16} />} endIcon={<ChevronDown size={16} />} sx={sx}>
+                    Directions
+                </Button>
+            }
+            items={MODES.map(({ mode, label }) => ({
+                label,
+                onClick: () => window.open(directionsUrl({ origin, destination, mode }), '_blank', 'noopener,noreferrer'),
+            }))}
+        />
     );
 }

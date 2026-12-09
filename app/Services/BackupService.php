@@ -15,8 +15,8 @@ use ZipArchive;
  * the web), holding
  *   database.sql  the whole MySQL database: each table's structure and rows (written here in PHP, so it works
  *                 without the mysqldump tool); import it with `mysql <database> < database.sql`
- *   storage/      the uploaded files: storage/app/private (attendance photos, imports) and storage/app/public
- *                 (posters, venue photos, profile pictures)
+ *   storage/      the uploaded files: storage/app/private (activities/: each activity's pictures and
+ *                 attendance photos; profiles/: profile pictures) and storage/app/public
  *   backup.json   when and by whom it was made, and what it holds
  */
 class BackupService

@@ -16,7 +16,7 @@ import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { alpha } from '@mui/material/styles';
 import { useEffect, useMemo, useState } from 'react';
-import { datesOf, dayTitle } from '@/utils/schedule';
+import { DEFAULT_REGISTRATION_MINUTES, datesOf, dayTitle } from '@/utils/schedule';
 
 /** An activity runs on at most this many days (the server's ActivityRequest::MAX_DAYS). */
 export const MAX_DAYS = 31;
@@ -118,14 +118,20 @@ const longDate = (date) => new Date(`${date}T00:00:00`).toLocaleDateString(undef
 const dayName = (date) => new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: '2-digit' });
 
 /**
- * The schedule from an activity (its days) or empty: { multi, from, to, days: [{ date, session, startTime, endTime }] }
- * (session: the time slot of the date, 1 unless it has several).
+ * The schedule from an activity (its days) or empty: { multi, from, to, days: [{ date, session, startTime, endTime, registrationMinutes }] }
+ * (session: the time slot of the date, 1 unless it has several; registrationMinutes: Time In opens this long before).
  * Several days: the days it runs, every date from the first to the last.
  */
 export function initialSchedule(activity) {
-    const days = (activity?.schedule ?? []).map((day) => ({ date: day.date, session: day.session ?? 1, startTime: day.start_time, endTime: day.end_time }));
+    const days = (activity?.schedule ?? []).map((day) => ({
+        date: day.date,
+        session: day.session ?? 1,
+        startTime: day.start_time,
+        endTime: day.end_time,
+        registrationMinutes: day.registration_minutes ?? DEFAULT_REGISTRATION_MINUTES,
+    }));
     if (!days.length && activity?.start_date) {
-        days.push({ date: activity.start_date.slice(0, 10), session: 1, startTime: activity.start_date.slice(11, 16), endTime: (activity.end_date ?? '').slice(11, 16) });
+        days.push({ ...emptyDay(activity.start_date.slice(0, 10)), startTime: activity.start_date.slice(11, 16), endTime: (activity.end_date ?? '').slice(11, 16) });
     }
     const from = days[0]?.date ?? '';
     const to = days[days.length - 1]?.date ?? '';
@@ -138,11 +144,17 @@ export function initialSchedule(activity) {
     };
 }
 
-const emptyDay = (date = '') => ({ date, session: 1, startTime: '', endTime: '' });
+const emptyDay = (date = '') => ({ date, session: 1, startTime: '', endTime: '', registrationMinutes: DEFAULT_REGISTRATION_MINUTES });
 
-/** The days it is held on (what is sent to the server: schedule[i][date|session|start_time|end_time]). */
+/** The days it is held on (what is sent to the server: schedule[i][date|session|start_time|end_time|registration_minutes]). */
 export function scheduleDaysPayload(schedule) {
-    return heldDays(schedule).map((day) => ({ date: day.date, session: day.session, start_time: day.startTime, end_time: day.endTime }));
+    return heldDays(schedule).map((day) => ({
+        date: day.date,
+        session: day.session,
+        start_time: day.startTime,
+        end_time: day.endTime,
+        registration_minutes: day.registrationMinutes,
+    }));
 }
 
 /**
@@ -236,7 +248,7 @@ export function addSession(days, date) {
     } else if (timed && last.endTime < '23:00') {
         times = [last.endTime, addMinutes(last.endTime, minutesBetween(last.startTime, last.endTime))];
     }
-    const added = { date, session: Math.max(...same.map((day) => Number(day.session))) + 1, startTime: times[0], endTime: times[1] };
+    const added = { date, session: Math.max(...same.map((day) => Number(day.session))) + 1, startTime: times[0], endTime: times[1], registrationMinutes: last.registrationMinutes };
     const at = days.indexOf(same[same.length - 1]);
 
     return [...days.slice(0, at + 1).map((day) => (overNoon && day === last ? { ...day, endTime: '12:00' } : day)), added, ...days.slice(at + 1)];
@@ -246,7 +258,7 @@ export function addSession(days, date) {
  * Month calendar + the schedule: one day (date, start, end) or several days (first and last date, then every
  * date with its own times). A date can have several time slots ("Add another time"), each its own Time In and Time Out,
  * e.g. for different participants (ScheduleDays: openDate, onOpenDate, onCopy and participants are passed on to it).
- * children: what is shown under the days (the registration time); options: above them (the participants).
+ * children: what is shown under the days (a note); options: above them (the participants).
  * value: { multi, from, to, days: [{ date, session, startTime, endTime }] }; onChange receives the next value.
  * status: result of scheduleDaysStatus() or a forced message { tone, text }; errors: server messages for the schedule.
  * scheduleActivities puts a dot on days that have other activities (listed under the calendar, and in the day's tooltip); with `audience` ({ programIds, yearLevels }), a

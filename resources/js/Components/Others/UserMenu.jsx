@@ -14,10 +14,17 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-/** Profile picture: the user's photo (avatar_url), or a person icon in a main-blue circle. */
+/** The picture shown when a user has no profile picture. */
+export const DEFAULT_AVATAR = '/images/default-profile.png';
+
+/** Profile picture: the user's photo (avatar_url), or the default profile picture. */
 export function UserAvatar({ user, size = 36 }) {
     return (
-        <Avatar src={user?.avatar_url ?? undefined} alt={user?.name ?? 'Profile'} sx={{ width: size, height: size, bgcolor: 'primary.main', color: 'primary.contrastText' }}>
+        <Avatar
+            src={user?.avatar_url ?? DEFAULT_AVATAR}
+            alt={user?.name ?? 'Profile'}
+            sx={{ width: size, height: size, bgcolor: user?.avatar_url ? 'primary.main' : 'transparent', color: 'primary.contrastText' }}
+        >
             <Icon name="user" className={size >= 40 ? 'h-6 w-6' : 'h-5 w-5'} />
         </Avatar>
     );

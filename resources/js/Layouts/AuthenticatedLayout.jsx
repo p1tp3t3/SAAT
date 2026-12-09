@@ -17,7 +17,7 @@ import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 
 function navFor(user) {
-    // administrators run the system (accounts, programs, security, maintenance and logs) and the activities
+    // administrators run the system (accounts, programs, maintenance and logs) and the activities
     if (user.is_admin) {
         return [
             { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
@@ -42,7 +42,7 @@ function navFor(user) {
                     { key: 'backups', label: 'Backups', href: route('admin.backups.index'), active: route().current('admin.backups.*') },
                 ],
             },
-            // the system's reports: users, security and the logs (attendance and activities are the activity organizers')
+            // the system's reports: users and the activity logs (attendance and activities are the activity organizers')
             {
                 key: 'reports',
                 label: 'Reports',

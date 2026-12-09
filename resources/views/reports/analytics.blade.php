@@ -28,7 +28,6 @@
             <th>Program</th>
             <th>Year Level</th>
             <th class="right">Rolling Avg</th>
-            <th class="right">Weighted Avg</th>
             <th>Trend</th>
             <th class="right">Absences in a Row</th>
             <th>Reason</th>
@@ -43,13 +42,12 @@
                 <td>{{ $row['program'] }}</td>
                 <td>{{ $row['year_level'] }}</td>
                 <td class="right flag">{{ $row['rolling'] }}</td>
-                <td class="right">{{ $row['weighted'] }}</td>
                 <td>{{ $row['trend'] }}</td>
                 <td class="right">{{ $row['absences'] }}</td>
                 <td>{{ $row['reason'] }}</td>
             </tr>
         @empty
-            <tr><td colspan="10">No student is below the threshold in this period.</td></tr>
+            <tr><td colspan="9">No student is below the threshold in this period.</td></tr>
         @endforelse
     </tbody>
 </table>
@@ -64,7 +62,6 @@
             <th>Program</th>
             <th>Year Level</th>
             <th class="right">Rolling Avg</th>
-            <th class="right">Weighted Avg</th>
             <th class="right">Absences in a Row</th>
         </tr>
     </thead>
@@ -77,11 +74,10 @@
                 <td>{{ $row['program'] }}</td>
                 <td>{{ $row['year_level'] }}</td>
                 <td class="right">{{ $row['rolling'] }}</td>
-                <td class="right">{{ $row['weighted'] }}</td>
                 <td class="right">{{ $row['absences'] }}</td>
             </tr>
         @empty
-            <tr><td colspan="8">No student at or above the threshold has declining participation in this period.</td></tr>
+            <tr><td colspan="7">No student at or above the threshold has declining participation in this period.</td></tr>
         @endforelse
     </tbody>
 </table>
@@ -98,7 +94,6 @@
             <th class="right">Activities</th>
             <th class="right">Attended</th>
             <th class="right">Rolling Avg</th>
-            <th class="right">Weighted Avg</th>
             <th>Trend</th>
             <th>Confidence</th>
         </tr>
@@ -114,18 +109,17 @@
                 <td class="right">{{ $row['analyzed'] }}</td>
                 <td class="right">{{ $row['attended'] }}</td>
                 <td class="right {{ $row['below'] ? 'flag' : '' }}">{{ $row['rolling'] }}</td>
-                <td class="right">{{ $row['weighted'] }}</td>
                 <td>{{ $row['trend'] }}</td>
                 <td>{{ $row['confidence'] }}</td>
             </tr>
         @empty
-            <tr><td colspan="11">No students had an ended activity day in this period.</td></tr>
+            <tr><td colspan="10">No students had an ended activity day in this period.</td></tr>
         @endforelse
     </tbody>
 </table>
 <p class="note">
     Rolling Avg: the moving average of each student's last {{ $window }} activity days in the period (late counts as attended; a missed day counts as absent).
-    Weighted Avg gives the more recent days more weight. Trend compares the newer half of those days with the older half. Marked * below {{ round($threshold) }}%.
+    Trend compares the newer half of those days with the older half. Marked * below {{ round($threshold) }}%.
     This is an analysis of attendance already recorded, not a prediction.
 </p>
 @endsection

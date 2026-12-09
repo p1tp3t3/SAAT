@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Modules\Shared;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Modules\Shared\EnrollmentHistoryResource;
 use App\Http\Resources\Modules\Shared\RollingAverageResource;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Enrollment;
 use App\Models\User;
@@ -56,13 +56,13 @@ class StudentProfileController extends Controller
             // Attendance Log: every check-in the student made (Time In / Time Out at an activity), newest first (every viewer)
             'attendanceLog' => AttendanceLog::forUser($user),
             // Analytics: activity organizers and program heads only
-            'analytics' => self::seesAnalytics($viewer) ? $this->analytics($user, $stats, $analyses) : null,
+            'analytics' => self::seesAnalytics($viewer) ? $this->analytics($user, $stats, $analyses, $analytics) : null,
             'accountUrl' => $viewer->hasRole('Administrator') ? route('admin.users.show', $user) : null,
         ]);
     }
 
     /** The Analytics tab: attendance numbers, and the rolling average analysis step by step. */
-    private function analytics(User $user, array $stats, AttendanceAnalysisService $analyses): array
+    private function analytics(User $user, array $stats, AttendanceAnalysisService $analyses, AttendanceAnalyticsService $analytics): array
     {
         $analysis = $analyses->analyzeUser($user->fresh()->load(['program', 'userProgram', 'currentEnrollment', 'attendances.activity']));
 
@@ -73,6 +73,19 @@ class StudentProfileController extends Controller
                 'missed' => $stats['missed'],
                 'attendance_rate' => $stats['attendance_rate'],
             ],
+            // what the numbers count: each day, attended or missed
+            'days' => $analytics->participantDays($user)->map(fn (array $item) => [
+                'id' => $item['activity']->id.'|'.$item['day']->slot(),
+                'activity' => $item['activity']->title,
+                'reference_no' => $item['activity']->fullReference(),
+                'date' => Present::date($item['day']->date),
+                'date_iso' => $item['day']->starts_at->toIso8601String(),
+                'day' => $item['activity']->dayCount() > 1 ? $item['activity']->dayName($item['day']) : null,
+                'time_in' => Present::date($item['record']?->check_in_time, 'g:i A'),
+                'time_in_iso' => $item['record']?->check_in_time?->toIso8601String(),
+                'time_out' => Present::date($item['record']?->check_out_time, 'g:i A'),
+                'status' => $item['record']?->status ?? 'absent',
+            ]),
             'analysis' => RollingAverageResource::one($analysis),
             // the activities the rolling average used, oldest first
             'analysisWindow' => $analysis['window'],
@@ -106,7 +119,7 @@ class StudentProfileController extends Controller
     /** An activity organizer: a student one of their activities is open to. */
     private static function organizerSees(User $organizer, User $student): bool
     {
-        return Activity::availableTo($student)->where('organizer_id', $organizer->id)->exists();
+        return ActivitySchedule::availableTo($student)->organizedBy($organizer->id)->exists();
     }
 
     /** A program head: a student of a program they head. */

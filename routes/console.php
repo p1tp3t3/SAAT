@@ -1,6 +1,9 @@
 <?php
 
+use App\Models\User;
 use App\Services\SchoolYearService;
+use App\Support\ActivityFiles;
+use App\Support\ActivityTables;
 use App\Support\AdminLogin;
 use App\Support\Maintenance;
 use App\Support\Notifications;
@@ -10,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 // The administrators' sign-in page (/admin/login/{password}): sets its key, kept hashed in .env (ADMIN_LOGIN_PASSWORD).
@@ -71,6 +75,14 @@ $addReportFilterRole = function ($command): void {
         Schema::table('report_filters', fn ($table) => $table->unsignedTinyInteger('year_level')->nullable()->after('role'));
         $command->info('The report filters now have a year level (students).');
     }
+    // the Security & Logs report was replaced by the Activity Logs one: its saved filters make that (the sample ones are renamed)
+    if (Schema::hasTable('report_filters') && DB::table('report_filters')->where('type', 'security')->exists()) {
+        foreach (['Security - last 30 days' => 'Activity logs - last 30 days', "Students' sign-ins - this semester" => "Students' activity logs - this semester"] as $old => $new) {
+            DB::table('report_filters')->where('type', 'security')->where('name', $old)->update(['name' => $new]);
+        }
+        $changed = DB::table('report_filters')->where('type', 'security')->update(['type' => 'logs']);
+        $command->info("{$changed} saved Security & Logs report filter(s) now make the Activity Logs report.");
+    }
     // the students' confirmation that they are at the activity (ticked before submitting their attendance)
     if (Schema::hasTable('attendances') && ! Schema::hasColumn('attendances', 'agreed_at')) {
         Schema::table('attendances', function ($table) {
@@ -79,42 +91,26 @@ $addReportFilterRole = function ($command): void {
         });
         $command->info('The attendances now record when the student confirmed they are at the activity.');
     }
-    // a day of an activity can have its own participants (with activity_schedule_program and activity_schedule_year_level)
-    if (Schema::hasTable('activity_schedules') && ! Schema::hasColumn('activity_schedules', 'program_scope')) {
-        Schema::table('activity_schedules', fn ($table) => $table->string('program_scope', 16)->nullable()->after('reminded_at'));
-        $command->info('The days of an activity can now have their own participants.');
+    // (check-in always verifies the location)
+    if (Schema::hasTable('attendances') && Schema::hasColumn('attendances', 'verification_method')) {
+        Schema::table('attendances', fn ($table) => $table->dropColumn('verification_method'));
+        $command->info('The verification method of the attendances was removed.');
     }
-    // how long before the start registration (Time In) opens
-    if (Schema::hasTable('activities') && ! Schema::hasColumn('activities', 'registration_minutes')) {
-        Schema::table('activities', fn ($table) => $table->unsignedTinyInteger('registration_minutes')->default(30)->after('year_levels'));
-        $command->info('The activities now have a registration time (15 or 30 minutes before the start).');
+    // the activities, their schedules and days
+    ActivityTables::update($command);
+    // the profile pictures: from avatars to profiles
+    $disk = Storage::disk('local');
+    $pictures = collect($disk->files(User::OLD_AVATAR_DIRECTORY))
+        ->filter(fn (string $path) => $disk->move($path, User::AVATAR_DIRECTORY.'/'.basename($path)))->count();
+    if ($pictures > 0) {
+        $command->info("{$pictures} profile picture(s) moved to storage/app/private/profiles.");
     }
-    // a date of an activity can have several time slots (sessions), each with its own attendance (the new unique index is
-    // made before the old one goes: the foreign keys need one that starts with activity_id)
-    if (Schema::hasTable('activity_schedules') && ! Schema::hasColumn('activity_schedules', 'session')) {
-        Schema::table('activity_schedules', fn ($table) => $table->unsignedTinyInteger('session')->default(1)->after('date'));
-        $command->info('The days of an activity can now have several time slots.');
+    if ($disk->directoryExists(User::OLD_AVATAR_DIRECTORY) && $disk->allFiles(User::OLD_AVATAR_DIRECTORY) === []) {
+        $disk->deleteDirectory(User::OLD_AVATAR_DIRECTORY);
     }
-    if (Schema::hasTable('attendances') && ! Schema::hasColumn('attendances', 'session')) {
-        Schema::table('attendances', fn ($table) => $table->unsignedTinyInteger('session')->default(1)->after('attendance_date'));
-        $command->info('The attendances now record which time slot of the day they are for.');
-    }
-    foreach ([
-        'activity_schedules' => ['activity_id', 'date', 'session'],
-        'attendances' => ['activity_id', 'user_id', 'attendance_date', 'session'],
-    ] as $name => $columns) {
-        if (! Schema::hasTable($name)) {
-            continue;
-        }
-        if (! Schema::hasIndex($name, $columns, 'unique')) {
-            Schema::table($name, fn ($table) => $table->unique($columns, $name === 'attendances' ? 'attendances_activity_user_session_unique' : null));
-        }
-        // (the old one: a single slot per day)
-        foreach (Schema::getIndexes($name) as $index) {
-            if ($index['unique'] && $index['columns'] === array_slice($columns, 0, -1)) {
-                Schema::table($name, fn ($table) => $table->dropUnique($index['name']));
-            }
-        }
+    // the activities' pictures and check-in photos, each in its activity's folder
+    if (Schema::hasTable('attendances') && ($moved = ActivityFiles::organize()) > 0) {
+        $command->info("{$moved} photo(s) moved to the folder of their activity (storage/app/private/activities).");
     }
 };
 
@@ -158,7 +154,9 @@ Artisan::command('migrate:adopt-clean', function () use ($rebuildOldNotification
         ->sort()
         ->values();
     $recorded = DB::table('migrations')->pluck('migration');
-    if ($recorded->diff(collect(File::files(database_path('migrations')))->map(fn ($file) => $file->getFilenameWithoutExtension()))->isEmpty()) {
+    $known = collect(File::files(database_path('migrations')))->map(fn ($file) => $file->getFilenameWithoutExtension())->merge(ActivityTables::OLD_MIGRATIONS);
+    if ($recorded->diff($known)->isEmpty()) {
+        ActivityTables::rename($this);
         $rebuildOldNotificationsTable($this);
         // and the migrations newer than the clean ones (e.g. report_filters)
         $this->call('migrate', ['--force' => true]);
@@ -175,6 +173,7 @@ Artisan::command('migrate:adopt-clean', function () use ($rebuildOldNotification
         DB::table('migrations')->delete();
         DB::table('migrations')->insert($clean->map(fn ($name) => ['migration' => $name, 'batch' => 1])->all());
     });
+    ActivityTables::rename($this);
 
     $rebuildOldNotificationsTable($this);
 

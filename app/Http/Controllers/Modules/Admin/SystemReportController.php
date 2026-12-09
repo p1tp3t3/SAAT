@@ -3,11 +3,11 @@
 namespace App\Http\Controllers\Modules\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\Modules\Admin\ActivityLogResource;
 use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\UserResource;
 use App\Models\Program;
 use App\Models\ReportFilter;
+use App\Models\User;
 use App\Services\SystemReportService;
 use App\Support\TermFilter;
 use Illuminate\Http\Request;
@@ -15,12 +15,9 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * The administrators' Reports (they run the system: accounts, security and the logs; attendance and activities are the
- * activity organizers'). Both pages take the report filter (App\Support\TermFilter: a school year / semester, or a date
- * range) and show what happened in that period (App\Services\SystemReportService); Generate Report makes their PDFs.
- * - Users: the accounts (by role, active or not, students by program) and those created in the period
- * - Security & Logs: sign-ins, failed and refused sign-ins, lockouts, the log entries by category, and the security
- *   events
+ * The administrators' Users report: the accounts (by role, active or not, students by program) and those created in the
+ * period of the report filter (App\Support\TermFilter: a school year / semester, or a date range). Their other report is
+ * the activity log (ActivityLogController); Generate Report makes the PDFs of both (App\Services\SystemReportService).
  */
 class SystemReportController extends Controller
 {
@@ -35,21 +32,10 @@ class SystemReportController extends Controller
         return Inertia::render('Admin/Reports/Users', [
             ...$report,
             'newAccounts' => UserResource::many($report['newAccounts']),
-            'periodLabel' => $term->label(),
-            ...$this->filterProps($role, $programId, $yearLevel),
-            ...$term->props(),
-        ]);
-    }
-
-    public function security(Request $request): Response
-    {
-        $term = TermFilter::fromRequest($request);
-        [$role, $programId, $yearLevel] = SystemReportService::roleFilter($request);
-        $report = $this->reports->security($term->from(), $term->to(), $role, $programId, $yearLevel);
-
-        return Inertia::render('Admin/Reports/Security', [
-            ...$report,
-            'events' => ActivityLogResource::many($report['events']),
+            // the list of the Accounts, Active and Inactive cards: sent when one is clicked
+            'accounts' => Inertia::optional(fn () => UserResource::many(
+                SystemReportService::accounts(User::query(), $role, $programId, $yearLevel)->with(['roles', 'program', 'headedPrograms', 'profile'])->latest('created_at')->latest('id')->get()
+            )),
             'periodLabel' => $term->label(),
             ...$this->filterProps($role, $programId, $yearLevel),
             ...$term->props(),

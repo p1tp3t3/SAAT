@@ -1,35 +1,30 @@
-import DataTable from '@/Components/Lists/DataTable';
+import RowActions from '@/Components/Buttons/RowActions';
+import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
 import StatusChip from '@/Components/Others/StatusChip';
 import { pct } from '@/utils/format';
-import { Link } from '@inertiajs/react';
-import MuiLink from '@mui/material/Link';
 
 /**
- * Activities report.
+ * Activities report. Participants are counted once; the rate is of their check-ins on every day (shown under it for several days).
  */
-export default function ActivityReportTable({ list, empty, filter }) {
+export default function ActivityReportTable({ list, ...props }) {
     return (
         <DataTable
-            filter={filter}
             rows={list}
             searchPlaceholder="Search activities..."
-            empty={empty}
             columns={[
-                {
-                    key: 'title',
-                    label: 'Title',
-                    render: (activity) => (
-                        <MuiLink sx={{ fontWeight: 500 }} component={Link} href={route('admin.activities.show', activity.id)} underline="hover">
-                            {activity.title}
-                        </MuiLink>
-                    ),
-                },
+                { key: 'title', label: 'Title', render: (activity) => <StackedCell primary={activity.title} secondary={activity.reference_no} /> },
                 { key: 'organizer', label: 'Activity Organizer' },
                 { key: 'status', label: 'Status', render: (activity) => <StatusChip status={activity.status} /> },
-                { key: 'expected', label: 'Expected Participants', align: 'center' },
-                { key: 'attendances_count', label: 'Attendances', align: 'center' },
-                { key: 'rate', label: 'Rate', align: 'center', cellSx: { fontWeight: 600 }, render: (activity) => pct(activity.attendance_rate) },
+                { key: 'expected', label: 'No. of Expected Participants' },
+                { key: 'attendances_count', label: 'No. of Attended Participants' },
+                { key: 'rate', label: 'Rate', render: (activity) => <StackedCell primary={pct(activity.attendance_rate)} secondary={activity.check_ins} /> },
+                {
+                    key: 'actions',
+                    label: 'Actions',
+                    render: (activity) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('admin.activities.show', activity.id) }]} />,
+                },
             ]}
+            {...props}
         />
     );
 }

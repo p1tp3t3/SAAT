@@ -25,6 +25,7 @@ export default function Analytics({
             <PageMeta title="Reports - Analytics" />
             <PageHeader title="Reports - Analytics" subtitle={`Attendance analytics of ${programLabel(programs, selectedProgram)}`} />
             <ReportFilterBar
+                savedType="analytics"
                 {...term}
                 programs={programs.length > 1 ? programs : undefined}
                 selectedProgram={selectedProgram}

@@ -9,23 +9,25 @@ use App\Models\ReportFilter;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\ActivityLog;
-use App\Support\UserSessions;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
 /**
- * The administrators' reports (the Users and Security & Logs pages, and their PDFs from Generate Report), over a
+ * The administrators' reports (the Users and Activity Logs pages, and their PDFs from Generate Report), over a
  * period (either end may be open: everything) and for a role (the accounts of that role, and what they did), and for
  * program heads and students a program (the program heads heading it, its students).
  */
 class SystemReportService
 {
-    /** Sign-in problems (App\Http\Requests\Auth\LoginRequest, the Failed listener). */
-    public const SECURITY_ACTIONS = ['login.failed', 'login.refused', 'login.locked', 'login.blocked'];
-
     /** The most rows a list holds. */
     public const LIMIT = 500;
+
+    /** What the totals of the log count (logsOf). */
+    public const LOG_KINDS = ['changes', 'sign_ins', 'failed_sign_ins'];
+
+    /** The most log entries a report lists (a PDF of more takes over a minute to make). */
+    public const LOG_LIMIT = 1000;
 
     /**
      * The accounts (of a role): totals, by role, students by program, and the accounts created in the period (models,
@@ -73,35 +75,48 @@ class SystemReportService
     }
 
     /**
-     * Sign-ins and sign-in problems, the activity log by category and the security events (models, with user.roles)
-     * in the period.
+     * The activity log in the period: totals, by category, and the entries, newest first (models, with user.roles; the latest
+     * LOG_LIMIT).
      */
-    public function security(?Carbon $from, ?Carbon $to, ?string $role = null, ?int $programId = null, ?int $yearLevel = null): array
+    public function logs(?Carbon $from, ?Carbon $to, ?string $role = null, ?int $programId = null, ?int $yearLevel = null): array
     {
-        $logs = fn () => LogEntry::query()
-            // what the accounts of a role (and program) did
-            ->when($role, fn ($query) => $query->whereHas('user', fn ($users) => self::accounts($users, $role, $programId, $yearLevel)))
-            ->when($from, fn ($query, $from) => $query->where('created_at', '>=', $from))
-            ->when($to, fn ($query, $to) => $query->where('created_at', '<=', $to));
+        $logs = fn () => self::logEntries($from, $to, $role, $programId, $yearLevel);
         $byCategory = $logs()->selectRaw('category, count(*) as total')->groupBy('category')->pluck('total', 'category');
 
         return [
-            'totals' => [
-                'sign_ins' => $logs()->where('action', 'login')->count(),
-                'failed' => $logs()->where('action', 'login.failed')->count(),
-                'locked' => $logs()->where('action', 'login.locked')->count(),
-                'refused' => $logs()->whereIn('action', ['login.refused', 'login.blocked'])->count(),
-                'entries' => $logs()->count(),
-                'active_sessions' => UserSessions::active()->count(),
-            ],
-            'byCategory' => collect(ActivityLog::CATEGORIES)
-                ->map(fn (string $label, string $category) => ['key' => $category, 'label' => $label, 'total' => (int) ($byCategory[$category] ?? 0)])
-                ->filter(fn (array $row) => $row['total'] > 0)
+            'totals' => ['entries' => (int) $byCategory->sum(), ...self::logTotals($logs())],
+            'byCategory' => $byCategory
+                ->map(fn ($total, string $category) => ['label' => ActivityLog::CATEGORIES[$category] ?? ucfirst($category), 'total' => (int) $total])
                 ->sortByDesc('total')
                 ->values()
                 ->all(),
-            'events' => $logs()->with('user.roles')->whereIn('action', self::SECURITY_ACTIONS)->latest('created_at')->latest('id')->limit(self::LIMIT)->get(),
+            'entries' => $logs()->with('user.roles')->latest('created_at')->latest('id')->limit(self::LOG_LIMIT)->get(),
         ];
+    }
+
+    /** The log entries of a period, and of what the accounts of a role (and program, year level) did. */
+    public static function logEntries(?Carbon $from, ?Carbon $to, ?string $role = null, ?int $programId = null, ?int $yearLevel = null): Builder
+    {
+        return LogEntry::query()
+            ->when($role, fn (Builder $query) => $query->whereHas('user', fn (Builder $users) => self::accounts($users, $role, $programId, $yearLevel)))
+            ->when($from, fn (Builder $query) => $query->where('created_at', '>=', $from))
+            ->when($to, fn (Builder $query) => $query->where('created_at', '<=', $to));
+    }
+
+    /** How many of these log entries are changes, sign-ins and failed sign-ins (a wrong password, a deactivated account). */
+    public static function logTotals(Builder $logs): array
+    {
+        return collect(self::LOG_KINDS)->mapWithKeys(fn (string $kind) => [$kind => self::logsOf(clone $logs, $kind)->count()])->all();
+    }
+
+    /** The log entries of a kind (LOG_KINDS). */
+    public static function logsOf(Builder $logs, string $kind): Builder
+    {
+        return match ($kind) {
+            'changes' => $logs->where('category', '!=', 'auth'),
+            'sign_ins' => $logs->where('action', 'login'),
+            'failed_sign_ins' => $logs->whereIn('action', ['login.failed', 'login.refused']),
+        };
     }
 
     /**
@@ -153,16 +168,5 @@ class SystemReportService
     public static function yearLevelOptions(): array
     {
         return collect(Enrollment::YEAR_LEVELS)->map(fn (string $label, int $level) => ['value' => $level, 'label' => $label])->values()->all();
-    }
-
-    /** How a security event is named in the reports. */
-    public static function eventLabel(string $action): string
-    {
-        return [
-            'login.failed' => 'Failed sign-in',
-            'login.locked' => 'Locked out',
-            'login.refused' => 'Refused (deactivated)',
-            'login.blocked' => 'Refused (another device)',
-        ][$action] ?? $action;
     }
 }

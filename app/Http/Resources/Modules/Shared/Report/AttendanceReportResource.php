@@ -19,16 +19,15 @@ class AttendanceReportResource extends Resource
     {
         return [
             'id' => $this->id,
-            'activity_id' => RouteKey::encode((int) $this->activity_id, 'activity'),
+            'activity_id' => RouteKey::encode((int) $this->activity_schedule_id, 'activity'),
             'activity' => $this->activity?->title ?? 'N/A',
             'participant' => $this->user?->name ?? 'Unknown',
             'program' => $this->user?->program?->abbreviation ?? '—',
             'has_photo' => (bool) $this->face_photo,
+            'has_photo_out' => (bool) $this->face_photo_out,
             'check_in' => Present::date($this->check_in_time, 'M d, Y H:i') ?? '—',
             'check_out' => Present::date($this->check_out_time, 'M d, Y H:i') ?? '—',
             'status' => $this->status ?? 'N/A',
-            'distance' => $this->distance_from_event === null ? '—' : number_format($this->distance_from_event, 1).' m',
-            'method' => $this->verification_method ?? '—',
         ];
     }
 }

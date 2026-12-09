@@ -6,22 +6,19 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * Filters of the attendance report (all optional): ?activity_id, program_id, status, method, and the period
+ * Filters of the attendance report (all optional): ?activity_id, program_id, status, and the period
  * (App\Support\TermFilter: ?school_year, ?semester, or ?period=dates with date_from, date_to).
  */
 class AttendanceReportRequest extends FormRequest
 {
     public const STATUSES = ['present', 'late', 'absent'];
 
-    public const METHODS = ['geofence', 'manual'];
-
     public function rules(): array
     {
         return [
-            'activity_id' => ['nullable', 'integer', 'exists:activities,id'],
+            'activity_id' => ['nullable', 'integer', 'exists:activity_schedules,id'],
             'program_id' => ['nullable', 'integer', 'exists:program,id'],
             'status' => ['nullable', Rule::in(self::STATUSES)],
-            'method' => ['nullable', Rule::in(self::METHODS)],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
         ];

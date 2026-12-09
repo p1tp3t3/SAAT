@@ -3,14 +3,14 @@
 namespace App\Http\Resources\Modules\Shared\Report;
 
 use App\Http\Resources\Resource;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Support\Present;
 use Illuminate\Http\Request;
 
 /**
  * The activity at the top of its analytics page: title, when and where it is held, its status and organizer.
  *
- * @mixin Activity
+ * @mixin ActivitySchedule
  */
 class AnalyticsActivityResource extends Resource
 {

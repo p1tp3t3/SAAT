@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Modules\Shared;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Modules\Shared\ActivityResource;
 use App\Http\Resources\Modules\Shared\AttendanceLogResource;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Support\KioskLink;
 use Illuminate\Http\JsonResponse;
@@ -24,7 +24,7 @@ class KioskController extends Controller
     use ManagesActivities;
 
     /** "Open Kiosk" (staff who can see the activity): to the kiosk's signed link. */
-    public function open(Activity $activity): RedirectResponse
+    public function open(ActivitySchedule $activity): RedirectResponse
     {
         $this->authorizeActivityView($activity);
 
@@ -32,7 +32,7 @@ class KioskController extends Controller
     }
 
     /** The kiosk screen (signed link, no sign-in). */
-    public function show(Activity $activity): Response
+    public function show(ActivitySchedule $activity): Response
     {
         return Inertia::render('Shared/Attendance/Kiosk', [
             'activity' => ActivityResource::one($this->syncStatusBySchedule($activity)),
@@ -43,10 +43,10 @@ class KioskController extends Controller
     }
 
     /** The kiosk's live feed: the latest check-ins, their photos by signed links too. */
-    public function feed(Activity $activity): JsonResponse
+    public function feed(ActivitySchedule $activity): JsonResponse
     {
         $attendances = Attendance::query()
-            ->where('activity_id', $activity->id)
+            ->where('activity_schedule_id', $activity->id)
             ->with('user:id,email')
             ->latest('check_in_time')
             ->latest('id')
@@ -63,9 +63,9 @@ class KioskController extends Controller
     }
 
     /** A check-in photo on the kiosk (signed link). */
-    public function photo(Activity $activity, Attendance $attendance, string $type = 'in')
+    public function photo(ActivitySchedule $activity, Attendance $attendance, string $type = 'in')
     {
-        abort_unless((int) $attendance->activity_id === (int) $activity->id, 404);
+        abort_unless((int) $attendance->activity_schedule_id === (int) $activity->id, 404);
 
         return $this->attendancePhoto($attendance, $type);
     }

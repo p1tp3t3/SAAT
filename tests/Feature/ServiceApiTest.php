@@ -1,6 +1,6 @@
 <?php
 
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\Program;
 use App\Models\User;
 use App\Support\RouteKey;
@@ -67,7 +67,7 @@ it('manages activities as JSON', function () {
 
     // the reply carries the activity's encrypted key (App\Support\RouteKey), never the plain id
     expect($id)->not->toBeNumeric();
-    $activity = Activity::findOrFail(RouteKey::decode($id, 'activity'));
+    $activity = ActivitySchedule::findOrFail(RouteKey::decode($id, 'activity'));
     expect($activity->organizer_id)->toBe($this->organizer->id)->and($activity->status)->toBe('pending');
 
     $this->actingAs($this->organizer)
@@ -83,7 +83,7 @@ it('manages activities as JSON', function () {
     $this->actingAs($other)->putJson(route('admin.activities.update', $activity), ['title' => 'Nope', 'status' => 'pending', ...$slot])->assertForbidden();
 
     $this->actingAs($this->organizer)->deleteJson(route('admin.activities.destroy', $activity))->assertOk();
-    expect(Activity::find($activity->id))->toBeNull();
+    expect(ActivitySchedule::find($activity->id))->toBeNull();
 });
 
 it('still redirects ordinary (Inertia) requests', function () {

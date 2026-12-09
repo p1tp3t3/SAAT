@@ -2,10 +2,12 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Activity;
 use App\Models\Program;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Console\Command;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -199,30 +201,36 @@ class ImportLegacyData extends Command
             $scope = $row->program_scope ?? 'all';
 
             $attributes = [
-                'title' => $row->title,
                 'description' => $row->description,
-                'organizer_id' => $userIds[$row->organizer_id],
                 'program_scope' => $scope,
                 // The old system called program-enrolled participants "students".
                 'created_at' => $row->created_at,
                 'updated_at' => $row->updated_at,
             ];
 
-            DB::table('activities')->updateOrInsert(['id' => $row->id], $attributes);
+            // each is an activity with one schedule (one imported before keeps its activity)
+            $attributes['activity_id'] = DB::table('activity_schedules')->where('id', $row->id)->value('activity_id') ?? DB::table('activities')->insertGetId([
+                'reference_no' => Activity::nextReferenceNo(Carbon::parse($row->created_at ?? now())),
+                'title' => $row->title,
+                'organizer_id' => $userIds[$row->organizer_id],
+                'created_at' => $row->created_at,
+                'updated_at' => $row->updated_at,
+            ]);
+            DB::table('activity_schedules')->updateOrInsert(['id' => $row->id], $attributes);
 
-            // the programs it is limited to (activity_program)
-            DB::table('activity_program')->where('activity_id', $row->id)->delete();
+            // the programs it is limited to (activity_schedule_program)
+            DB::table('activity_schedule_program')->where('activity_schedule_id', $row->id)->delete();
             if ($scope === 'specific') {
-                DB::table('activity_program')->insert(array_map(
-                    fn ($programId) => ['activity_id' => $row->id, 'program_id' => $programId, 'created_at' => $row->created_at, 'updated_at' => $row->updated_at],
+                DB::table('activity_schedule_program')->insert(array_map(
+                    fn ($programId) => ['activity_schedule_id' => $row->id, 'program_id' => $programId, 'created_at' => $row->created_at, 'updated_at' => $row->updated_at],
                     array_values(array_unique($programIds)),
                 ));
             }
 
             // its dates and place are kept on its (one) day; check-in always verifies the location (the campus without a pin)
             if ($row->start_date) {
-                DB::table('activity_schedules')->updateOrInsert(
-                    ['activity_id' => $row->id, 'date' => substr((string) $row->start_date, 0, 10)],
+                DB::table('activity_days')->updateOrInsert(
+                    ['activity_schedule_id' => $row->id, 'date' => substr((string) $row->start_date, 0, 10)],
                     [
                         'starts_at' => $row->start_date,
                         'ends_at' => $row->end_date ?? $row->start_date,

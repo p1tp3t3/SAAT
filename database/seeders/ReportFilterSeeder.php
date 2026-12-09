@@ -39,8 +39,8 @@ class ReportFilterSeeder extends Seeder
                 ['All accounts - this semester', 'users', $term],
                 ['BSIT 1st year students', 'users', [...$wholeYear, 'role' => 'Participant', 'program_id' => $program('BSIT'), 'year_level' => 1]],
                 ['Program heads', 'users', [...$wholeYear, 'role' => 'Program Head']],
-                ['Security - last 30 days', 'security', $lastMonth],
-                ['Students\' sign-ins - this semester', 'security', [...$term, 'role' => 'Participant']],
+                ['Activity logs - last 30 days', 'logs', $lastMonth],
+                ['Students\' activity logs - this semester', 'logs', [...$term, 'role' => 'Participant']],
             ],
             'organizer@campustrack.test' => [
                 ['Attendance - this semester', 'attendance', $term],

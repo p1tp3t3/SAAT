@@ -20,13 +20,19 @@ export default function Summary({ totals, recentActivities, topActivities, analy
             <PageMeta title="Reports - Summary" />
             <PageHeader title="Reports - Summary" subtitle="System statistics and analytics" />
 
-            <ReportFilterBar {...term} programs={programs} selectedProgram={filters.program_id ?? null} />
+            <ReportFilterBar savedType="students" {...term} programs={programs} selectedProgram={filters.program_id ?? null} />
 
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' } }}>
-                <StatCard label="Activities" value={totals.activities} icon="calendar" description="All activities" />
-                <StatCard label="Active" value={totals.active} icon="play" description="Activities running now" />
-                <StatCard label="Participations" value={totals.participations} icon="group" description="Check-ins (present)" />
-                <StatCard label="Attendances" value={totals.attendances} icon="checkCircle" description="Time In records" />
+                <StatCard
+                    label="Activities"
+                    value={totals.activities}
+                    icon="calendar"
+                    description={`All activities (${totals.schedules} schedules)`}
+                    href={route('admin.reports.activities')}
+                />
+                <StatCard label="Active" value={totals.active} icon="play" description="Schedules running now" href={route('admin.reports.activities', { status: 'active' })} />
+                <StatCard label="Participations" value={totals.participations} icon="group" description="Check-ins (present)" href={route('admin.reports.attendance')} />
+                <StatCard label="Attendances" value={totals.attendances} icon="checkCircle" description="Time In records" href={route('admin.reports.attendance')} />
             </Box>
 
             <RollingAverageTable

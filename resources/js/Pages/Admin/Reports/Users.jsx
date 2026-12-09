@@ -5,15 +5,39 @@ import ValueList from '@/Components/Lists/ValueList';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
 import StatusChip from '@/Components/Others/StatusChip';
+import { useListOnDemand } from '@/Hooks/useListOnDemand';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import { useRef, useState } from 'react';
+
+/** The cards that list the accounts: which of them (New: the accounts created in the period, the table's own list). */
+const ACCOUNTS = { accounts: () => true, active: (user) => user.activate, inactive: (user) => !user.activate };
 
 /**
  * Reports - Users (administrators): the accounts, by role and students by program, and the accounts created in the
  * period of the report filter (a school year / semester, or a date range), for every role or one (program heads and
- * students: and a program).
+ * students: and a program). Clicking a card lists its accounts in the table.
  */
-export default function Users({ totals, byRole, byProgram, newAccounts, periodLabel, roles, programRoles, yearLevelRole, yearLevels, programs, filters, ...term }) {
+export default function Users({ totals, byRole, byProgram, newAccounts, accounts, periodLabel, roles, programRoles, yearLevelRole, yearLevels, programs, filters, ...term }) {
     const period = periodLabel ?? 'all time';
+    const [view, setView] = useState(null);
+    const table = useRef(null);
+    const { rows, waiting } = useListOnDemand(ACCOUNTS[view] ? 'accounts' : null, accounts);
+
+    const cards = [
+        { key: 'accounts', label: 'Accounts', value: totals.accounts, icon: 'users', description: 'Every account' },
+        { key: 'active', label: 'Active', value: totals.active, icon: 'check', description: 'Accounts that can sign in' },
+        { key: 'inactive', label: 'Inactive', value: totals.inactive, icon: 'x', description: 'Deactivated accounts' },
+        { key: 'new', label: 'New', value: totals.new, icon: 'plus', description: `Accounts created: ${period}` },
+    ];
+    const titles = { accounts: 'All Accounts', active: 'Active Accounts', inactive: 'Inactive Accounts' };
+    // the table is further down the page
+    const pick = (key) => {
+        setView(view === key ? null : key);
+        if (view !== key) {
+            table.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    };
 
     return (
         <>
@@ -21,6 +45,7 @@ export default function Users({ totals, byRole, byProgram, newAccounts, periodLa
             <PageHeader title="Reports - Users" subtitle={`The accounts of the system · new accounts: ${period}`} />
 
             <ReportFilterBar
+                savedType="users"
                 {...term}
                 selects={[
                     { key: 'role', label: 'Role', placeholder: 'All roles', options: roles, selected: filters.role ?? null },
@@ -39,10 +64,9 @@ export default function Users({ totals, byRole, byProgram, newAccounts, periodLa
             />
 
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' } }}>
-                <StatCard label="Accounts" value={totals.accounts} icon="users" description="Every account" />
-                <StatCard label="Active" value={totals.active} icon="check" description="Accounts that can sign in" />
-                <StatCard label="Inactive" value={totals.inactive} icon="x" description="Deactivated accounts" />
-                <StatCard label="New" value={totals.new} icon="plus" description={`Accounts created: ${period}`} />
+                {cards.map(({ key, ...card }) => (
+                    <StatCard key={key} {...card} selected={view === key} onClick={() => pick(key)} />
+                ))}
             </Box>
 
             <Box sx={{ mt: 4, display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, 1fr)' } }}>
@@ -58,8 +82,17 @@ export default function Users({ totals, byRole, byProgram, newAccounts, periodLa
                 />
             </Box>
 
+            <Box ref={table} sx={{ scrollMarginTop: 16 }} />
             <DataTable
-                title="New Accounts"
+                key={ACCOUNTS[view] ? view : 'new'}
+                title={titles[view] ?? 'New Accounts'}
+                action={
+                    ACCOUNTS[view] && (
+                        <Button size="small" onClick={() => setView(null)}>
+                            New accounts
+                        </Button>
+                    )
+                }
                 sx={{ mt: 4 }}
                 columns={[
                     { key: 'name', label: 'Account', render: (user) => <StackedCell primary={user.name} secondary={user.email} /> },
@@ -82,9 +115,10 @@ export default function Users({ totals, byRole, byProgram, newAccounts, periodLa
                     },
                     { key: 'created_at', label: 'Created' },
                 ]}
-                rows={newAccounts}
+                rows={ACCOUNTS[view] ? rows.filter(ACCOUNTS[view]) : newAccounts}
                 searchPlaceholder="Search accounts..."
-                empty="No accounts were created in this period."
+                empty={ACCOUNTS[view] ? 'No accounts.' : 'No accounts were created in this period.'}
+                {...waiting}
             />
         </>
     );

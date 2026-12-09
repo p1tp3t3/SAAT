@@ -39,15 +39,15 @@ export default function Dashboard({ programs, selectedProgram, summary, trend, n
                     href={route('program-head.attendance', query)}
                     value={summary.activities}
                     icon="calendar"
-                    description="Activities open to these programs (cancelled ones left out)"
+                    description={`Activities open to these programs (${summary.schedules} schedules, cancelled ones left out)`}
                 />
-                <StatCard label="Completed" href={route('program-head.attendance', query)} value={summary.completed} icon="checkCircle" description="Activities that have ended" />
+                <StatCard label="Completed" href={route('program-head.attendance', query)} value={summary.completed} icon="checkCircle" description="Schedules that have ended" />
                 <StatCard
                     label="Upcoming"
                     href={route('program-head.attendance', query)}
                     value={summary.upcoming}
                     icon="clock"
-                    description="Activities still running or not started yet"
+                    description="Schedules still running or not started yet"
                 />
                 <StatCard
                     label="Attendance Rate"

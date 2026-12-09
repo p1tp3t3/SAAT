@@ -7,8 +7,8 @@ use App\Http\Controllers\Modules\Participant\ParticipantController;
 use App\Http\Controllers\Modules\ProgramHead\ProgramHeadController;
 use App\Http\Resources\Modules\Admin\ActivityLogResource;
 use App\Http\Resources\Modules\Shared\RollingAverageResource;
-use App\Models\Activity;
 use App\Models\ActivityLog;
+use App\Models\ActivitySchedule;
 use App\Models\Program;
 use App\Models\Role;
 use App\Models\User;
@@ -84,14 +84,14 @@ class DashboardController extends Controller
     {
         $organizerId = $user->id;
 
-        $activities = Activity::query()->where('organizer_id', $user->id)->get();
+        $activities = ActivitySchedule::query()->organizedBy($user->id)->get();
 
         $eligibleParticipantCount = User::query()
-            ->with('roles', 'userProgram')
+            ->with('roles', 'userProgram', 'enrollments')
             ->withRole('Participant')
             ->get()
             ->filter(fn (User $participant) => $activities->contains(
-                fn (Activity $activity) => $activity->isEligibleFor($participant)
+                fn (ActivitySchedule $activity) => $activity->isEligibleFor($participant)
             ))
             ->count();
 
@@ -105,7 +105,8 @@ class DashboardController extends Controller
 
         return Inertia::render('ActivityOrganizer/Dashboard', [
             'stats' => [
-                'total_activities' => $activities->count(),
+                'total_activities' => ActivitySchedule::countActivities($activities),
+                'schedules' => $activities->count(),
                 'participants' => $eligibleParticipantCount,
                 'attendance_rate' => $analyticsSummary['attendance_rate'],
             ],
@@ -132,6 +133,7 @@ class DashboardController extends Controller
             'activityPerformance' => $activityPerformance->map(fn ($item) => [
                 'id' => $item['activity']->id,
                 'title' => $item['activity']->title,
+                'schedule' => $item['activity']->schedule_title,
                 'expected' => $item['expected'],
                 'attended' => $item['present'],
                 'attendance_rate' => $item['attendance_rate'],

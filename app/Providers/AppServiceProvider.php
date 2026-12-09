@@ -2,7 +2,7 @@
 
 namespace App\Providers;
 
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\User;
 use App\Support\ActivityLog;
 use App\Support\MailSettings;
@@ -20,7 +20,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        // which semester each date belongs to, worked out once per request (Semester::idOn)
+        $this->app->scoped('semester.periods', fn () => new \ArrayObject);
     }
 
     public function boot(): void
@@ -60,7 +61,7 @@ class AppServiceProvider extends ServiceProvider
         // Program Heads only read the attendance of their own program.
         Gate::define('viewProgramHead', fn (User $user) => $user->hasRole('Program Head'));
 
-        Gate::define('manageActivity', function (User $user, ?Activity $activity = null) {
+        Gate::define('manageActivity', function (User $user, ?ActivitySchedule $activity = null) {
             if ($user->hasRole('Administrator')) {
                 return true;
             }

@@ -4,11 +4,13 @@ import StatusChip from '@/Components/Others/StatusChip';
 import Typography from '@mui/material/Typography';
 
 /**
- * Attendance records report. onPhoto(photo) opens the photo viewer.
+ * Attendance records report, with the Time In and Time Out photos. onPhoto(photo) opens the photo viewer.
  */
-export default function AttendanceReportTable({ list, onPhoto, empty, filter }) {
-    const photoCell = (row) => {
-        if (!row.has_photo) {
+export default function AttendanceReportTable({ list, onPhoto, ...props }) {
+    const photoCell = (row, type) => {
+        const out = type === 'out';
+
+        if (!(out ? row.has_photo_out : row.has_photo)) {
             return (
                 <Typography sx={{ color: 'text.secondary' }} variant="caption">
                     No photo
@@ -16,34 +18,33 @@ export default function AttendanceReportTable({ list, onPhoto, empty, filter }) 
             );
         }
 
-        const url = route('admin.activities.attendance.photo', [row.activity_id, row.id]);
+        const url = route('admin.activities.attendance.photo', [row.activity_id, row.id, ...(out ? ['out'] : [])]);
+        const label = out ? 'Time Out' : 'Time In';
 
         return (
             <PhotoThumb
                 url={url}
-                alt={`Captured photo for ${row.participant}`}
-                onOpen={() => onPhoto({ url, participant: row.participant, activity: row.activity, time: row.check_in })}
+                alt={`${label} photo of ${row.participant}`}
+                onOpen={() => onPhoto({ url, participant: row.participant, activity: row.activity, capture: label, time: out ? row.check_out : row.check_in })}
             />
         );
     };
 
     return (
         <DataTable
-            filter={filter}
             rows={list}
             searchPlaceholder="Search attendance..."
-            empty={empty}
             columns={[
                 { key: 'activity', label: 'Activity', cellSx: { fontWeight: 500 } },
                 { key: 'participant', label: 'Participant' },
-                { key: 'photo', label: 'Photo', render: photoCell },
-                { key: 'check_in', label: 'Check-in' },
-                { key: 'check_out', label: 'Check-out' },
+                { key: 'photo_in', label: 'Time In Photo', render: (row) => photoCell(row, 'in') },
+                { key: 'check_in', label: 'Time In' },
+                { key: 'photo_out', label: 'Time Out Photo', render: (row) => photoCell(row, 'out') },
+                { key: 'check_out', label: 'Time Out' },
                 { key: 'status', label: 'Status', render: (row) => (row.status ? <StatusChip status={row.status} /> : '—') },
                 { key: 'program', label: 'Program' },
-                { key: 'distance', label: 'Distance' },
-                { key: 'method', label: 'Method' },
             ]}
+            {...props}
         />
     );
 }

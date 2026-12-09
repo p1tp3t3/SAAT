@@ -25,7 +25,7 @@ class StoreReportFilterRequest extends FormRequest
     {
         return [
             'name' => ['nullable', 'string', 'max:100'],
-            // the user's own types (an administrator: users, security; the others: attendance)
+            // the user's own types (an administrator: users, logs; the others: attendance)
             'type' => ['required', Rule::in(array_keys(ReportFilter::typesFor($this->user())))],
             'period' => ['required', Rule::in(['dates', 'term'])],
             'date_from' => ['required_if:period,dates', 'nullable', 'date_format:Y-m-d'],

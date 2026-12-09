@@ -15,12 +15,10 @@ class AnalysisContext
     /** Every ended activity open to the participant: [{ title, date, status, score }], oldest first. */
     public Collection $history;
 
-    /** The last `window` records of the history (what the averages use). */
+    /** The last `window` records of the history (what the average uses). */
     public Collection $records;
 
     public ?float $rollingAverage = null;
-
-    public ?float $weightedAverage = null;
 
     public ?string $trend = null;
 
@@ -69,7 +67,6 @@ class AnalysisContext
             'activities_analyzed' => $this->count(),
             'rolling_window' => $this->window,
             'rolling_attendance' => $round($this->rollingAverage),
-            'weighted_rolling_average' => $round($this->weightedAverage),
             'trend' => $this->trend,
             'confidence' => $this->confidence,
             'consecutive_absences' => $this->consecutiveAbsences,
@@ -79,7 +76,7 @@ class AnalysisContext
             'flag_reason' => $this->flagReason,
             // the latest activity the alert is based on (keeps the participant's notification steady)
             'last_activity_at' => $this->records->last()['date'] ?? null,
-            // the activities the averages used, oldest first
+            // the activities the average used, oldest first
             'window' => $this->records->map(fn (array $record) => [
                 'title' => $record['title'],
                 'date' => $record['date']?->format('M d, Y'),

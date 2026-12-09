@@ -3,7 +3,7 @@
 namespace App\Support;
 
 use App\Http\Resources\Modules\Shared\SchoolYearOptionResource;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\Enrollment;
 use App\Models\SchoolYear;
 use App\Models\Semester;
@@ -112,12 +112,18 @@ class TermFilter
     /** Activities with a day in it (a query). */
     public function activities(Builder $query): Builder
     {
-        return $query->when($this->active(), fn ($activities) => $activities->whereHas('schedules', fn ($days) => $days
+        return $query->when($this->active(), fn ($activities) => $activities->whereHas('activityDays', fn ($days) => $days
             ->when($this->from(), fn ($days, $from) => $days->whereDate('date', '>=', $from->toDateString()))
             ->when($this->to(), fn ($days, $to) => $days->whereDate('date', '<=', $to->toDateString()))));
     }
 
-    /** Activities with a day in it (a loaded list: their schedules loaded). */
+    /** These activities, with only their days in it counted in the rates (ActivitySchedule::countWithin). */
+    public function countIn(Collection $activities): Collection
+    {
+        return $activities->each(fn (ActivitySchedule $activity) => $activity->countWithin($this->from()?->toDateString(), $this->to()?->toDateString()));
+    }
+
+    /** Activities with a day in it, only those days counted (a loaded list: their schedules loaded). */
     public function filterActivities(Collection $activities): Collection
     {
         if (! $this->active()) {
@@ -126,7 +132,7 @@ class TermFilter
         $from = $this->from()?->toDateString() ?? '0000-00-00';
         $to = $this->to()?->toDateString() ?? '9999-12-31';
 
-        return $activities->filter(fn (Activity $activity) => collect($activity->dayDates())->contains(fn (string $date) => $date >= $from && $date <= $to))->values();
+        return $this->countIn($activities->filter(fn (ActivitySchedule $activity) => collect($activity->dayDates())->contains(fn (string $date) => $date >= $from && $date <= $to))->values());
     }
 
     /** Students enrolled in it (a query). */

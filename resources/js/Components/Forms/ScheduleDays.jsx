@@ -5,14 +5,19 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Collapse from '@mui/material/Collapse';
+import FormControl from '@mui/material/FormControl';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import FormLabel from '@mui/material/FormLabel';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import Paper from '@mui/material/Paper';
+import Radio from '@mui/material/Radio';
+import RadioGroup from '@mui/material/RadioGroup';
 import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
-import { MAX_SESSIONS, datesOf, sessionName, shortTime, slotOf } from '@/utils/schedule';
+import { MAX_SESSIONS, REGISTRATION_MINUTES, datesOf, sessionName, shortTime, slotOf } from '@/utils/schedule';
 
 /** More dates than this: the list can be searched, and shows this many until "Show all". */
 const LISTED = 10;
@@ -33,7 +38,7 @@ const endsTooEarly = (slot) => Boolean(slot.startTime && slot.endTime && slot.en
 /** "8:00 AM – 12:00 PM", or what is missing */
 const timeText = (slot) => (slot.startTime && slot.endTime ? `${shortTime(slot.startTime)} – ${shortTime(slot.endTime)}` : 'Set the time');
 
-/** One time slot: its start and end, and who it is for (participants: see ScheduleDays). */
+/** One time slot: its start and end, when registration opens, and who it is for (participants: see ScheduleDays). */
 function TimeSlot({ slot, index, name, onChange, onRemove, participants }) {
     const busy = useFormBusy();
     const invalid = endsTooEarly(slot);
@@ -78,6 +83,28 @@ function TimeSlot({ slot, index, name, onChange, onRemove, participants }) {
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': `${label} end time` } }}
                 />
             </Box>
+            <FormControl disabled={busy} sx={{ mt: 1.5, display: 'flex' }}>
+                <FormLabel component="p" sx={{ fontSize: '0.8rem' }}>
+                    Registration (Time In) opens
+                </FormLabel>
+                <RadioGroup
+                    row
+                    aria-label={`${label} registration (Time In) opens`.trim()}
+                    name={`activityDay${index}Registration`}
+                    value={Number(slot.registrationMinutes)}
+                    onChange={(event) => onChange({ registrationMinutes: Number(event.target.value) })}
+                >
+                    {REGISTRATION_MINUTES.map((minutes) => (
+                        <FormControlLabel
+                            key={minutes}
+                            value={minutes}
+                            control={<Radio size="small" />}
+                            label={`${minutes} minutes before`}
+                            slotProps={{ typography: { variant: 'body2' } }}
+                        />
+                    ))}
+                </RadioGroup>
+            </FormControl>
             {participants && (
                 <Box className="slot-participants" sx={{ mt: 1.5 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -110,7 +137,7 @@ function TimeSlot({ slot, index, name, onChange, onRemove, participants }) {
  * The time slots of the schedule, by day. One date: its slots. Several: a line per day with its times, which opens to
  * change them (one day at a time, the first at the start).
  *
- * days: [{ date, session, startTime, endTime }]; onChange(index, patch), onAdd(date), onRemove(index): a time slot;
+ * days: [{ date, session, startTime, endTime, registrationMinutes }]; onChange(index, patch), onAdd(date), onRemove(index): a time slot;
  * onCopy(date): every day gets this day's time slots.
  * openDate / onOpenDate: the open day. participants (with participants per slot): { openSlot, onOpenSlot(slot or null),
  * describe(day), problem(day) (a text or null), render(day): its fields }.

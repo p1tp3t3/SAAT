@@ -57,6 +57,51 @@ class Semester extends Model
             ?? static::query()->whereDate('start_date', '>', now()->toDateString())->with('schoolYear')->orderBy('start_date')->first();
     }
 
+    /** A changed semester: its dates are worked out again (periods). */
+    protected static function booted(): void
+    {
+        static::saved(fn () => app('semester.periods')->exchangeArray([]));
+        static::deleted(fn () => app('semester.periods')->exchangeArray([]));
+    }
+
+    /**
+     * The dates each semester up to the current one stands for, oldest first: from the day after the one before it (a break
+     * belongs to the semester after it, as in current()) to its end. The first has no start and the current one no end:
+     * days still to come go by today's enrollment.
+     *
+     * @return array<int, array{id: int, from: ?string, to: ?string}>
+     */
+    public static function periods(): array
+    {
+        $saved = app('semester.periods');
+        $today = now()->toDateString();
+
+        if (! isset($saved[$today])) {
+            $current = static::current();
+            $from = null;
+            $periods = [];
+            foreach ($current ? static::query()->whereDate('start_date', '<=', $current->start_date)->orderBy('start_date')->get() : [] as $semester) {
+                $periods[] = ['id' => $semester->id, 'from' => $from, 'to' => $semester->is($current) ? null : $semester->end_date->toDateString()];
+                $from = $semester->end_date->copy()->addDay()->toDateString();
+            }
+            $saved[$today] = $periods;
+        }
+
+        return $saved[$today];
+    }
+
+    /** The semester whose enrollments count for this date ('Y-m-d'): see periods. */
+    public static function idOn(string $date): ?int
+    {
+        foreach (static::periods() as $period) {
+            if ($period['to'] === null || $date <= $period['to']) {
+                return $period['id'];
+            }
+        }
+
+        return null;
+    }
+
     public function isCurrent(): bool
     {
         return $this->id === static::current()?->id;

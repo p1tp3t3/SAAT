@@ -10,7 +10,7 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 
 /**
- * The users' activity log (App\Support\ActivityLog), for the Activity Logs and Security & Logs reports:
+ * The users' activity log (App\Support\ActivityLog), for the Activity Logs page and report:
  * - 100 entries spread over the last 60 days: sign-ins and sign-outs, failed and refused sign-ins, lockouts, and the
  *   changes each role makes (administrators: accounts, programs, settings; activity organizers and program heads:
  *   activities; students: attendance and their profile)
@@ -162,7 +162,7 @@ class ActivityLogSeeder extends Seeder
         $rows = [];
 
         User::query()->withRole('Participant')->orderBy('id')
-            ->with(['attendances' => fn ($query) => $query->with('activity:id,title')->latest('check_in_time')])
+            ->with(['attendances' => fn ($query) => $query->with('activity')->latest('check_in_time')])
             ->chunk(200, function ($students) use (&$rows, $now) {
                 foreach ($students as $student) {
                     $agent = self::AGENTS[mt_rand(0, count(self::AGENTS) - 1)];
@@ -199,8 +199,8 @@ class ActivityLogSeeder extends Seeder
                             'activities.attendance.scan',
                             'Recorded attendance at '.$attendance->activity->title,
                             Carbon::parse($attendance->check_in_time),
-                            'Activity',
-                            $attendance->activity_id,
+                            'ActivitySchedule',
+                            $attendance->activity_schedule_id,
                         );
                     }
                 }

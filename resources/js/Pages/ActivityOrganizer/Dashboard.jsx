@@ -26,7 +26,7 @@ export default function Dashboard({ stats, analyticsSummary, analyses, attendanc
                 <StatCard
                     label="Total Activities"
                     href={route('admin.activities.index')}
-                    description="All activities, past and upcoming"
+                    description={`Activities you created, past and upcoming (${stats.schedules} schedules)`}
                     value={stats.total_activities}
                     icon="calendar"
                 />

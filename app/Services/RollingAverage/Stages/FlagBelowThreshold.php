@@ -6,10 +6,10 @@ use App\Services\RollingAverage\AnalysisContext;
 use Closure;
 
 /**
- * Stage 7: the attendance alert. A participant is flagged when their rolling (moving) average attendance,
+ * Stage 6: the attendance alert. A participant is flagged when their rolling (moving) average attendance,
  * (x1 + x2 + ... + xn) / n over the last n activities (stage 3), falls below the threshold
  * (attendance_analysis.alert_threshold, 75%), once they have enough history (alert_min_activities).
- * Declining participation (stage 5) is named in the reason, so staff also see students heading toward it.
+ * Declining participation (stage 4) is named in the reason, so staff also see students heading toward it.
  */
 class FlagBelowThreshold
 {

@@ -18,7 +18,6 @@ export default function SessionTable({ list, onSignOut }) {
                 {
                     key: 'actions',
                     label: 'Actions',
-                    align: 'right',
                     render: (row) => <RowActions actions={[{ label: 'Sign out', icon: 'logout', onClick: () => onSignOut(row) }]} />,
                 },
             ]}

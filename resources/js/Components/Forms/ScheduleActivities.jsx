@@ -11,16 +11,16 @@ const asDate = (date) => new Date(`${date}T00:00:00`);
 /** "8:00 AM – 5:00 PM" */
 const timesOf = (entry) => `${shortTime(entry.start.slice(11, 16))} – ${shortTime(entry.end.slice(11, 16))}`;
 
-/** One line for screen readers: "Christmas Program, 8:00 AM – 5:00 PM, All Programs". */
-export const activityText = (entry) => `${entry.title}, ${timesOf(entry)}, ${targetLabel(entry)}${entry.status === 'cancelled' ? ', cancelled' : ''}`;
+/** One line for screen readers: "Christmas Program, Batch 1, 8:00 AM – 5:00 PM, All Programs". */
+export const activityText = (entry) => `${entry.title}, ${entry.schedule_title}, ${timesOf(entry)}, ${targetLabel(entry)}${entry.status === 'cancelled' ? ', cancelled' : ''}`;
 
-/** Each activity once, with its days and each day's time slots: [{ id, title, days: [{ date, slots: [entry] }] }], the first to start first. */
+/** Each activity once, with its days and each day's time slots: [{ id, title, schedule, days: [{ date, slots: [entry] }] }], the first to start first. */
 function byActivity(entries) {
     const activities = new Map();
     [...entries]
         .sort((one, two) => one.start.localeCompare(two.start))
         .forEach((entry) => {
-            if (!activities.has(entry.id)) activities.set(entry.id, { id: entry.id, title: entry.title, days: [] });
+            if (!activities.has(entry.id)) activities.set(entry.id, { id: entry.id, title: entry.title, schedule: entry.schedule_title, days: [] });
             const { days } = activities.get(entry.id);
             const day = days.find((item) => item.date === entry.date);
             if (day) day.slots.push(entry);
@@ -38,7 +38,9 @@ export function ActivityTooltip({ entries, note }) {
         <Stack spacing={1} sx={{ p: 0.5 }}>
             {byActivity(entries).map((activity) => (
                 <Box key={activity.id}>
-                    <Box sx={{ fontWeight: 700 }}>{activity.title}</Box>
+                    <Box sx={{ fontWeight: 700 }}>
+                        {activity.title} · {activity.schedule}
+                    </Box>
                     {activity.days
                         .flatMap((day) => day.slots)
                         .map((entry, index) => (
@@ -54,7 +56,7 @@ export function ActivityTooltip({ entries, note }) {
 /**
  * Other activities, each once, with the times and participants of its days (a box with a title).
  *
- * entries: [{ id, title, date, start, end, status, program_scope, programs, year_levels }]; limit: how many activities are
+ * entries: [{ id, title, schedule_title, date, start, end, status, program_scope, programs, year_levels }]; limit: how many activities are
  * listed until "Show all"; clashes: the dates taken for the chosen participants (audienceClashes; in red);
  * showDates: false when they are all on one date, already said above.
  */
@@ -70,7 +72,13 @@ export default function ScheduleActivities({ id, title, entries, limit, clashes,
                 <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
                     {listed.map((activity) => (
                         <Box component="li" key={activity.id} sx={{ py: 1.25, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
-                            <Typography sx={{ fontWeight: 600, fontSize: '0.9rem', overflowWrap: 'anywhere' }}>{activity.title}</Typography>
+                            <Typography sx={{ fontWeight: 600, fontSize: '0.9rem', overflowWrap: 'anywhere' }}>
+                                {activity.title}
+                                <Box component="span" sx={{ fontWeight: 500, color: 'text.secondary' }}>
+                                    {' · '}
+                                    {activity.schedule}
+                                </Box>
+                            </Typography>
                             {activity.days.map((day) => (
                                 <Box key={day.date} sx={{ display: 'flex', gap: 1.5, mt: 0.5 }}>
                                     {showDates && (

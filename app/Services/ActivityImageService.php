@@ -2,16 +2,17 @@
 
 namespace App\Services;
 
-use App\Models\Activity;
+use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
+use App\Support\ActivityFiles;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * An activity's images: its poster (activities.poster) and a venue photo per day (activity_schedules.venue_photo;
- * days held at the same place share one file). Stored on the private "local" disk under activities/{id}/
- * (Activity::imageDirectory()); the database keeps only the file names. Served by ActivityController::image.
+ * An activity's images: its poster (activity_schedules.poster) and a venue photo per day (activity_days.venue_photo;
+ * days held at the same place share one file). Stored on the private "local" disk in the activity's
+ * folder (App\Support\ActivityFiles); the database keeps only the file names. Served by ActivityController::image.
  */
 class ActivityImageService
 {
@@ -21,7 +22,7 @@ class ActivityImageService
     private const DISK = 'local';
 
     /** Saves a newly uploaded poster, or removes it when the form asked to (the old file is deleted). */
-    public function syncPoster(Activity $activity, Request $request): void
+    public function syncPoster(ActivitySchedule $activity, Request $request): void
     {
         if ($request->hasFile('poster')) {
             $this->delete($activity->imagePath($activity->poster));
@@ -43,7 +44,7 @@ class ActivityImageService
      * @param  array<string, string|null>  $previous
      * @return array<int, array<string, mixed>>
      */
-    public function withVenuePhotos(Activity $activity, array $days, array $previous): array
+    public function withVenuePhotos(ActivitySchedule $activity, array $days, array $previous): array
     {
         $stored = [];
         // days at the same place: a day new to the schedule takes the shared photo
@@ -61,7 +62,7 @@ class ActivityImageService
             } elseif ($remove) {
                 $day['venue_photo'] = null;
             } else {
-                $slot = ActivitySchedule::slotOf($day['date'], $day['session'] ?? null);
+                $slot = ActivityDay::slotOf($day['date'], $day['session'] ?? null);
                 $day['venue_photo'] = match (true) {
                     $sharedPlace => $shared,
                     array_key_exists($slot, $previous) => $previous[$slot],
@@ -74,7 +75,7 @@ class ActivityImageService
     }
 
     /** Deletes the venue photo files ($filenames) no day of the activity uses any more. */
-    public function deleteUnusedVenuePhotos(Activity $activity, array $filenames): void
+    public function deleteUnusedVenuePhotos(ActivitySchedule $activity, array $filenames): void
     {
         $used = $activity->days()->pluck('venue_photo')->filter()->all();
 
@@ -83,17 +84,18 @@ class ActivityImageService
         }
     }
 
-    /** Deletes all its images (when the activity is deleted). */
-    public function deleteAll(Activity $activity): void
+    /** Deletes all its images, and its folder (when the activity is deleted). */
+    public function deleteAll(ActivitySchedule $activity): void
     {
         $this->delete($activity->imagePath($activity->poster));
         foreach ($activity->days()->pluck('venue_photo')->filter()->unique() as $filename) {
             $this->delete($activity->imagePath($filename));
         }
+        ActivityFiles::removeEmpty($activity);
     }
 
     /** The file of an image on disk (the venue photo of $day, or of the day whose place applies now), or null. */
-    public function path(Activity $activity, string $kind, ?ActivitySchedule $day = null): ?string
+    public function path(ActivitySchedule $activity, string $kind, ?ActivityDay $day = null): ?string
     {
         $path = $activity->imagePath(self::filename($activity, $kind, $day));
 
@@ -105,7 +107,7 @@ class ActivityImageService
      * when there is none or its file is missing (the pages then show their "no image" placeholder).
      * A venue photo is $day's (by default the day whose place applies now).
      */
-    public static function url(Activity $activity, string $kind, ?ActivitySchedule $day = null): ?string
+    public static function url(ActivitySchedule $activity, string $kind, ?ActivityDay $day = null): ?string
     {
         $day = $kind === 'venue' ? ($day ?? $activity->placeDay()) : null;
         $filename = self::filename($activity, $kind, $day);
@@ -118,7 +120,7 @@ class ActivityImageService
         return route('activities.image', ['activity' => $activity, 'kind' => $kind, ...($day ? ['day' => $day->slot()] : []), 'v' => $filename]);
     }
 
-    private static function filename(Activity $activity, string $kind, ?ActivitySchedule $day): ?string
+    private static function filename(ActivitySchedule $activity, string $kind, ?ActivityDay $day): ?string
     {
         return match ($kind) {
             'poster' => $activity->poster,
@@ -128,9 +130,9 @@ class ActivityImageService
     }
 
     /** Stores an upload in the activity's folder; returns its file name. */
-    private function store(Activity $activity, UploadedFile $file): string
+    private function store(ActivitySchedule $activity, UploadedFile $file): string
     {
-        return basename($file->store($activity->imageDirectory(), self::DISK));
+        return basename($file->store(ActivityFiles::pics($activity), self::DISK));
     }
 
     private function delete(?string $path): void

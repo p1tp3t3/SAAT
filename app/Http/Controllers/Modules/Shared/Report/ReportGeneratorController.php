@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Shared\Report\StoreReportFilterRequest;
 use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\Report\ReportFilterResource;
-use App\Models\Activity;
+use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Enrollment;
@@ -38,7 +38,7 @@ class ReportGeneratorController extends Controller
         abort_unless($user->hasRole(['Administrator', 'Activity Organizer', 'Program Head']), 403);
 
         return Inertia::render('Shared/Reports/Generate', [
-            // the user's own types (an administrator: users, security; the others: attendance)
+            // the user's own types (an administrator: users, logs; the others: attendance)
             'types' => collect(ReportFilter::typesFor($user))->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
             'programs' => ProgramResource::many($this->programs($user)),
             // an administrator's reports are by role
@@ -102,10 +102,10 @@ class ReportGeneratorController extends Controller
             ];
             [$view, $data] = $filter->type === 'users'
                 ? ['reports.users', $system->users($from, $to, $filter->role, $programId, $filter->year_level)]
-                : ['reports.security', $system->security($from, $to, $filter->role, $programId, $filter->year_level)];
+                : ['reports.logs', $system->logs($from, $to, $filter->role, $programId, $filter->year_level)];
 
             $pdf = PdfReport::make($view, [...$common, ...$data], 'landscape');
-            $name = $filter->type.'_report_'.now()->format('Y-m-d_H-i-s').'.pdf';
+            $name = ($filter->type === 'logs' ? 'activity_logs' : $filter->type).'_report_'.now()->format('Y-m-d_H-i-s').'.pdf';
 
             return $request->boolean('download') ? $pdf->download($name) : $pdf->stream($name);
         }
@@ -139,14 +139,16 @@ class ReportGeneratorController extends Controller
     private function attendanceData(User $user, Carbon $from, Carbon $to, ?int $programId): array
     {
         $attendances = Attendance::query()
-            ->with(['activity.schedules', 'activity.organizer', 'user.program'])
-            ->whereIn('activity_id', $this->activities($user)->pluck('id'))
+            ->with(['activity.activityDays', 'activity.organizer', 'user.program'])
+            ->whereIn('activity_schedule_id', $this->activities($user)->pluck('id'))
             ->whereBetween('check_in_time', [$from, $to])
             ->whereHas('user', fn ($query) => $this->students($query, $user, $programId))
             ->orderBy('check_in_time')
             // grouped by activity in the report (each in the order of its first check-in)
             ->get();
         $attended = $attendances->whereIn('status', Attendance::ATTENDED)->count();
+        // who was expected but did not check in has no record: the absences and the rate are of the days held (as in the activity summary)
+        $summary = $this->activitiesData($user, $from, $to, $programId);
 
         return [
             'attendances' => $attendances,
@@ -154,8 +156,8 @@ class ReportGeneratorController extends Controller
                 'records' => $attendances->count(),
                 'present' => $attended,
                 'late' => $attendances->where('status', 'late')->count(),
-                'absent' => $attendances->where('status', 'absent')->count(),
-                'rate' => $attendances->isEmpty() ? '0%' : round($attended / $attendances->count() * 100, 1).'%',
+                'absent' => $summary['rows']->sum('missed'),
+                'rate' => $summary['totals']['rate'],
             ],
         ];
     }
@@ -165,18 +167,20 @@ class ReportGeneratorController extends Controller
     {
         $students = $this->studentList($user, $programId);
         $activities = $this->activitiesIn($user, $from, $to);
-        $attendances = $this->attendancesIn($activities, $students, $from, $to)->groupBy('activity_id');
+        $attendances = $this->attendancesIn($activities, $students, $from, $to)->groupBy('activity_schedule_id');
 
-        $rows = $activities->map(function (Activity $activity) use ($students, $attendances, $from, $to) {
+        $rows = $activities->map(function (ActivitySchedule $activity) use ($students, $attendances, $from, $to) {
             $days = $this->daysIn($activity, $from, $to);
             $dates = $days->map->dateString()->unique();
-            $held = $days->filter(fn (ActivitySchedule $day) => $day->ends_at->lte(now()));
+            $held = $days->filter(fn (ActivityDay $day) => $day->ends_at->lte(now()));
             // on each day held, the students it is for
-            $expected = $held->sum(fn (ActivitySchedule $day) => $students->filter(fn (User $student) => $activity->isEligibleOn($student, $day))->count());
+            $expected = $held->sum(fn (ActivityDay $day) => $students->filter(fn (User $student) => $activity->isEligibleOn($student, $day))->count());
             $records = $attendances->get($activity->id, collect());
             $attended = $records->whereIn('status', Attendance::ATTENDED)->count();
 
             return [
+                'reference_no' => $activity->reference_no,
+                'schedule_no' => $activity->schedule_no,
                 'title' => $activity->title,
                 'organizer' => $activity->organizer?->name,
                 'dates' => $days->first()->date->format('M d, Y').($dates->count() > 1 ? ' - '.$days->last()->date->format('M d, Y') : ''),
@@ -195,7 +199,8 @@ class ReportGeneratorController extends Controller
         return [
             'rows' => $rows,
             'totals' => [
-                'activities' => $rows->count(),
+                'activities' => ActivitySchedule::countActivities($activities),
+                'schedules' => $rows->count(),
                 'expected' => $expected,
                 'attended' => $attended,
                 'rate' => $expected ? round(min(100, $attended / $expected * 100), 1).'%' : '—',
@@ -209,13 +214,13 @@ class ReportGeneratorController extends Controller
         $students = $this->studentList($user, $programId);
         $activities = $this->activitiesIn($user, $from, $to);
         $attendances = $this->attendancesIn($activities, $students, $from, $to)->groupBy('user_id');
-        $held = $activities->mapWithKeys(fn (Activity $activity) => [
-            $activity->id => $this->daysIn($activity, $from, $to)->filter(fn (ActivitySchedule $day) => $day->ends_at->lte(now())),
+        $held = $activities->mapWithKeys(fn (ActivitySchedule $activity) => [
+            $activity->id => $this->daysIn($activity, $from, $to)->filter(fn (ActivityDay $day) => $day->ends_at->lte(now())),
         ]);
         $analysis = $analyses->analyzeMany($students->load('attendances'))->keyBy(fn (array $item) => $item['user']->id);
 
         $rows = $students->map(function (User $student) use ($activities, $held, $attendances, $analysis) {
-            $expected = $activities->sum(fn (Activity $activity) => $held[$activity->id]->filter(fn (ActivitySchedule $day) => $activity->isEligibleOn($student, $day))->count());
+            $expected = $activities->sum(fn (ActivitySchedule $activity) => $held[$activity->id]->filter(fn (ActivityDay $day) => $activity->isEligibleOn($student, $day))->count());
             $records = $attendances->get($student->id, collect());
             $attended = $records->whereIn('status', Attendance::ATTENDED)->count();
             $rolling = $analysis->get($student->id);
@@ -272,7 +277,6 @@ class ReportGeneratorController extends Controller
                 'attended' => collect($analysis['window'])->where('score', '>', 0)->count(),
                 'rolling_value' => $analysis['rolling_attendance'],
                 'rolling' => $percent($analysis['rolling_attendance']),
-                'weighted' => $percent($analysis['weighted_rolling_average']),
                 'trend' => ucfirst($analysis['trend'] ?? 'stable'),
                 'declining' => $analysis['trend'] === 'declining',
                 'absences' => $analysis['consecutive_absences'],
@@ -303,38 +307,51 @@ class ReportGeneratorController extends Controller
     /** The activities in the user's scope (an organizer's own; a program head's programs'). */
     private function activities(User $user): Builder
     {
-        return Activity::query()->when(
+        return ActivitySchedule::query()->when(
             $user->hasRole('Activity Organizer'),
-            fn ($query) => $query->where('organizer_id', $user->id),
+            fn ($query) => $query->organizedBy($user->id),
             fn ($query) => $query->forPrograms($user->headedProgramIds()),
         );
     }
 
-    /** Those with a day in the period, with their days and organizer. */
+    /** Those with a day in the period (cancelled days left out), with their days and organizer. */
     private function activitiesIn(User $user, Carbon $from, Carbon $to): Collection
     {
         return $this->activities($user)
-            ->whereHas('schedules', fn ($days) => $days->whereBetween('date', [$from->toDateString(), $to->toDateString()]))
-            ->with(['schedules', 'organizer', 'programs'])
+            ->whereHas('activityDays', fn ($days) => $days->where('status', '!=', 'cancelled')->whereBetween('date', [$from->toDateString(), $to->toDateString()]))
+            ->with(['activityDays', 'organizer', 'programs'])
             ->orderByStart()
-            ->get();
+            ->get()
+            ->filter(fn (ActivitySchedule $activity) => $this->daysIn($activity, $from, $to)->isNotEmpty())
+            ->values();
     }
 
-    /** An activity's days in the period, cancelled ones left out. */
-    private function daysIn(Activity $activity, Carbon $from, Carbon $to): Collection
+    /** An activity's days in the period that take place (ActivitySchedule::takesPlace). */
+    private function daysIn(ActivitySchedule $activity, Carbon $from, Carbon $to): Collection
     {
-        return $activity->days()->filter(fn (ActivitySchedule $day) => $day->status !== 'cancelled'
+        return $activity->days()->filter(fn (ActivityDay $day) => $activity->takesPlace($day)
             && $day->dateString() >= $from->toDateString() && $day->dateString() <= $to->toDateString())->values();
     }
 
-    /** The check-ins at these activities in the period, by these students. */
+    /** The check-ins of these students on the activities' days in the period that have ended and are for them (what the expected counts). */
     private function attendancesIn(Collection $activities, Collection $students, Carbon $from, Carbon $to): Collection
     {
+        $byId = $activities->keyBy('id');
+        $students = $students->keyBy('id');
+        $held = $byId->map(fn (ActivitySchedule $activity) => $this->daysIn($activity, $from, $to)
+            ->filter(fn (ActivityDay $day) => $day->ends_at->lte(now()))
+            ->keyBy(fn (ActivityDay $day) => $day->slot()));
+
         return Attendance::query()
-            ->whereIn('activity_id', $activities->pluck('id'))
+            ->whereIn('activity_schedule_id', $activities->pluck('id'))
             ->whereIn('user_id', $students->pluck('id'))
-            ->whereBetween('check_in_time', [$from, $to])
-            ->get();
+            ->get()
+            ->filter(function (Attendance $record) use ($byId, $held, $students) {
+                $day = $held[$record->activity_schedule_id]->get($record->slot());
+
+                return $day && $byId[$record->activity_schedule_id]->isEligibleOn($students[$record->user_id], $day);
+            })
+            ->values();
     }
 
     /** The students in scope (a program head: their programs'), narrowed to a program. */
@@ -347,7 +364,7 @@ class ReportGeneratorController extends Controller
 
     private function studentList(User $user, ?int $programId): Collection
     {
-        return $this->students(User::query(), $user, $programId)->with(['program', 'userProgram', 'currentEnrollment', 'roles'])->get();
+        return $this->students(User::query(), $user, $programId)->with(['program', 'userProgram', 'currentEnrollment', 'enrollments', 'roles'])->get();
     }
 
     /** The programs the user can report on (a program head: theirs). */

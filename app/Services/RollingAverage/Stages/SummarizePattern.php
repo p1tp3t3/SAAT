@@ -6,7 +6,7 @@ use App\Services\RollingAverage\AnalysisContext;
 use Closure;
 
 /**
- * Stage 6: how much to trust the averages (a full window is high confidence), the current run of absences and a
+ * Stage 5: how much to trust the average (a full window is high confidence), the current run of absences and a
  * one-line reason.
  */
 class SummarizePattern
@@ -28,7 +28,7 @@ class SummarizePattern
 
         $context->reason = $count === 0
             ? 'Insufficient attendance data for the rolling average.'
-            : ($count < $context->window ? 'Limited attendance history.' : "Based on the participant's last {$context->window} activities, weighted toward recent attendance.")
+            : ($count < $context->window ? 'Limited attendance history.' : "Based on the participant's last {$context->window} activities.")
                 .' Attendance trend is '.$context->trend.'.';
 
         return $next($context);

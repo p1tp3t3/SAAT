@@ -74,6 +74,10 @@ export default class ActivityPayload extends Payload {
         if (!(values.poster instanceof File)) {
             delete values.poster;
         }
+        // the activity it is another schedule of
+        if (!values.series) {
+            delete values.series;
+        }
         if (!includeStatus) {
             delete values.status;
         }

@@ -63,6 +63,8 @@ export default function Kiosk({ activity, feedUrl, channel }) {
     // Time Out once the day's time is over (the server decides which one a scan records)
     const timeOut = day ? now > new Date(day.end_iso) : false;
     const scanLabel = timeOut ? 'Time Out' : 'Time In';
+    // between the two: Time In has closed (15 minutes after the start), Time Out opens at the end
+    const timeInClosed = day ? !timeOut && now > new Date(day.time_in_closes_iso) : false;
     const nextDay = days.find((item) => item.date > today) ?? null;
 
     // the minute (for Time In / Time Out and the day), and the activity itself (its status and codes) every minute
@@ -130,7 +132,7 @@ export default function Kiosk({ activity, feedUrl, channel }) {
                         </Typography>
                     </Box>
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                        {day && !closed && <Chip label={scanLabel} color="primary" sx={{ fontWeight: 700 }} />}
+                        {day && !closed && <Chip label={timeInClosed ? 'Time In closed' : scanLabel} color={timeInClosed ? 'default' : 'primary'} sx={{ fontWeight: 700 }} />}
                         <StatusChip status={activity.status} />
                     </Stack>
                     <Typography sx={{ fontWeight: 700, fontSize: { xs: '1rem', md: '1.25rem' }, fontVariantNumeric: 'tabular-nums' }}>{clock}</Typography>
@@ -141,7 +143,7 @@ export default function Kiosk({ activity, feedUrl, channel }) {
                     {/* the QR code */}
                     <Paper sx={{ p: { xs: 2.5, md: 3 }, textAlign: 'center', borderTop: 4, borderColor: 'primary.main' }}>
                         <Typography variant="h5" sx={{ fontWeight: 700 }}>
-                            {qrValue && !closed ? `Scan to ${scanLabel}` : 'Attendance'}
+                            {closed || !qrValue ? 'Attendance' : timeInClosed ? 'Time In is closed' : `Scan to ${scanLabel}`}
                         </Typography>
                         <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
                             {multiDay && day ? `${day.label} · ${day.date_display} · ` : ''}
@@ -173,6 +175,10 @@ export default function Kiosk({ activity, feedUrl, channel }) {
                                 <Alert severity="info" sx={{ textAlign: 'left' }}>
                                     This activity is {activity.archived ? 'archived' : day?.status === 'cancelled' ? 'cancelled' : activity.status}: it no longer takes attendance.
                                 </Alert>
+                            ) : timeInClosed ? (
+                                <Alert severity="info" sx={{ textAlign: 'left' }}>
+                                    Time In closed at {day.time_in_closes_display}. Students who timed in can scan the code here for their Time Out from {day.end_display}.
+                                </Alert>
                             ) : qrValue ? (
                                 <Box sx={{ width: '100%', height: '100%', p: 1.5, bgcolor: 'common.white', border: 1, borderColor: 'divider', borderRadius: '5px' }}>
                                     <QrCode value={qrValue} size="100%" title={`Attendance QR code for ${activity.title}`} sx={{ height: '100%' }} />
@@ -189,9 +195,11 @@ export default function Kiosk({ activity, feedUrl, channel }) {
                             )}
                         </Box>
 
-                        <Typography variant="body2" sx={{ color: 'text.secondary', mt: 2.5 }}>
-                            Open SAAT on your phone, go to the Scanner and scan this code.
-                        </Typography>
+                        {!timeInClosed && (
+                            <Typography variant="body2" sx={{ color: 'text.secondary', mt: 2.5 }}>
+                                Open SAAT on your phone, go to the Scanner and scan this code.
+                            </Typography>
+                        )}
                     </Paper>
 
                     {/* today's check-ins */}

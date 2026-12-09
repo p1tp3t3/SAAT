@@ -112,8 +112,14 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                     </ContentCard>
 
                     <Box sx={{ mb: 3, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' } }}>
-                        <StatCard label="Students" value={stats.students} icon="users" description="Students (participants) in this program." />
-                        <StatCard label="Activities" value={stats.activities} icon="calendar" description="Activities open to this program (for all programs or chosen for it)." />
+                        <StatCard label="Students" value={stats.students} icon="users" description="Students (participants) in this program." onClick={() => setTab('students')} />
+                        <StatCard
+                            label="Activities"
+                            value={stats.activities}
+                            icon="calendar"
+                            description={`Activities open to this program, for all programs or chosen for it (${stats.schedules} schedules).`}
+                            onClick={() => setTab('activities')}
+                        />
                     </Box>
 
                     <Box sx={{ mb: 3, display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' } }}>
@@ -154,7 +160,6 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                         canManage && {
                             key: 'actions',
                             label: 'Actions',
-                            align: 'right',
                             render: (student) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('students.profile', student.id) }]} />,
                         },
                     ].filter(Boolean)}
@@ -179,7 +184,6 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                         {
                             key: 'actions',
                             label: 'Actions',
-                            align: 'right',
                             render: (activity) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('admin.activities.show', activity.id) }]} />,
                         },
                     ]}

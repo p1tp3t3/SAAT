@@ -8,11 +8,11 @@ use Illuminate\Support\Facades\Storage;
 
 class DatabaseSeeder extends Seeder
 {
-    /** Disks holding uploaded files (activity posters / venue photos, attendance face photos). */
+    /** Disks holding uploaded files (activities/: posters, venue photos and attendance photos; profiles/: profile pictures). */
     private const UPLOAD_DISKS = ['local', 'public'];
 
     /**
-     * Roles and programs first: the demo accounts use them. Then the test data (100 students, 26 activities and
+     * Roles and programs first: the demo accounts use them. Then the test data (100 students, 26 activities with 31 schedules and
      * their attendance, 100 activity log entries, saved report filters), except in tests, which expect an empty
      * system.
      */
@@ -61,6 +61,9 @@ class DatabaseSeeder extends Seeder
                 $deleted++;
             }
         }
+
+        // the folder of the profile pictures stays, empty (the new accounts have none yet)
+        Storage::disk('local')->makeDirectory(User::AVATAR_DIRECTORY);
 
         $this->command?->info($deleted ? "Cleared {$deleted} upload folder(s) from storage." : 'Storage has no uploaded files to clear.');
     }

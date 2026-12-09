@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Modules\Admin;
 
 use App\Models\ReportFilter;
+use App\Services\SystemReportService;
 use App\Support\ActivityLog;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -18,6 +19,8 @@ class ActivityLogIndexRequest extends FormRequest
         return [
             'search' => ['nullable', 'string', 'max:120'],
             'category' => ['nullable', Rule::in(array_keys(ActivityLog::CATEGORIES))],
+            // the entries one of the cards counts
+            'show' => ['nullable', Rule::in(SystemReportService::LOG_KINDS)],
             // what the accounts of a role did
             'role' => ['nullable', Rule::in(ReportFilter::ROLES)],
             'program_id' => ['nullable', 'integer'],

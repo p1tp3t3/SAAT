@@ -55,18 +55,18 @@ class Program extends Model
     }
 
     /**
-     * Activities limited to this program (program_scope = specific; activity_program).
+     * Activities limited to this program (program_scope = specific; activity_schedule_program).
      */
     public function activities(): BelongsToMany
     {
-        return $this->belongsToMany(Activity::class, 'activity_program')->withTimestamps();
+        return $this->belongsToMany(ActivitySchedule::class, 'activity_schedule_program')->withTimestamps();
     }
 
     /**
-     * Days of activities limited to this program, when the days have their own participants (activity_schedule_program).
+     * Days of activities limited to this program, when the days have their own participants (activity_day_program).
      */
     public function activitySchedules(): BelongsToMany
     {
-        return $this->belongsToMany(ActivitySchedule::class, 'activity_schedule_program');
+        return $this->belongsToMany(ActivityDay::class, 'activity_day_program');
     }
 }

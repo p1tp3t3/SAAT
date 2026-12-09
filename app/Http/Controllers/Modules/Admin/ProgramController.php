@@ -8,7 +8,7 @@ use App\Http\Resources\Modules\Admin\ProgramActivityResource;
 use App\Http\Resources\Modules\Admin\ProgramListResource;
 use App\Http\Resources\Modules\Admin\ProgramStudentResource;
 use App\Http\Resources\Modules\Shared\ProgramResource;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Models\Enrollment;
 use App\Models\Program;
 use App\Models\User;
@@ -51,7 +51,7 @@ class ProgramController extends Controller
         $students = User::query()->withRole('Participant')->inProgram($program->id)->with('currentEnrollment')->orderByName()->get();
         // its program head (one per program; a program head can handle several programs)
         $head = User::query()->whereHas('headedPrograms', fn ($programs) => $programs->whereKey($program->id))->with('headedPrograms')->first();
-        $activities = Activity::query()->notArchived()->forPrograms([$program->id])->with('organizer')->orderByStart('desc')->get();
+        $activities = ActivitySchedule::query()->notArchived()->forPrograms([$program->id])->with('organizer')->orderByStart('desc')->get();
         $byYear = $students->countBy(fn (User $student) => $student->currentEnrollment?->year_level ?? 0);
 
         return Inertia::render('Admin/Programs/Show', [
@@ -65,7 +65,8 @@ class ProgramController extends Controller
             ],
             'stats' => [
                 'students' => $students->count(),
-                'activities' => $activities->count(),
+                'activities' => ActivitySchedule::countActivities($activities),
+                'schedules' => $activities->count(),
             ],
             'yearLevels' => [
                 ...collect(Enrollment::YEAR_LEVELS)->map(fn (string $label, int $level) => ['level' => $level, 'label' => $label, 'count' => $byYear->get($level, 0)])->values(),

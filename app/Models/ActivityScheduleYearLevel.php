@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * A year level (1-4) a day of an activity is limited to (ActivitySchedule::yearLevels).
+ * A year level (1-4) a schedule of an activity is limited to (ActivitySchedule::levels).
  */
 class ActivityScheduleYearLevel extends Model
 {

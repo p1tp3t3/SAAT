@@ -32,7 +32,7 @@ class AnalyticsAttendanceResource extends Resource
             'status' => ucfirst($this->status ?? 'N/A'),
             'distance' => $this->distance_from_event === null ? '—' : number_format($this->distance_from_event, 1).' m',
             ...($this->withActivity ? [
-                'activity_id' => $this->activity_id,
+                'activity_id' => $this->activity_schedule_id,
                 'activity_title' => $this->activity?->title ?? 'Unknown',
                 'date' => Present::date($this->check_in_time) ?? '—',
                 // for ordering a student's days of one activity

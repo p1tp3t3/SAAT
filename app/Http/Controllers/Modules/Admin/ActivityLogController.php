@@ -32,12 +32,10 @@ class ActivityLogController extends Controller
         // whose: a role and, for program heads and students, a program (students: and a year level)
         [$role, $programId, $yearLevel] = SystemReportService::roleFilter($request);
 
-        $query = ActivityLog::query()
+        $query = SystemReportService::logEntries($term->from(), $term->to(), $role, $programId, $yearLevel)
             ->with('user.roles')
+            ->when($filters['show'] ?? null, fn (Builder $query, string $kind) => SystemReportService::logsOf($query, $kind))
             ->when($filters['category'] ?? null, fn (Builder $query, string $category) => $query->where('category', $category))
-            ->when($role, fn (Builder $query) => $query->whereHas('user', fn (Builder $users) => SystemReportService::accounts($users, $role, $programId, $yearLevel)))
-            ->when($term->from(), fn (Builder $query, $from) => $query->where('created_at', '>=', $from))
-            ->when($term->to(), fn (Builder $query, $to) => $query->where('created_at', '<=', $to))
             ->when($filters['search'] ?? null, fn (Builder $query, string $search) => $query->where(fn (Builder $match) => $match
                 ->where('description', 'like', "%{$search}%")
                 ->orWhere('ip_address', 'like', "%{$search}%")
@@ -55,11 +53,7 @@ class ActivityLogController extends Controller
             'programs' => ProgramResource::many(Program::orderBy('abbreviation')->get()),
             'categories' => collect(Log::CATEGORIES)->map(fn (string $label, string $value) => ['value' => $value, 'label' => $label])->values(),
             // overall: every entry in the log
-            'totals' => [
-                'changes' => ActivityLog::where('category', '!=', 'auth')->count(),
-                'sign_ins' => ActivityLog::where('action', 'login')->count(),
-                'failed_sign_ins' => ActivityLog::whereIn('action', ['login.failed', 'login.refused'])->count(),
-            ],
+            'totals' => SystemReportService::logTotals(ActivityLog::query()),
             ...$term->props(),
         ]);
     }

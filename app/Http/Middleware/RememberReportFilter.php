@@ -2,8 +2,11 @@
 
 namespace App\Http\Middleware;
 
+use App\Http\Resources\Modules\Shared\Report\ReportFilterResource;
+use App\Models\ReportFilter;
 use Closure;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -14,6 +17,9 @@ use Symfony\Component\HttpFoundation\Response;
  * - a request with none of them (e.g. from the sidebar): the remembered filter is applied to it
  * - ?reset=1: the filter is forgotten (and the page opens without it)
  * The program is ?program_id on the Reports pages and ?program on Analytics: either is remembered for both.
+ *
+ * The user's saved filters (Generate Report) are shared too (savedReportFilters): each page's filter bar offers those of
+ * its own type, to apply (not to save).
  */
 class RememberReportFilter
 {
@@ -41,6 +47,10 @@ class RememberReportFilter
             unset($remembered['program']);
             $request->merge([...$remembered, ...($program ? ['program_id' => $program, 'program' => $program] : [])]);
         }
+
+        Inertia::share('savedReportFilters', fn () => $request->user()
+            ? ReportFilterResource::many(ReportFilter::query()->whereBelongsTo($request->user())->with(['program', 'schoolYear', 'semester.schoolYear'])->latest()->latest('id')->get())
+            : []);
 
         return $next($request);
     }

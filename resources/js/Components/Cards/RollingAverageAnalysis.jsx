@@ -2,108 +2,102 @@ import ContentCard from '@/Components/Others/ContentCard';
 import RollingAverage from '@/Components/Others/RollingAverage';
 import StatusChip from '@/Components/Others/StatusChip';
 import { pct, ucfirst } from '@/utils/format';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
-import Stack from '@mui/material/Stack';
-import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 
 /**
- * The rolling average analysis of one participant (App\Services\RollingAverage\Stages), step by step with their values.
+ * The rolling average analysis of one participant (App\Services\RollingAverage\Stages): what it means (Decision Support),
+ * its numbers, and the activities they come from.
  * analysis: AttendanceAnalysisService::present; window: [{ title, date, status, score }] oldest first.
  */
-export default function RollingAverageAnalysis({ analysis, window }) {
-    const stages = [
-        {
-            title: 'Attendance history',
-            detail: 'Every ended activity open to the student: present = 100, missed = 0',
-            value: null,
-        },
-        {
-            title: `Rolling window (last ${analysis.rolling_window})`,
-            detail: window.length ? null : 'No ended activities yet',
-            value: window.length ? (
-                <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    {window.map((record, index) => (
-                        <Tooltip key={index} title={`${record.title} · ${record.date}`}>
-                            <span>
-                                <StatusChip status={record.status} label={`${ucfirst(record.status)} · ${Math.round(record.score * 100)}`} />
-                            </span>
-                        </Tooltip>
-                    ))}
-                </Stack>
-            ) : null,
-        },
-        {
-            title: 'Rolling (moving) average',
-            // Moving Average = (x1 + x2 + ... + xn) / n, each activity as a percent
-            detail: window.length ? `(${window.map((record) => Math.round(record.score * 100)).join(' + ')}) / ${window.length}` : 'Moving Average = (x₁ + x₂ + … + xₙ) / n',
-            value: <RollingAverage value={analysis.rolling_attendance} threshold={analysis.threshold} />,
-        },
-        { title: 'Weighted rolling average', detail: 'Recent activities weigh more (1, 2, … n)', value: pct(analysis.weighted_rolling_average) },
-        {
-            title: 'Trend',
-            detail: 'Newer half of the window against the older half',
-            value: analysis.trend ? ucfirst(analysis.trend) : 'N/A',
-        },
-        {
-            title: 'Attendance alert',
-            detail: `Flagged when the moving average falls below ${Math.round(analysis.threshold ?? 75)}%`,
-            value: analysis.below_threshold ? (
-                <StatusChip label={`Below ${Math.round(analysis.threshold)}%`} tone="error" />
-            ) : analysis.trend === 'declining' ? (
-                <StatusChip label="Declining" tone="warning" />
-            ) : (
-                <StatusChip label="OK" tone="success" />
-            ),
-        },
+export default function RollingAverageAnalysis({ analysis, window, sx }) {
+    if (!window.length) {
+        return (
+            <ContentCard title="Rolling Average Analysis" sx={sx}>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                    No ended activities yet.
+                </Typography>
+            </ContentCard>
+        );
+    }
+
+    const absences = analysis.consecutive_absences;
+    const threshold = analysis.threshold ?? 75;
+    // a low average of one or two activities is not flagged yet (alert_min_activities)
+    const meets = analysis.rolling_attendance >= threshold;
+    const severity = analysis.below_threshold ? 'error' : analysis.flag_reason ? 'warning' : meets ? 'success' : 'info';
+    const decision =
+        analysis.flag_reason ??
+        (meets
+            ? `Moving average attendance of ${pct(analysis.rolling_attendance)} meets the ${Math.round(threshold)}% threshold.`
+            : 'Not enough ended activities yet to flag the student.');
+    const figures = [
+        ['Rolling average', <RollingAverage key="average" value={analysis.rolling_attendance} threshold={analysis.threshold} />],
+        ['Trend', analysis.trend ? ucfirst(analysis.trend) : 'N/A'],
+        ['Absences in a row', absences],
     ];
 
     return (
-        <ContentCard title="Rolling Average Analysis">
-            <Box component="ol" sx={{ m: 0, p: 0, listStyle: 'none' }}>
-                {stages.map((stage, index) => (
-                    <Box
-                        component="li"
-                        key={stage.title}
-                        sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 2,
-                            py: 1.25,
-                            borderTop: index ? 1 : 0,
-                            borderColor: 'divider',
-                        }}
-                    >
-                        <Box
-                            sx={{
-                                flexShrink: 0,
-                                width: 24,
-                                height: 24,
-                                borderRadius: '50%',
-                                display: 'grid',
-                                placeItems: 'center',
-                                fontSize: 12,
-                                fontWeight: 700,
-                                bgcolor: 'primary.main',
-                                color: 'primary.contrastText',
-                            }}
-                        >
-                            {index + 1}
-                        </Box>
-                        <Box sx={{ minWidth: 0, flex: 1 }}>
-                            <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                                {stage.title}
-                            </Typography>
-                            {stage.detail && (
-                                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                                    {stage.detail}
-                                </Typography>
-                            )}
-                        </Box>
-                        {stage.value !== null && <Box sx={{ flexShrink: 1, textAlign: 'right', fontWeight: 600, fontSize: 14, maxWidth: '60%' }}>{stage.value}</Box>}
+        <ContentCard title="Rolling Average Analysis" sx={sx}>
+            <Alert severity={severity}>
+                <strong>Decision Support:</strong> {decision}
+            </Alert>
+
+            <Box sx={{ my: 3, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' } }}>
+                {figures.map(([label, value]) => (
+                    <Box key={label}>
+                        <Typography variant="caption" component="div" sx={{ color: 'text.secondary' }}>
+                            {label}
+                        </Typography>
+                        <Box sx={{ fontWeight: 700, fontSize: '1.125rem' }}>{value}</Box>
                     </Box>
                 ))}
             </Box>
+
+            <Typography variant="body2" sx={{ fontWeight: 600, pt: 2, borderTop: 1, borderColor: 'divider' }}>
+                {window.length === 1 ? 'Last activity' : `Last ${window.length} activities`}
+            </Typography>
+            {/* side by side; on a phone, one per line */}
+            <Box
+                component="ul"
+                sx={{
+                    m: 0,
+                    mt: 1.5,
+                    p: 0,
+                    listStyle: 'none',
+                    display: 'grid',
+                    gap: 2,
+                    gridTemplateColumns: { xs: '1fr', md: `repeat(${Math.max(window.length, 4)}, minmax(0, 1fr))` },
+                }}
+            >
+                {window.map((record, index) => (
+                    <Box
+                        component="li"
+                        key={index}
+                        sx={{
+                            display: 'flex',
+                            flexDirection: { xs: 'row', md: 'column' },
+                            alignItems: { xs: 'center', md: 'flex-start' },
+                            justifyContent: 'space-between',
+                            gap: 1,
+                        }}
+                    >
+                        <Box sx={{ minWidth: 0 }}>
+                            <Typography variant="body2">{record.title}</Typography>
+                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                                {record.date}
+                            </Typography>
+                        </Box>
+                        <StatusChip status={record.status} label={ucfirst(record.status)} />
+                    </Box>
+                ))}
+            </Box>
+
+            <Typography variant="caption" component="div" sx={{ color: 'text.secondary', mt: 3 }}>
+                Rolling average = ({window.map((record) => Math.round(record.score * 100)).join(' + ')}) ÷ {window.length} = {pct(analysis.rolling_attendance)}. Present or late =
+                100, absent = 0.
+            </Typography>
         </ContentCard>
     );
 }

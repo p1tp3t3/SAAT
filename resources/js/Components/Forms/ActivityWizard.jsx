@@ -3,7 +3,7 @@ import ActivityReview from '@/Components/Forms/ActivityReview';
 import FormBusy from '@/Components/Forms/FormBusy';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
-import { ActivityDetailsFields, AudienceFields, PlaceFields, RegistrationField, emptyPlace, placeProblem, twoColumns } from '@/Components/Forms/ActivityFields';
+import { ActivityDetailsFields, AudienceFields, PlaceFields, emptyPlace, placeProblem, twoColumns } from '@/Components/Forms/ActivityFields';
 import ImageField, { imageFieldProps } from '@/Components/Inputs/ImageField';
 import ScheduleCalendar, { audienceClashes, heldDays, initialSchedule, scheduleDaysPayload, scheduleDaysStatus } from '@/Components/Forms/ScheduleCalendar';
 import { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
@@ -26,12 +26,12 @@ import Typography from '@mui/material/Typography';
 import StepCarousel from '@/Components/Others/StepCarousel';
 import { useMemo, useState } from 'react';
 import { targetLabel } from '@/utils/format';
-import { datesOf, dayTitle, eachDay, shortTime, slotOf } from '@/utils/schedule';
+import { LATE_MINUTES, datesOf, dayTitle, eachDay, shortTime, slotOf } from '@/utils/schedule';
 import { checkForm, required } from '@/utils/validation';
 
 export { AudienceFields };
 
-const STEPS = ['Activity Details', 'Schedule & Participants', 'Location', 'Review'];
+const STEPS = ['Schedule Details', 'Schedule & Participants', 'Location', 'Review'];
 
 /** The place fields of an activity day from the server (or the activity's current place). */
 const placeFrom = (source) => ({
@@ -43,7 +43,8 @@ const placeFrom = (source) => ({
 });
 
 /** A form error that belongs to the Schedule step (dates and times), not to a day's place. */
-const isScheduleError = (key) => key === 'start_date' || key === 'end_date' || key === 'schedule' || /^schedule\.\d+\.(date|session|start_time|end_time)$/.test(key);
+const isScheduleError = (key) =>
+    key === 'start_date' || key === 'end_date' || key === 'schedule' || /^schedule\.\d+\.(date|session|start_time|end_time|registration_minutes)$/.test(key);
 
 /** A form error about who a day is for (with participants per day): set in the Schedule step, on that day's tab. */
 const isAudienceError = (key) => /^schedule\.\d+\.(program_scope|program_ids|year_levels)(\.|$)/.test(key);
@@ -58,19 +59,18 @@ const audienceFrom = (source) => ({
 /** "Mon, Dec 07" */
 const shortDate = (date) => new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: '2-digit' });
 
-export function initialActivityData(activity) {
+export function initialActivityData(activity, series = null) {
     return {
-        title: activity?.title ?? '',
+        series: series?.id ?? null,
+        schedule_title: activity?.schedule_title ?? '',
         description: activity?.description ?? '',
         // who can attend: the same participants every day (these fields), or each day's own (audiences, by slot: utils/schedule.js)
         ...audienceFrom(activity),
         separate_audiences: Boolean(activity?.separate_audiences),
         audiences: activity?.separate_audiences ? Object.fromEntries(activity.schedule.map((day) => [slotOf(day), audienceFrom(day)])) : {},
-        // registration (Time In) opens this many minutes before each start
-        registration_minutes: activity?.registration_minutes ?? 30,
         start_date: activity?.start_date ?? '',
         end_date: activity?.end_date ?? '',
-        // the days it runs, each with its own times: [{ date, session, start_time, end_time }]
+        // the days it runs, each with its own times: [{ date, session, start_time, end_time, registration_minutes }]
         schedule: scheduleDaysPayload(initialSchedule(activity)),
         // where it is held: one place for every day (these fields), or a place per day (places, by slot)
         ...placeFrom(activity),
@@ -83,6 +83,22 @@ export function initialActivityData(activity) {
         remove_poster: false,
     };
 }
+
+/**
+ * What another schedule of an activity starts from: its latest one's description, times of a day, participants and place. The
+ * dates are new, and so is the poster (it usually shows the date).
+ */
+const anotherSchedule = (latest, date) => ({
+    ...latest,
+    id: undefined,
+    schedule_title: '',
+    separate_audiences: false,
+    separate_locations: false,
+    start_date: '',
+    end_date: '',
+    poster_url: null,
+    schedule: (latest?.schedule?.length ? latest.schedule.slice(0, 1) : [{ start_time: '', end_time: '' }]).map((day) => ({ ...day, date: date ?? '', session: 1 })),
+});
 
 function StepIndicator({ step }) {
     return (
@@ -144,12 +160,13 @@ function DayTabs({ days, value, onChange }) {
 }
 
 /**
- * Four-step activity form (Activity Details -> Schedule & Participants -> Location -> Review: everything entered, checked before saving).
+ * The form of a schedule, one of the times an activity is held, in four steps (Schedule Details -> Schedule & Participants ->
+ * Location -> Review: everything entered, checked before saving). The activity itself only has a title (SeriesFormModal).
  *
- * variant "list": inside a DialogShell (create/edit modals); renders the dialog header (`title`), body and footer.
- * variant "edit": the full page form (editing, or creating: then it opens the list once saved). Status is not set here:
- * each day has its own (automatic, or set on the activity page).
- * initialDate: a new activity starts on this date (Y-m-d, e.g. a date clicked on the activity calendar).
+ * activity: the schedule being edited; or for a new one series: the activity it is added to ({ id, title }), latest: its latest
+ * schedule, which the form is filled in from (null: none yet), and initialDate: the date it starts on (Y-m-d, picked on the calendar).
+ * variant "list": inside a DialogShell; renders the dialog header (`title`), body and footer.
+ * variant "edit": the full page form. Status is not set here: each day has its own (automatic, or set on the schedule's page).
  */
 export default function ActivityWizard({
     activity = null,
@@ -162,11 +179,12 @@ export default function ActivityWizard({
     titleId = 'activityWizardTitle',
     onSaved,
     initialDate = null,
+    series = null,
+    latest = null,
 }) {
     const isEdit = !!activity;
-    // what the form starts from: the activity, or for a new one the date it was started on (if any)
-    const seed = activity ?? (initialDate ? { schedule: [{ date: initialDate, session: 1, start_time: '', end_time: '' }] } : null);
-    const form = useServiceForm(initialActivityData(seed));
+    const seed = activity ?? anotherSchedule(latest, initialDate);
+    const form = useServiceForm(initialActivityData(seed, series));
     const { data, setData, errors } = form;
     const scheduleErrorKeys = (list) => Object.keys(list).filter(isScheduleError);
     const placeErrorKeys = (list) =>
@@ -346,8 +364,8 @@ export default function ActivityWizard({
 
     const validateStep = () => {
         if (step === 1) {
-            if (!checkForm(form, { title: required('activity title') })) {
-                document.getElementById('activityTitle')?.focus();
+            if (!checkForm(form, { schedule_title: required('schedule title') })) {
+                document.getElementById('activityScheduleTitle')?.focus();
                 return false;
             }
             return true;
@@ -414,7 +432,7 @@ export default function ActivityWizard({
         form.submit(() => (isEdit ? activityService.update(activity.id, form.data) : activityService.create(form.data)), {
             onSuccess: () => {
                 if (variant === 'edit') {
-                    router.visit(isEdit ? route('admin.activities.show', activity.id) : route('admin.activities.index'));
+                    router.visit(route('admin.activities.show', activity.id));
                     return;
                 }
                 onSaved?.();
@@ -424,7 +442,7 @@ export default function ActivityWizard({
             onError: (formErrors, failure) => {
                 notify(submitErrorMessage(formErrors, failure), 'error');
                 const audienceKey = Object.keys(formErrors).find(isAudienceError);
-                if (scheduleErrorKeys(formErrors).length || audienceKey || formErrors.program_ids || formErrors.year_levels || formErrors.registration_minutes) {
+                if (scheduleErrorKeys(formErrors).length || audienceKey || formErrors.program_ids || formErrors.year_levels) {
                     setStep(2);
                     if (audienceKey) showParticipants(datedDays[Number(audienceKey.split('.')[1])]);
                 } else if (placeErrorKeys(formErrors).length) {
@@ -433,7 +451,7 @@ export default function ActivityWizard({
                         .map((key) => key.match(/^schedule\.(\d+)\./)?.[1])
                         .find(Boolean);
                     if (day !== undefined) setPlaceTab(Number(day));
-                } else if (formErrors.title || formErrors.description || formErrors.poster) {
+                } else if (formErrors.schedule_title || formErrors.description || formErrors.poster) {
                     setStep(1);
                 }
             },
@@ -452,7 +470,7 @@ export default function ActivityWizard({
             return;
         }
 
-        if (await confirm(isEdit ? confirmUpdate('activity', data.title) : confirmCreate('activity', data.title))) {
+        if (await confirm(isEdit ? confirmUpdate('schedule', data.schedule_title) : confirmCreate('schedule', data.schedule_title))) {
             submit();
         }
     };
@@ -537,7 +555,9 @@ export default function ActivityWizard({
                             : null
                     }
                 >
-                    <RegistrationField value={data.registration_minutes} onChange={(value) => setData('registration_minutes', value)} error={errors.registration_minutes} />
+                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                        Students who time in from the start up to {LATE_MINUTES} minutes after it are marked late. After that, Time In closes and they are absent.
+                    </Typography>
                 </ScheduleCalendar>
             </Stack>
 
@@ -613,7 +633,7 @@ export default function ActivityWizard({
                 </SecondaryButton>
             )}
             <PrimaryButton type="submit" loading={form.processing} loadingText="Saving...">
-                {step === STEPS.length ? (isEdit ? 'Save Changes' : 'Save Activity') : 'Next'}
+                {step === STEPS.length ? (isEdit ? 'Save Changes' : 'Save Schedule') : 'Next'}
             </PrimaryButton>
         </>
     );

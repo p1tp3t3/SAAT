@@ -3,19 +3,30 @@ import ReportFilterBar from '@/Components/Forms/ReportFilterBar';
 import ActivityLogTable from '@/Components/Lists/ActivityLogTable';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
+import { pickFilters } from '@/Components/Inputs/ProgramPicker';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 
 /**
  * Reports - Activity Logs (administrators): what everyone did and when, newest first. The report filter bar narrows it
- * to a period (a school year / semester, or a date range), a category and a search (who or what).
+ * to a period (a school year / semester, or a date range), a category and a search (who or what). The cards count the whole
+ * log: clicking one lists its entries, without the other filters.
  */
 export default function Index({ entries, total, limit, filters, categories, roles, programRoles, yearLevelRole, yearLevels, programs, totals, ...term }) {
+    const cards = [
+        { key: 'changes', label: 'Total Changes', icon: 'pencil', description: 'Records people created, changed or deleted' },
+        { key: 'sign_ins', label: 'Total Sign-ins', icon: 'user', description: 'Successful sign-ins' },
+        { key: 'failed_sign_ins', label: 'Total Failed Sign-ins', icon: 'warning', description: 'Wrong passwords and refused (deactivated) accounts' },
+    ];
+    const shown = cards.find((card) => card.key === filters.show);
+
     return (
         <>
             <PageMeta title="Reports - Activity Logs" />
             <PageHeader title="Reports - Activity Logs" subtitle="What every user did in the system, and when" />
 
             <ReportFilterBar
+                savedType="logs"
                 {...term}
                 selects={[
                     { key: 'category', label: 'Category', placeholder: 'All categories', options: categories, selected: filters.category ?? null },
@@ -36,12 +47,30 @@ export default function Index({ entries, total, limit, filters, categories, role
             />
 
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(3, minmax(0, 1fr))' }, mb: 3 }}>
-                <StatCard label="Total Changes" value={totals.changes} icon="pencil" description="Records people created, changed or deleted" />
-                <StatCard label="Total Sign-ins" value={totals.sign_ins} icon="user" description="Successful sign-ins" />
-                <StatCard label="Total Failed Sign-ins" value={totals.failed_sign_ins} icon="warning" description="Wrong passwords and refused (deactivated) accounts" />
+                {cards.map(({ key, ...card }) => (
+                    <StatCard
+                        key={key}
+                        {...card}
+                        value={totals[key]}
+                        selected={shown?.key === key}
+                        href={route('admin.activity-logs.index', { reset: 1, ...(shown?.key === key ? {} : { show: key }) })}
+                    />
+                ))}
             </Box>
 
-            <ActivityLogTable list={entries} total={total} limit={limit} />
+            <ActivityLogTable
+                list={entries}
+                total={total}
+                limit={limit}
+                title={shown ? shown.label.replace('Total ', '') : 'Activity'}
+                action={
+                    shown && (
+                        <Button size="small" onClick={() => pickFilters({ show: '' })}>
+                            Show all
+                        </Button>
+                    )
+                }
+            />
         </>
     );
 }

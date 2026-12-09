@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Modules\Admin;
 
 use App\Http\Resources\Modules\Shared\ProgramResource;
+use App\Models\ActivitySchedule;
 use App\Models\Program;
 use Illuminate\Http\Request;
 
@@ -19,7 +20,8 @@ class ProgramListResource extends ProgramResource
         return [
             ...parent::toArray($request),
             'users_count' => $this->users_count,
-            'activities_count' => $this->activities()->count(),
+            // those open to it, as on its page
+            'activities_count' => ActivitySchedule::query()->notArchived()->forPrograms([$this->id])->distinct()->count('activity_schedules.activity_id'),
             'archived' => $this->isArchived(),
             // nothing uses it: deleted; otherwise archived
             'deletable' => $this->linkedRecordsCount() === 0,

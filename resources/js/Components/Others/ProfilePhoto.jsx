@@ -1,5 +1,6 @@
 import ImageCropDialog from '@/Components/Modals/ImageCropDialog';
 import Icon from '@/Components/Others/Icon';
+import { DEFAULT_AVATAR } from '@/Components/Others/UserMenu';
 import { useNotice } from '@/Components/Others/NoticeProvider';
 import { profileService } from '@/Services/Profile/ProfileService';
 import { router } from '@inertiajs/react';
@@ -51,9 +52,9 @@ export default function ProfilePhoto({ name, url, size = 128 }) {
     return (
         <Box sx={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
             <Avatar
-                src={url ?? undefined}
+                src={url ?? DEFAULT_AVATAR}
                 alt={name}
-                sx={{ width: size, height: size, bgcolor: 'primary.main', fontSize: size / 3, border: 4, borderColor: 'background.paper', boxShadow: 2 }}
+                sx={{ width: size, height: size, bgcolor: url ? 'primary.main' : 'background.paper', fontSize: size / 3, border: 4, borderColor: 'background.paper', boxShadow: 2 }}
             >
                 <Icon name="user" className="h-1/2 w-1/2" />
             </Avatar>

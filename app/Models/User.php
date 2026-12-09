@@ -8,10 +8,12 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\RoutesNotifications;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class User extends Authenticatable
@@ -148,9 +150,16 @@ class User extends Authenticatable
         return $this->hasOneThrough(Program::class, UserProgram::class, 'user_id', 'id', 'id', 'program_id');
     }
 
-    public function organizedActivities(): HasMany
+    /** The activities they created. */
+    public function activities(): HasMany
     {
         return $this->hasMany(Activity::class, 'organizer_id');
+    }
+
+    /** The schedules of the activities they created. */
+    public function organizedActivities(): HasManyThrough
+    {
+        return $this->hasManyThrough(ActivitySchedule::class, Activity::class, 'organizer_id', 'activity_id');
     }
 
     public function attendances(): HasMany
@@ -282,6 +291,39 @@ class User extends Authenticatable
         );
     }
 
+    /**
+     * Their program and year level in a semester (Semester::periods), or null when they were not a student yet, or no longer:
+     * past activities keep the participants they had. For a list, load userProgram and enrollments beforehand.
+     * - the current semester (and days to come): their program now, and the year level they are enrolled in
+     * - a past one: their enrollment in it; without one, the program of the enrollment before it (unless they dropped or
+     *   graduated), or of their first one when their account is from then
+     * - no enrollments at all: their program now
+     *
+     * @return array{program_id: ?int, year_level: ?int}|null
+     */
+    public function standingIn(?int $semesterId): ?array
+    {
+        $periods = collect(Semester::periods());
+        $own = $this->enrollments->firstWhere('semester_id', $semesterId);
+
+        if ($semesterId === null || $semesterId === $periods->last()['id'] || $this->enrollments->isEmpty()) {
+            return ['program_id' => $this->program_id, 'year_level' => $own?->year_level];
+        }
+        if ($own) {
+            return ['program_id' => (int) $own->program_id, 'year_level' => $own->year_level];
+        }
+
+        // newest first: the latest of the semesters before it
+        $before = $this->enrollments->whereIn('semester_id', $periods->takeUntil(fn (array $period) => $period['id'] === $semesterId)->pluck('id'))->first();
+        if ($before) {
+            return $before->status === 'enrolled' ? ['program_id' => (int) $before->program_id, 'year_level' => null] : null;
+        }
+
+        return $this->created_at?->toDateString() <= $periods->firstWhere('id', $semesterId)['to']
+            ? ['program_id' => (int) $this->enrollments->last()->program_id, 'year_level' => null]
+            : null;
+    }
+
     /** The enrollment in the current semester (their current year level); see Semester::current(). */
     public function currentEnrollment(): HasOne
     {
@@ -338,12 +380,22 @@ class User extends Authenticatable
     }
 
     /** The folder of profile pictures on the "local" disk (the database keeps only the file name). */
-    public const AVATAR_DIRECTORY = 'avatars';
+    public const AVATAR_DIRECTORY = 'profiles';
+
+    /** Where they were before (migrate:adopt-clean moves them). */
+    public const OLD_AVATAR_DIRECTORY = 'avatars';
 
     /** The profile picture's path on the "local" disk, or null. */
     public function avatarPath(): ?string
     {
-        return $this->profile?->avatar ? self::AVATAR_DIRECTORY.'/'.basename($this->profile->avatar) : null;
+        if (! $this->profile?->avatar) {
+            return null;
+        }
+        $filename = basename($this->profile->avatar);
+        $path = self::AVATAR_DIRECTORY.'/'.$filename;
+        $old = self::OLD_AVATAR_DIRECTORY.'/'.$filename;
+
+        return ! Storage::disk('local')->exists($path) && Storage::disk('local')->exists($old) ? $old : $path;
     }
 
     /** The profile picture's URL (with its file name, so a new picture is not served from the browser cache), or null. */
@@ -353,7 +405,7 @@ class User extends Authenticatable
     }
 
     /** What is linked to an account: an account with any of these is not deleted (it is deactivated instead). */
-    public const LINKED_RECORDS = ['attendances', 'organizedActivities', 'enrollments'];
+    public const LINKED_RECORDS = ['attendances', 'activities', 'enrollments'];
 
     /** Whether records are linked to the account (uses the *_count attributes when loaded with withCount). */
     public function hasLinkedRecords(): bool

@@ -21,13 +21,13 @@ class ReportFilter extends Model
         'analytics' => 'Attendance Analytics',
     ];
 
-    /** The administrators' reports (the system: accounts, security and the logs). */
+    /** The administrators' reports (the system: accounts and the activity log). */
     public const ADMIN_TYPES = [
         'users' => 'User Accounts',
-        'security' => 'Security & Logs',
+        'logs' => 'Activity Logs',
     ];
 
-    /** An administrator's report (users, security): by role, not by program. */
+    /** An administrator's report (users, logs): by role, not by program. */
     public function isAdminType(): bool
     {
         return array_key_exists($this->type, self::ADMIN_TYPES);

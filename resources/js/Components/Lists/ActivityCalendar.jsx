@@ -123,7 +123,9 @@ function ActivityBar({ bar }) {
 
     const tooltip = (
         <Box sx={{ py: 0.5 }}>
-            <Typography sx={{ fontWeight: 700, fontSize: '0.8125rem' }}>{activity.title}</Typography>
+            <Typography sx={{ fontWeight: 700, fontSize: '0.8125rem' }}>
+                {activity.title} · {activity.schedule_title}
+            </Typography>
             {bar.days.map((day) => (
                 <Typography key={day.slot} sx={{ fontSize: '0.75rem' }}>
                     {(activity.schedule ?? []).length > 1 ? `${day.label} · ` : ''}
@@ -142,7 +144,7 @@ function ActivityBar({ bar }) {
             <Box
                 component={Link}
                 href={route('admin.activities.show', activity.id)}
-                aria-label={`${activity.title}${range ? `, ${range}` : ''}, ${time}, ${STATUS[status] ?? status}`}
+                aria-label={`${activity.title}, ${activity.schedule_title}${range ? `, ${range}` : ''}, ${time}, ${STATUS[status] ?? status}`}
                 sx={{
                     gridColumn: `${bar.start + 1} / span ${bar.span}`,
                     pointerEvents: 'auto',

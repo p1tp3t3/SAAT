@@ -9,7 +9,7 @@ use App\Http\Resources\Modules\Shared\ActivityResource;
 use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\RollingAverageResource;
 use App\Http\Resources\Modules\Shared\StudentAttendanceResource;
-use App\Models\Activity;
+use App\Models\ActivitySchedule;
 use App\Services\ProgramAttendanceService;
 use App\Support\Present;
 use App\Support\TermFilter;
@@ -42,7 +42,7 @@ class ProgramHeadController extends Controller
             'summary' => [
                 ...$this->programs->summary($activityStats, $students),
             ],
-            'trend' => $activityStats->where('ended', true)->take(6)->reverse()->map(fn (array $item) => [
+            'trend' => $activityStats->where('held', true)->take(6)->reverse()->map(fn (array $item) => [
                 'key' => $item['activity']->id,
                 'label' => $item['activity']->title.' · '.Present::date($item['activity']->start_date),
                 'rate' => $item['attendance_rate'],
@@ -82,13 +82,13 @@ class ProgramHeadController extends Controller
     /**
      * Live attendance of one activity for the programs' students (the page refreshes while it runs).
      */
-    public function activity(Request $request, Activity $activity): Response
+    public function activity(Request $request, ActivitySchedule $activity): Response
     {
         $scope = $this->scope($request);
-        abort_unless(Activity::query()->forPrograms($scope['ids'])->whereKey($activity->id)->exists(), 404);
+        abort_unless(ActivitySchedule::query()->forPrograms($scope['ids'])->whereKey($activity->id)->exists(), 404);
 
         $students = $this->programs->students($scope['ids']);
-        $stats = $this->programs->activityStats(collect([$activity->load('organizer')]), $students)->first();
+        $stats = $this->programs->activityStats(collect([$activity->load('organizer')]), $students, live: true)->first();
 
         return Inertia::render('ProgramHead/Activity', [
             ...$scope['props'],

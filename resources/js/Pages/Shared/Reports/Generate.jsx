@@ -201,10 +201,9 @@ export default function Generate({
                             {
                                 key: 'actions',
                                 label: 'Actions',
-                                align: 'right',
                                 sortable: false,
                                 render: (filter) => (
-                                    <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', alignItems: 'center' }}>
+                                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                                         <Button
                                             size="small"
                                             variant="contained"

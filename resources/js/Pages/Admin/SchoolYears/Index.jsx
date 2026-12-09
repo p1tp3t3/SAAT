@@ -98,6 +98,9 @@ export default function Index({ schoolYears, current }) {
     const currentYear = schoolYears.find((year) => year.phase === 'current');
     // the nearest school year still to come (the list is newest first)
     const nextYear = [...schoolYears].reverse().find((year) => year.phase === 'upcoming');
+    // a card opens its school year's semester dates
+    const open = (year) => (year ? () => setEditing(year) : undefined);
+
     return (
         <>
             <PageMeta title="System - School Years" />
@@ -105,14 +108,33 @@ export default function Index({ schoolYears, current }) {
             <FlashMessages keys={['success', 'error']} />
 
             <Box sx={{ mb: 3, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' } }}>
-                <StatCard label="Current School Year" value={currentYear ? `SY ${currentYear.name}` : 'None'} icon="calendar" description="The school year today falls in" />
-                <StatCard label="Current Semester" value={current ?? 'Between semesters'} icon="clock" description="The semester whose dates include today" />
-                <StatCard label="Enrolled" value={currentYear ? currentYear.enrolled : 0} icon="group" description="Participants enrolled in the current school year" />
+                <StatCard
+                    label="Current School Year"
+                    value={currentYear ? `SY ${currentYear.name}` : 'None'}
+                    icon="calendar"
+                    description="The school year today falls in"
+                    onClick={open(currentYear)}
+                />
+                <StatCard
+                    label="Current Semester"
+                    value={current ?? 'Between semesters'}
+                    icon="clock"
+                    description="The semester whose dates include today"
+                    onClick={open(currentYear)}
+                />
+                <StatCard
+                    label="Enrolled"
+                    value={currentYear ? currentYear.enrolled : 0}
+                    icon="group"
+                    description="Participants enrolled in the current school year"
+                    href={currentYear ? route('admin.users.index', { school_year: currentYear.id }) : undefined}
+                />
                 <StatCard
                     label="Next School Year"
                     value={nextYear ? `SY ${nextYear.name}` : 'Not listed yet'}
                     icon="calendar"
                     description="Listed ahead of time; a new one is added when the current one ends"
+                    onClick={open(nextYear)}
                 />
             </Box>
 

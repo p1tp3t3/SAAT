@@ -7,7 +7,7 @@ import GeofenceCard from '@/Components/Cards/GeofenceCard';
 import QrCodeCard from '@/Components/Cards/QrCodeCard';
 import ActivityScheduleTable from '@/Components/Lists/ActivityScheduleTable';
 import AttendanceLogTable from '@/Components/Lists/AttendanceLogTable';
-import { ActivityEditModal, DeleteActivityModal } from '@/Components/Modals/ActivityModals';
+import { ActivityEditModal, DeleteScheduleModal } from '@/Components/Modals/ActivityModals';
 import CheckInLocationModal from '@/Components/Modals/CheckInLocationModal';
 import PhotoModal, { PhotoThumb } from '@/Components/Modals/PhotoModal';
 import ContentCard from '@/Components/Others/ContentCard';
@@ -17,10 +17,8 @@ import Notice from '@/Components/Others/Notice';
 import PageHeader from '@/Components/Others/PageHeader';
 import StatusChip from '@/Components/Others/StatusChip';
 import { targetLabel } from '@/utils/format';
-import { currentDayIndex, datesOf, differs, scheduleCount } from '@/utils/schedule';
-import { useNotice } from '@/Components/Others/NoticeProvider';
-import { activityService } from '@/Services/Activity/ActivityService';
-import { router, usePage } from '@inertiajs/react';
+import { currentDayIndex, datesOf, differs, scheduleCount, registrationText } from '@/utils/schedule';
+import { usePage } from '@inertiajs/react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
@@ -32,23 +30,6 @@ import { attendanceService } from '@/Services/Attendance/AttendanceService';
 import { useEffect, useRef, useState } from 'react';
 
 export default function Show({ activity, attendanceLogs, programs, scheduleActivities }) {
-    const notifyRestore = useNotice();
-    const [restoring, setRestoring] = useState(false);
-
-    /** An archived activity back in the activity lists. */
-    const restore = async () => {
-        setRestoring(true);
-        try {
-            const data = await activityService.restore(activity.id);
-            notifyRestore(data.message);
-            router.reload({ preserveScroll: true });
-        } catch (error) {
-            notifyRestore(error.message, 'error');
-        } finally {
-            setRestoring(false);
-        }
-    };
-
     const { errors, auth } = usePage().props;
     const [editOpen, setEditOpen] = useState(() => Object.keys(errors).length > 0);
     const [deleting, setDeleting] = useState(null);
@@ -117,10 +98,13 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
 
     // label / value pairs of the Details card
     const details = [
+        ['Reference No.', activity.reference_no ?? '—'],
+        ['Schedule', activity.schedule_title],
+        ['Schedule No.', activity.schedule_no],
         ['Activity Organizer', activity.organizer?.name ?? '—'],
         ['Date', datesOf(days).length > 1 ? `${activity.start_day} – ${activity.end_day} (${datesOf(days).length} days)` : (activity.start_day ?? 'Not set')],
         ['Time', multiDay ? differs(days) : [activity.start_time, activity.end_time].filter(Boolean).join(' – ') || 'Not set'],
-        ['Registration', `Opens ${activity.registration_minutes} min before the start, late after ${activity.late_after_minutes} min`],
+        ['Registration', registrationText(activity)],
         ['Location', activity.separate_locations ? differs(days) : activity.location || 'Not specified'],
         ['Participants', activity.separate_audiences ? differs(days) : targetLabel(activity)],
         ...(seesAttendance ? [['Attended', count]] : []),
@@ -164,33 +148,13 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                 subtitle={<StatusChip status={status} />}
                 action={
                     <>
-                        {!activity.can_manage ? null : activity.archived ? (
-                            <ActionButton
-                                color="primary"
-                                icon={<Icon name="restore" className="h-4 w-4" />}
-                                onClick={restore}
-                                loading={restoring}
-                                loadingText="Restoring..."
-                                sx={{ px: 2.5, py: 1, fontSize: '0.875rem' }}
-                            >
-                                Restore
-                            </ActionButton>
-                        ) : (
+                        {activity.can_manage && !activity.archived && (
                             <>
                                 <ActionButton color="secondary" onClick={() => setEditOpen(true)} sx={{ px: 2.5, py: 1, fontSize: '0.875rem' }}>
                                     Edit
                                 </ActionButton>
-                                {/* archived instead of deleted when it has attendance records: an archive button, not a red delete */}
-                                {Number(activity.attendances_count ?? 0) > 0 ? (
-                                    <ActionButton
-                                        color="info"
-                                        icon={<Icon name="archive" className="h-4 w-4" />}
-                                        onClick={() => setDeleting(activity)}
-                                        sx={{ px: 2.5, py: 1, fontSize: '0.875rem' }}
-                                    >
-                                        Archive
-                                    </ActionButton>
-                                ) : (
+                                {/* one with attendance records is kept (its activity can be archived) */}
+                                {!activity.has_attendance && (
                                     <ActionButton
                                         color="error"
                                         icon={<Icon name="trash" className="h-4 w-4" />}
@@ -204,15 +168,15 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                         )}
                         {/* the activity's report, as a PDF (activity organizers and program heads) */}
                         {(auth.user.is_organizer || auth.user.is_program_head) && <GenerateReportButton href={route('reports.activity.pdf', activity.id)} />}
-                        <BackButton href={route('admin.activities.index')} />
+                        <BackButton href={route('admin.activities.series.show', activity.series_id)} />
                     </>
                 }
             />
 
             {activity.archived && (
                 <Alert severity="info" sx={{ mb: 3 }}>
-                    This activity was archived on {activity.archived_at}. It is hidden from the activity lists and takes no attendance; its attendance records stay in the reports
-                    and history. Restore it to use it again.
+                    This activity was archived on {activity.archived_at}. This schedule is hidden and takes no attendance; its records stay in the reports and history. Go back to
+                    the activity to restore it.
                 </Alert>
             )}
 
@@ -273,7 +237,7 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                         <>
                             <Divider sx={{ my: 3 }} />
                             <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                Schedule · {scheduleCount(days)}
+                                Days · {scheduleCount(days)}
                             </Typography>
                             <Box sx={{ mt: 1, mx: -1 }}>
                                 <ActivityScheduleTable list={days} showLocation={activity.separate_locations} showAudience={activity.separate_audiences} />
@@ -336,7 +300,7 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
             )}
 
             <ActivityEditModal show={editOpen} onClose={() => setEditOpen(false)} activity={activity} programs={programs} scheduleActivities={scheduleActivities} />
-            <DeleteActivityModal activity={deleting} onClose={() => setDeleting(null)} />
+            <DeleteScheduleModal activity={deleting} onClose={() => setDeleting(null)} />
             <PhotoModal photo={photo} onClose={() => setPhoto(null)} />
             <CheckInLocationModal record={located} day={located ? (days.find((day) => day.slot === located.slot) ?? days[0]) : null} onClose={() => setLocated(null)} />
             <Notice message={notice} onClose={() => setNotice(null)} />
