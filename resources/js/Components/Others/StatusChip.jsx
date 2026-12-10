@@ -23,6 +23,9 @@ const tones = {
 /**
  * Soft coloured pill for a status. `tone` overrides the colour (primary, success, warning, error, info, secondary).
  */
+/** Words shown in place of a status: an activity not started yet is "Incoming" (not "Pending", which reads like waiting for approval). */
+const labels = { pending: 'Incoming' };
+
 export default function StatusChip({ status, label, tone, size = 'small', sx }) {
     const PALETTE = ['primary', 'secondary', 'success', 'warning', 'error', 'info'];
     const wanted = tone ?? tones[String(status).toLowerCase()];
@@ -32,7 +35,7 @@ export default function StatusChip({ status, label, tone, size = 'small', sx }) 
     return (
         <Chip
             size={size}
-            label={label ?? ucfirst(status)}
+            label={label ?? labels[String(status).toLowerCase()] ?? ucfirst(status)}
             sx={[
                 (theme) => ({
                     bgcolor: alpha(theme.palette[color].main, theme.palette.mode === 'dark' ? 0.25 : 0.12),

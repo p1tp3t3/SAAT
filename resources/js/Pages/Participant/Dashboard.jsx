@@ -38,7 +38,7 @@ export default function Dashboard({ activities, maxGpsAccuracy, stats }) {
                         href={route('participant.activities.index')}
                         value={stats.upcoming}
                         icon="calendar"
-                        description="Open and pending activities for you"
+                        description="Open and incoming activities for you"
                     />
                     <StatCard
                         label="Attendance Rate"

@@ -20,12 +20,12 @@ export default function BulkUpdateProgress({ batch }) {
                         working: 'Updating students...',
                         stopping: 'Stopping: the remaining students will be left as they are...',
                         done: 'All students processed. Opening the results...',
-                        stopped: 'Bulk update stopped. Opening the results...',
+                        stopped: 'Update stopped. Opening the results...',
                     }}
                     stopUrl={route('admin.users.bulk-update.stop', batch.id)}
                     stopLabel="Stop update"
                     finishUrl={route('admin.users.bulk-update.finish', batch.id)}
-                    ariaLabel="Bulk update progress"
+                    ariaLabel="Year level update progress"
                 />
             </Box>
         </>

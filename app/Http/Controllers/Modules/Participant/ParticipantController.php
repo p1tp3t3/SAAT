@@ -89,7 +89,7 @@ class ParticipantController extends Controller
     public function activities(Request $request): Response
     {
         $user = $request->user();
-        $attended = Attendance::where('user_id', $user->id)->pluck('status', 'activity_schedule_id');
+        $records = Attendance::where('user_id', $user->id)->get(['activity_schedule_id', 'attendance_date', 'session', 'status'])->groupBy('activity_schedule_id');
         $missedOnly = $request->query('show') === 'missed';
 
         $activities = $this->theirs($user, ActivitySchedule::query()
@@ -97,9 +97,18 @@ class ParticipantController extends Controller
             ->orderByStart('desc'));
 
         return Inertia::render('Participant/Activities', [
-            'activities' => $activities->map(fn (ActivitySchedule $activity) => ParticipantActivityResource::one($activity, [
-                'my_status' => $attended[$activity->id] ?? null,
-            ]))->values(),
+            'activities' => $activities->map(function (ActivitySchedule $activity) use ($records, $user) {
+                $mine = $records->get($activity->id, collect());
+                // a schedule of several days (for them): how many of its held days they attended
+                $days = $activity->days()->filter(fn (ActivityDay $day) => $activity->takesPlace($day) && $activity->isEligibleOn($user, $day));
+                $held = $activity->endedDaysFor($user)->map->slot();
+                $attendedDays = $mine->whereIn('status', Attendance::ATTENDED)->map->slot()->unique()->intersect($held)->count();
+
+                return ParticipantActivityResource::one($activity, [
+                    'my_status' => $mine->first()?->status,
+                    'my_days' => $days->count() > 1 ? ['attended' => $attendedDays, 'held' => $held->count(), 'total' => $days->count()] : null,
+                ]);
+            })->values(),
             'missedOnly' => $missedOnly,
         ]);
     }

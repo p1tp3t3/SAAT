@@ -98,7 +98,7 @@ class StudentBulkUpdateController extends Controller
     public function progress(Request $request, string $batch): Response
     {
         $found = StudentBulkUpdateBatch::find($batch, $request->user());
-        abort_unless($found, 404, 'This bulk update has finished or does not exist.');
+        abort_unless($found, 404, 'This update has finished or does not exist.');
 
         return Inertia::render('Admin/Users/BulkUpdateProgress', ['batch' => StudentBulkUpdateBatch::status($found)]);
     }
@@ -113,14 +113,14 @@ class StudentBulkUpdateController extends Controller
             $found->cancel();
         }
 
-        return back()->with('info', 'Bulk update stopped. Students already updated were kept.');
+        return back()->with('info', 'Update stopped. Students already updated were kept.');
     }
 
     /** When the batch is done (or stopped): the summary on the users page. */
     public function finish(Request $request, string $batch): RedirectResponse
     {
         $found = StudentBulkUpdateBatch::find($batch, $request->user());
-        abort_unless($found, 404, 'This bulk update has finished or does not exist.');
+        abort_unless($found, 404, 'This update has finished or does not exist.');
 
         if (! $found->finished() && ! $found->cancelled()) {
             return redirect()->route('admin.users.bulk-update.progress', $found->id);
@@ -153,7 +153,7 @@ class StudentBulkUpdateController extends Controller
         $this->pending($request, $token);
         Cache::forget(self::CACHE_PREFIX.$token);
 
-        return redirect()->route('admin.users.index')->with('info', 'Bulk update cancelled. No students were changed.');
+        return redirect()->route('admin.users.index')->with('info', 'Update cancelled. No students were changed.');
     }
 
     /** The template: the header row and three example rows. */
@@ -189,7 +189,7 @@ class StudentBulkUpdateController extends Controller
     private function pending(Request $request, string $token): array
     {
         $pending = Cache::get(self::CACHE_PREFIX.$token);
-        abort_unless(is_array($pending) && (int) $pending['user_id'] === (int) $request->user()->id, 404, 'This bulk update has expired or was already saved. Upload the file again.');
+        abort_unless(is_array($pending) && (int) $pending['user_id'] === (int) $request->user()->id, 404, 'This update has expired or was already saved. Upload the file again.');
 
         return $pending;
     }

@@ -12,7 +12,7 @@
     <tr><td class="muted">Organizer</td><td>{{ $activity->organizer?->name ?? '—' }}</td></tr>
     <tr><td class="muted">When</td><td>{{ $days->first()?->date->format('M d, Y') }}{{ $dateCount > 1 ? ' - '.$days->last()->date->format('M d, Y').' ('.$dateCount.' days)' : '' }}</td></tr>
     <tr><td class="muted">Open to</td><td>{{ $audience }}</td></tr>
-    <tr><td class="muted">Status</td><td>{{ ucfirst($activity->status) }}</td></tr>
+    <tr><td class="muted">Status</td><td>{{ \App\Models\ActivityDay::statusLabel($activity->status) }}</td></tr>
     <tr><td class="muted">Report covers</td><td>{{ $scope }}</td></tr>
 </table>
 

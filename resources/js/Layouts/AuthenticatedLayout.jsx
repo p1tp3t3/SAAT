@@ -48,9 +48,9 @@ function navFor(user) {
                 label: 'Reports',
                 icon: 'document',
                 children: [
+                    { key: 'generate-report', label: 'Generate Report', href: route('reports.generate'), active: route().current('reports.generate') },
                     { key: 'users-report', label: 'Users', href: route('admin.system-reports.users'), active: route().current('admin.system-reports.users') },
                     { key: 'activity-logs', label: 'Activity Logs', href: route('admin.activity-logs.index'), active: route().current('admin.activity-logs.*') },
-                    { key: 'generate-report', label: 'Generate Report', href: route('reports.generate'), active: route().current('reports.generate') },
                 ],
             },
         ];
@@ -69,11 +69,11 @@ function navFor(user) {
                 label: 'Reports',
                 icon: 'document',
                 children: [
+                    { key: 'generate-report', label: 'Generate Report', href: route('reports.generate'), active: route().current('reports.generate') },
                     { key: 'analytics', label: 'Analytics', href: route('admin.analytics'), active: route().current('admin.analytics') },
                     { key: 'summary', label: 'Summary', href: route('admin.reports.summary'), active: route().current('admin.reports.summary') },
                     { key: 'attendance', label: 'Attendance', href: route('admin.reports.attendance'), active: route().current('admin.reports.attendance') },
                     { key: 'activity-reports', label: 'Activities', href: route('admin.reports.activities'), active: route().current('admin.reports.activities') },
-                    { key: 'generate-report', label: 'Generate Report', href: route('reports.generate'), active: route().current('reports.generate') },
                 ],
             },
         ];
@@ -97,8 +97,8 @@ function navFor(user) {
                 label: 'Reports',
                 icon: 'document',
                 children: [
-                    { key: 'analytics', label: 'Analytics', href: route('program-head.analytics'), active: route().current('program-head.analytics') },
                     { key: 'generate-report', label: 'Generate Report', href: route('reports.generate'), active: route().current('reports.generate') },
+                    { key: 'analytics', label: 'Analytics', href: route('program-head.analytics'), active: route().current('program-head.analytics') },
                 ],
             },
         ];
@@ -138,7 +138,7 @@ export default function AuthenticatedLayout({ children }) {
     const sidebar = {
         items: navFor(user),
         home,
-        caption: user.is_admin ? 'Admin' : user.is_organizer ? 'Activity Organizer' : user.is_program_head ? 'Program Head' : 'Participant',
+        caption: roleCaption(user),
     };
 
     return (
@@ -175,7 +175,7 @@ export default function AuthenticatedLayout({ children }) {
                                 <BrandLogo size={32} compact />
                             </Box>
                         </Box>
-                        <Box sx={{ flex: 1 }} />
+                        <CurrentTerm />
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0, sm: 1 }, px: { xs: 0.5, sm: 2 } }}>
                             <FullscreenToggle sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />
                             <ThemeToggle />
@@ -226,4 +226,39 @@ export default function AuthenticatedLayout({ children }) {
             </Box>
         </MetaProvider>
     );
+}
+
+/** The current school year and semester, on the left of the top bar (during a break: the next one, and when it starts). */
+function CurrentTerm() {
+    const term = usePage().props.currentTerm;
+
+    return (
+        <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', px: { xs: 1, md: 3 } }}>
+            {term && (
+                <Box
+                    title={term.starts ? `Starts ${term.starts}` : 'Current school year and semester'}
+                    sx={{ display: { xs: 'none', sm: 'flex' }, alignItems: 'center', gap: 1, color: 'text.secondary', minWidth: 0 }}
+                >
+                    <Typography noWrap sx={{ fontSize: '0.875rem' }}>
+                        <Box component="span" sx={{ fontWeight: 700, color: 'text.primary' }}>
+                            {term.school_year}
+                        </Box>
+                        {' · '}
+                        {term.semester}
+                        {term.starts && ` (starts ${term.starts})`}
+                    </Typography>
+                </Box>
+            )}
+        </Box>
+    );
+}
+
+/** Under the logo: the role, with a program head's programs ("Program Head (BSHM, BSTM)") or a student's program and year level. */
+function roleCaption(user) {
+    const withDetails = (role, details) => (details.length ? `${role} (${details.join(', ')})` : role);
+
+    if (user.is_admin) return 'Admin';
+    if (user.is_organizer) return 'Activity Organizer';
+    if (user.is_program_head) return withDetails('Program Head', user.headed_programs ?? []);
+    return withDetails('Participant', [user.program?.abbreviation, user.year_level_label].filter(Boolean));
 }

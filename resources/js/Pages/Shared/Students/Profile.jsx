@@ -3,15 +3,16 @@ import GenerateReportButton from '@/Components/Buttons/GenerateReportButton';
 import { AboutList, AboutRow, EnrollmentHistoryTable, ProfileHeader, ProfileTabs } from '@/Components/Cards/ProfileSections';
 import RollingAverageAnalysis from '@/Components/Cards/RollingAverageAnalysis';
 import StatCard from '@/Components/Cards/StatCard';
+import EnrollmentHistory from '@/Components/Lists/EnrollmentHistory';
+import FlashMessages from '@/Components/Others/FlashMessages';
 import StudentAttendanceLog from '@/Components/Lists/StudentAttendanceLog';
 import StudentDaysTable from '@/Components/Lists/StudentDaysTable';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
 import { pct } from '@/utils/format';
-import { Link, usePage } from '@inertiajs/react';
+import { usePage } from '@inertiajs/react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
@@ -70,13 +71,15 @@ function Analytics({ analytics, studentId }) {
  * for activity organizers and program heads, Analytics (their attendance and rolling average). The same design as
  * My Profile (ProfileSections). ?tab=enrollments / ?tab=log / ?tab=analytics opens that tab.
  */
-export default function Profile({ student, enrollments, attendanceLog = [], analytics = null, accountUrl = null }) {
+export default function Profile({ student, enrollments, attendanceLog = [], analytics = null, manageEnrollments = null }) {
     const { auth } = usePage().props;
 
     return (
         <>
             <PageMeta title={`${student.name} - Profile`} />
             <PageHeader title="Student Profile" action={<BackButton href={backHref(auth.user)} />} />
+
+            <FlashMessages keys={['success']} />
 
             <ProfileHeader
                 person={student}
@@ -101,17 +104,15 @@ export default function Profile({ student, enrollments, attendanceLog = [], anal
                                 <AboutRow label="Year level">{student.year_level}</AboutRow>
                                 <AboutRow label="Contact number">{student.contact_number}</AboutRow>
                                 <AboutRow label="Member since">{student.joined}</AboutRow>
-                                {accountUrl && (
-                                    <AboutRow label="Account">
-                                        <MuiLink component={Link} href={accountUrl} underline="hover">
-                                            {student.active ? 'Active' : 'Deactivated'} · manage account
-                                        </MuiLink>
-                                    </AboutRow>
-                                )}
                             </AboutList>
                         ),
                     },
-                    { value: 'enrollments', label: 'Enrollment History', content: <EnrollmentHistoryTable enrollments={enrollments} /> },
+                    {
+                        value: 'enrollments',
+                        label: 'Enrollment History',
+                        // administrators add, change and remove enrollments; the others only see them
+                        content: manageEnrollments ? <EnrollmentHistory {...manageEnrollments} /> : <EnrollmentHistoryTable enrollments={enrollments} />,
+                    },
                     { value: 'log', label: 'Attendance Log', content: <StudentAttendanceLog list={attendanceLog} studentName={student.name} /> },
                     ...(analytics ? [{ value: 'analytics', label: 'Analytics', content: <Analytics analytics={analytics} studentId={student.id} /> }] : []),
                 ]}

@@ -73,7 +73,7 @@ const YEAR_LEVELS = [
 ];
 
 /**
- * Rounded pill buttons that toggle on and off (several can be on). options: [{ value, label, title? }].
+ * Rounded pill buttons that toggle on and off (several can be on). options: [{ value, label, title?, disabled? }].
  */
 function PillGroup({ options, selected, onToggle, disabled, label }) {
     return (
@@ -86,7 +86,7 @@ function PillGroup({ options, selected, onToggle, disabled, label }) {
                         size="small"
                         title={option.title}
                         aria-pressed={on}
-                        disabled={disabled}
+                        disabled={disabled || option.disabled}
                         variant={on ? 'contained' : 'outlined'}
                         onClick={() => onToggle(option.value)}
                         sx={{
@@ -109,8 +109,10 @@ function PillGroup({ options, selected, onToggle, disabled, label }) {
  * Who can attend: all programs or specific ones (one or more), and every year level or specific ones;
  * data: program_scope ('all' | 'specific'), program_ids (strings), year_levels (numbers, empty = every year level).
  * A program head opens activities only to the programs they head (`programs` holds just those): no "All programs".
+ * taken: the year levels other activities already have on its days ({ [level]: [titles] }, takenYearLevels): they are
+ * disabled (and so is "All year levels"), unless chosen already (so they can be taken out).
  */
-export function AudienceFields({ data, setData, programs, errors = {}, programError, onChange }) {
+export function AudienceFields({ data, setData, programs, errors = {}, programError, onChange, taken = {} }) {
     const busy = useFormBusy();
     const { user } = usePage().props.auth;
     const ownProgramsOnly = Boolean(user?.is_program_head && !user?.is_admin && !user?.is_organizer);
@@ -182,7 +184,14 @@ export function AudienceFields({ data, setData, programs, errors = {}, programEr
                 </FormLabel>
                 <PillGroup
                     label="Year levels"
-                    options={[{ value: 'all', label: 'All year levels' }, ...YEAR_LEVELS]}
+                    options={[
+                        { value: 'all', label: 'All year levels', disabled: yearLevels.length > 0 && Object.keys(taken).length > 0 },
+                        ...YEAR_LEVELS.map((level) => ({
+                            ...level,
+                            disabled: Boolean(taken[level.value]) && !yearLevels.includes(level.value),
+                            title: taken[level.value] ? `Taken by ${taken[level.value].map((title) => `“${title}”`).join(', ')}` : undefined,
+                        })),
+                    ]}
                     selected={yearLevels.length ? yearLevels : ['all']}
                     onToggle={(value) =>
                         update('year_levels', value === 'all' ? [] : yearLevels.includes(value) ? yearLevels.filter((level) => level !== value) : [...yearLevels, value].sort())

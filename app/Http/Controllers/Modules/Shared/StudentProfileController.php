@@ -3,11 +3,16 @@
 namespace App\Http\Controllers\Modules\Shared;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Modules\Admin\EnrollmentResource;
+use App\Http\Resources\Modules\Admin\SemesterOptionResource;
 use App\Http\Resources\Modules\Shared\EnrollmentHistoryResource;
+use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\RollingAverageResource;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Enrollment;
+use App\Models\Program;
+use App\Models\Semester;
 use App\Models\User;
 use App\Services\AttendanceAnalysisService;
 use App\Services\AttendanceAnalyticsService;
@@ -57,7 +62,14 @@ class StudentProfileController extends Controller
             'attendanceLog' => AttendanceLog::forUser($user),
             // Analytics: activity organizers and program heads only
             'analytics' => self::seesAnalytics($viewer) ? $this->analytics($user, $stats, $analyses, $analytics) : null,
-            'accountUrl' => $viewer->hasRole('Administrator') ? route('admin.users.show', $user) : null,
+            // administrators add, change and remove the student's enrollments here
+            'manageEnrollments' => $viewer->hasRole('Administrator') ? [
+                'user' => ['id' => $user->id, 'program_id' => $user->program_id],
+                'list' => EnrollmentResource::many($user->enrollments),
+                'semesters' => SemesterOptionResource::many(Semester::query()->with('schoolYear')->get()->sortByDesc(fn (Semester $semester) => $semester->start_date)),
+                'programs' => ProgramResource::many(Program::notArchived()->orderBy('abbreviation')->get()),
+                'yearLevels' => collect(Enrollment::YEAR_LEVELS)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
+            ] : null,
         ]);
     }
 

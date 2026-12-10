@@ -86,6 +86,30 @@ export function audienceClashes(scheduleActivities, dates, audience) {
     );
 }
 
+/**
+ * The year levels already taken on any of `dates` for any of `programIds` (by other activities; cancelled days do not
+ * count): { [year level]: [titles] }. The Participants' year levels are disabled for them (first come, first served).
+ */
+export function takenYearLevels(scheduleActivities, dates, programIds) {
+    const wanted = new Set(dates);
+    const mine = (programIds ?? []).map(Number);
+    const taken = {};
+    if (!mine.length || !wanted.size) {
+        return taken;
+    }
+    scheduleActivities.forEach((entry) => {
+        const date = entry.date ?? entry.start?.slice(0, 10);
+        if (!wanted.has(date) || entry.status === 'cancelled') return;
+        const theirPrograms = entry.program_ids?.length ? entry.program_ids.map(Number) : null; // null: every program
+        if (theirPrograms && !mine.some((id) => theirPrograms.includes(id))) return;
+        (entry.year_levels?.length ? entry.year_levels.map(Number) : ALL_LEVELS).forEach((level) => {
+            const titles = (taken[level] ??= []);
+            if (!titles.includes(entry.title)) titles.push(entry.title);
+        });
+    });
+    return taken;
+}
+
 /** The days it is held on (the dated ones; a date with several time slots has an entry for each). */
 export const heldDays = (schedule) => schedule.days.filter((day) => day.date);
 
@@ -256,7 +280,7 @@ export function addSession(days, date) {
 
 /**
  * Month calendar + the schedule: one day (date, start, end) or several days (first and last date, then every
- * date with its own times). A date can have several time slots ("Add another time"), each its own Time In and Time Out,
+ * date with its own times). A date can have several time slots ("Add another session"), each its own Time In and Time Out,
  * e.g. for different participants (ScheduleDays: openDate, onOpenDate, onCopy and participants are passed on to it).
  * children: what is shown under the days (a note); options: above them (the participants).
  * value: { multi, from, to, days: [{ date, session, startTime, endTime }] }; onChange receives the next value.

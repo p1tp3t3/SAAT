@@ -3,7 +3,7 @@ import RowActions from '@/Components/Buttons/RowActions';
 import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
 import ConfirmDialog from '@/Components/Modals/ConfirmDialog';
 import Icon from '@/Components/Others/Icon';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
 import StatusChip from '@/Components/Others/StatusChip';

@@ -18,6 +18,7 @@ import Stack from '@mui/material/Stack';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
+import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
 /**
@@ -69,7 +70,20 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                     <ContentCard title="Program Head" sx={{ mb: 3 }}>
                         {programHead ? (
                             <Box sx={{ display: 'flex', alignItems: { xs: 'flex-start', sm: 'center' }, gap: 2, flexDirection: { xs: 'column', sm: 'row' } }}>
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0, flex: 1 }}>
+                                <Box
+                                    {...(programHead.profile_url ? { component: Link, href: programHead.profile_url, title: 'View profile' } : {})}
+                                    sx={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 1.5,
+                                        minWidth: 0,
+                                        flex: 1,
+                                        color: 'inherit',
+                                        textDecoration: 'none',
+                                        borderRadius: '5px',
+                                        ...(programHead.profile_url && { m: -1, p: 1, '&:hover': { bgcolor: 'action.hover' }, '&:hover .head-name': { color: 'primary.main' } }),
+                                    }}
+                                >
                                     <Avatar sx={{ width: 44, height: 44, bgcolor: 'primary.main', fontSize: '0.9375rem', fontWeight: 700 }}>
                                         {programHead.name
                                             .split(' ')
@@ -80,7 +94,7 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                                             .toUpperCase()}
                                     </Avatar>
                                     <Box sx={{ minWidth: 0 }}>
-                                        <Typography sx={{ fontWeight: 600 }} noWrap>
+                                        <Typography className="head-name" sx={{ fontWeight: 600 }} noWrap>
                                             {programHead.name}
                                         </Typography>
                                         <Typography variant="body2" sx={{ color: 'text.secondary' }} noWrap>
@@ -176,15 +190,21 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                         {
                             key: 'title',
                             label: 'Activity',
-                            render: (activity) => <StackedCell primary={activity.title} secondary={activity.organizer ? `by ${activity.organizer}` : null} />,
+                            render: (series) => <StackedCell primary={series.title} secondary={series.organizer ? `by ${series.organizer.name}` : null} />,
                         },
-                        { key: 'start_day', label: 'Date', render: (activity) => <StackedCell primary={activity.start_day ?? '—'} secondary={activity.start_time} /> },
-                        { key: 'scope', label: 'Open To' },
-                        { key: 'status', label: 'Status', render: (activity) => <StatusChip status={activity.status} /> },
+                        // the schedules open to this program
+                        { key: 'schedules_count', label: 'Schedules' },
+                        // of its schedule running now, else the next one, else the last one
+                        {
+                            key: 'status',
+                            label: 'Status',
+                            sortValue: (series) => series.schedule?.status ?? '',
+                            render: (series) => (series.schedule ? <StatusChip status={series.schedule.status} /> : '—'),
+                        },
                         {
                             key: 'actions',
                             label: 'Actions',
-                            render: (activity) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('admin.activities.show', activity.id) }]} />,
+                            render: (series) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('admin.activities.series.show', series.id) }]} />,
                         },
                     ]}
                     rows={activities}

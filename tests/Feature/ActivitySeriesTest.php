@@ -160,3 +160,34 @@ it('counts an activity once however often it is held, and nobody absent on the d
     $this->actingAs($this->participant)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
         ->where('stats.rate', 50)->where('stats.missed', 1)->where('stats.upcoming', 0));
 });
+
+it('shows an activity\'s analytics across its schedules to its organizer only', function () {
+    ($this->add)($this->series, ['schedule_title' => 'Batch 2', ...($this->days)('2027-01-20')])->assertCreated();
+    $first = $this->series->schedules()->get()->last();
+    $day = $first->days()->first();
+    Attendance::create([
+        'activity_schedule_id' => $first->id, 'user_id' => $this->participant->id, 'attendance_date' => $day->dateString(), 'check_in_time' => $day->starts_at, 'status' => 'late',
+    ]);
+    // the first schedule is over (2 days, 1 attended); the second one is still to come
+    $this->travelTo($first->end_date->copy()->addDay());
+
+    $this->actingAs($this->organizer)->get(route('admin.activities.series.analytics', $this->series))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('Shared/Analytics/Series')
+            ->where('summary.schedules', 2)->where('summary.held', 1)
+            ->where('summary.expected', 2)->where('summary.attended', 1)->where('summary.absent', 1)
+            ->where('summary.attendance_rate', fn ($rate) => (float) $rate === 50.0)
+            ->where('schedules.0.title', 'Schedule 1')->where('schedules.0.held', true)
+            ->where('schedules.1.title', 'Batch 2')->where('schedules.1.held', false)->where('schedules.1.attendance_rate', null)
+            ->has('programs', 1));
+
+    // and as a PDF report
+    $pdf = $this->actingAs($this->organizer)->get(route('admin.activities.series.analytics.pdf', $this->series));
+    $pdf->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    expect(str_starts_with($pdf->getContent(), '%PDF'))->toBeTrue();
+
+    // not for administrators, nor for other staff
+    $this->actingAs($this->admin)->get(route('admin.activities.series.analytics', $this->series))->assertForbidden();
+    $this->actingAs($this->admin)->get(route('admin.activities.series.analytics.pdf', $this->series))->assertForbidden();
+    $head = User::where('email', 'programhead@campustrack.test')->firstOrFail();
+    $this->actingAs($head)->get(route('admin.activities.series.analytics', $this->series))->assertForbidden();
+});

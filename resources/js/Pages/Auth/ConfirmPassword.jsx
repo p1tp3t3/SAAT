@@ -1,6 +1,7 @@
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import FormBusy from '@/Components/Forms/FormBusy';
 import TextInput from '@/Components/Inputs/TextInput';
+import FlashMessages from '@/Components/Others/FlashMessages';
 import PageMeta from '@/Components/Others/PageMeta';
 import { useForm } from '@inertiajs/react';
 import Box from '@mui/material/Box';
@@ -18,6 +19,9 @@ export default function ConfirmPassword() {
     return (
         <>
             <PageMeta title="Confirm Password" />
+
+            {/* e.g. too many tries: "Too many requests. Please wait ..." */}
+            <FlashMessages keys={['error']} />
 
             <Typography variant="body2" sx={{ mb: 3, color: 'text.secondary' }}>
                 This is a secure area of the application. Please confirm your password before continuing.

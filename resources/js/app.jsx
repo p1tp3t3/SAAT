@@ -1,9 +1,9 @@
 import '../css/app.css';
 import './bootstrap';
 
-import ConfirmProvider from '@/Components/Modals/ConfirmProvider';
-import AppThemeProvider from '@/Components/Others/AppThemeProvider';
-import NoticeProvider from '@/Components/Others/NoticeProvider';
+import ConfirmProvider from '@/Providers/ConfirmProvider';
+import AppThemeProvider from '@/Providers/AppThemeProvider';
+import NoticeProvider from '@/Providers/NoticeProvider';
 import { layoutFor } from '@/Layouts';
 import { createInertiaApp } from '@inertiajs/react';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';

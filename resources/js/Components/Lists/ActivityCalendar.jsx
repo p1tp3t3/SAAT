@@ -19,7 +19,7 @@ const colorOf = (activity) => activity.organizer?.color ?? '#64748b';
 /** The legend entry of an activity (ActivityController::calendarLegend): its creator's role, or the program head themselves. */
 const legendKey = (activity) => (activity.organizer?.role === 'Program Head' ? `head-${activity.organizer.id}` : (activity.organizer?.role ?? null));
 
-const STATUS = { active: 'Active', pending: 'Pending', completed: 'Completed', cancelled: 'Cancelled' };
+const STATUS = { active: 'Active', pending: 'Incoming', completed: 'Completed', cancelled: 'Cancelled' };
 
 const DAY_MS = 86400000;
 

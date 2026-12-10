@@ -1,6 +1,6 @@
 import RowActions from '@/Components/Buttons/RowActions';
 import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import { programService } from '@/Services/Program/ProgramService';
 import { router } from '@inertiajs/react';
 

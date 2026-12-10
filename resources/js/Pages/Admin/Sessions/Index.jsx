@@ -1,6 +1,6 @@
 import SessionTable from '@/Components/Lists/SessionTable';
 import ConfirmDialog from '@/Components/Modals/ConfirmDialog';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
 import { sessionService } from '@/Services/Session/SessionService';

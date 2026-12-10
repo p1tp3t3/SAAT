@@ -5,7 +5,7 @@ import { datesOf, registrationDiffers } from '@/utils/schedule';
 
 /** A day's own status (each day has one): pending, active, completed or cancelled. */
 const DAY_STATES = {
-    pending: { label: 'Pending', tone: 'info' },
+    pending: { label: 'Incoming', tone: 'info' },
     active: { label: 'Active', tone: 'success' },
     completed: { label: 'Completed', tone: 'secondary' },
     cancelled: { label: 'Cancelled', tone: 'error' },

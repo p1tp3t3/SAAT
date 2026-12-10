@@ -29,6 +29,8 @@ class AttendanceLogEntryResource extends AnalyticsAttendanceResource
             ...parent::toArray($request),
             // the activity's page address (its encrypted key)
             'activity_key' => $this->activity->getRouteKey(),
+            // which time the activity was held (its schedule's own title)
+            'schedule_title' => $this->activity->schedule_title,
             // "Day 2", "Day 2 Morning" (null for an activity of one day)
             'day_label' => $day && $this->activity->dayCount() > 1 ? $this->activity->dayName($day) : null,
             'sort_value' => $this->check_in_time?->getTimestamp() ?? 0,

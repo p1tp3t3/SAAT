@@ -1,6 +1,6 @@
 import BackButton from '@/Components/Buttons/BackButton';
 import PageMeta from '@/Components/Others/PageMeta';
-import { confirmCreate, confirmUpdate, useConfirm } from '@/Components/Modals/ConfirmProvider';
+import { confirmCreate, confirmUpdate, useConfirm } from '@/Providers/ConfirmProvider';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
 import ProgramFields from '@/Components/Forms/ProgramFields';
@@ -8,7 +8,7 @@ import ContentCard from '@/Components/Others/ContentCard';
 import PageHeader from '@/Components/Others/PageHeader';
 import { programService } from '@/Services/Program/ProgramService';
 import useServiceForm, { submitErrorMessage } from '@/Hooks/useServiceForm';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import { router } from '@inertiajs/react';
 import Stack from '@mui/material/Stack';
 import { checkForm, required } from '@/utils/validation';

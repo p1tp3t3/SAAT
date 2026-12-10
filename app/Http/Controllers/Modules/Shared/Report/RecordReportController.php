@@ -93,7 +93,7 @@ class RecordReportController extends Controller
                 'time' => $day->starts_at->format('g:i A').' - '.$day->ends_at->format('g:i A'),
                 'location' => $day->location,
                 'audience' => $activity->audienceLabel($day),
-                'status' => ucfirst($day->status),
+                'status' => ActivityDay::statusLabel($day->status),
                 'expected' => $ended ? $expected : '—',
                 'attended' => $attended,
                 'late' => $records->where('status', 'late')->count(),

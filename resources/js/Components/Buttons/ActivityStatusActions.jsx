@@ -1,6 +1,6 @@
 import { loadingProps } from '@/Components/Buttons/buttonLoading';
-import { useConfirm } from '@/Components/Modals/ConfirmProvider';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useConfirm } from '@/Providers/ConfirmProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import StatusChip from '@/Components/Others/StatusChip';
 import { activityService } from '@/Services/Activity/ActivityService';
 import { router } from '@inertiajs/react';
@@ -13,7 +13,7 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
 const STATUS_CHIP = {
-    pending: ['Pending', 'info'],
+    pending: ['Incoming', 'info'],
     active: ['Active', 'success'],
     completed: ['Completed', 'secondary'],
     cancelled: ['Cancelled', 'error'],

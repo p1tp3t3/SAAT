@@ -96,12 +96,17 @@ class UserController extends Controller
         return redirect()->route('admin.users.index')->with('success', 'User created successfully!');
     }
 
-    public function show(User $user): Response
+    public function show(User $user): Response|RedirectResponse
     {
         // the administrator and the activity organizer have no page of their own (one of each)
         abort_unless($user->hasAccountPage(), 404);
 
-        $user->load('roles', 'program', 'organizedActivities', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program');
+        // a student's page is their profile (with their enrollments)
+        if ($user->hasRole('Participant')) {
+            return redirect()->route('students.profile', $user);
+        }
+
+        $user->load('roles', 'program', 'organizedActivities', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program', 'headedPrograms', 'profile');
 
         $eligibleActivitiesCount = $user->hasRole('Participant')
             ? ActivitySchedule::availableTo($user)->distinct()->count('activity_schedules.activity_id')
@@ -117,6 +122,13 @@ class UserController extends Controller
             'semesters' => SemesterOptionResource::many(Semester::query()->with('schoolYear')->get()->sortByDesc(fn (Semester $semester) => $semester->start_date)),
             'yearLevels' => collect(Enrollment::YEAR_LEVELS)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
             'attendancesCount' => $user->attendances()->count(),
+            // a program head's programs, each linking to its page
+            'headedPrograms' => $user->headedPrograms->map(fn (Program $program) => [
+                'id' => $program->id,
+                'abbreviation' => $program->abbreviation,
+                'program_name' => $program->program_name,
+                'url' => route('admin.programs.show', $program),
+            ])->values(),
             'roles' => $this->roleOptions(),
             'programs' => $this->programOptions(),
         ]);
@@ -149,7 +161,13 @@ class UserController extends Controller
             $this->savePrograms($user, $validated);
         });
 
-        return redirect()->route($user->hasAccountPage() ? 'admin.users.show' : 'admin.users.index', $user->hasAccountPage() ? $user : [])->with('success', 'User updated successfully!');
+        $page = match (true) {
+            $user->hasRole('Participant') => route('students.profile', $user),
+            $user->hasAccountPage() => route('admin.users.show', $user),
+            default => route('admin.users.index'),
+        };
+
+        return redirect($page)->with('success', 'User updated successfully!');
     }
 
     /**

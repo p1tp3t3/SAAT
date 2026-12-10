@@ -1,15 +1,15 @@
-import { confirmCreate, confirmUpdate, useConfirm } from '@/Components/Modals/ConfirmProvider';
+import { confirmCreate, confirmUpdate, useConfirm } from '@/Providers/ConfirmProvider';
 import ActivityReview from '@/Components/Forms/ActivityReview';
 import FormBusy from '@/Components/Forms/FormBusy';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
 import { ActivityDetailsFields, AudienceFields, PlaceFields, emptyPlace, placeProblem, twoColumns } from '@/Components/Forms/ActivityFields';
 import ImageField, { imageFieldProps } from '@/Components/Inputs/ImageField';
-import ScheduleCalendar, { audienceClashes, heldDays, initialSchedule, scheduleDaysPayload, scheduleDaysStatus } from '@/Components/Forms/ScheduleCalendar';
+import ScheduleCalendar, { audienceClashes, takenYearLevels, heldDays, initialSchedule, scheduleDaysPayload, scheduleDaysStatus } from '@/Components/Forms/ScheduleCalendar';
 import { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
 import { activityService } from '@/Services/Activity/ActivityService';
 import useServiceForm, { submitErrorMessage } from '@/Hooks/useServiceForm';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import { router } from '@inertiajs/react';
 import Box from '@mui/material/Box';
 import FormControlLabel from '@mui/material/FormControlLabel';
@@ -259,6 +259,8 @@ export default function ActivityWizard({
             .map((day) => [slotOf(day), audienceClashes(otherDays, [day.date], separateAudiences ? clashAudience(audienceOf(slotOf(day))) : audience)[day.date]])
             .filter(([, clash]) => clash),
     );
+    // the year levels already taken on its days, for its programs: disabled in Participants
+    const takenFor = (dates, who) => takenYearLevels(otherDays, dates, clashAudience(who).programIds);
     const clashTexts = [
         ...new Set(
             datedDays
@@ -522,6 +524,10 @@ export default function ActivityWizard({
                                         programs={programs}
                                         errors={errors}
                                         programError={programError ? 'Choose at least one program.' : null}
+                                        taken={takenFor(
+                                            datedDays.map((day) => day.date),
+                                            data,
+                                        )}
                                         onChange={() => {
                                             setProgramError(false);
                                             clearAudienceErrors();
@@ -548,6 +554,7 @@ export default function ActivityWizard({
                                           programs={programs}
                                           errors={audienceErrorsOf(datedDays.indexOf(day))}
                                           programError={audienceError && needsProgram(day) ? 'Choose at least one program.' : null}
+                                          taken={takenFor([day.date], audienceOf(slotOf(day)))}
                                           onChange={clearAudienceErrors}
                                       />
                                   ),

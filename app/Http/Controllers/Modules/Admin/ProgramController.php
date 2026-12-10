@@ -4,10 +4,11 @@ namespace App\Http\Controllers\Modules\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Admin\ProgramRequest;
-use App\Http\Resources\Modules\Admin\ProgramActivityResource;
 use App\Http\Resources\Modules\Admin\ProgramListResource;
 use App\Http\Resources\Modules\Admin\ProgramStudentResource;
+use App\Http\Resources\Modules\Shared\ActivitySeriesResource;
 use App\Http\Resources\Modules\Shared\ProgramResource;
+use App\Models\Activity;
 use App\Models\ActivitySchedule;
 use App\Models\Enrollment;
 use App\Models\Program;
@@ -51,7 +52,12 @@ class ProgramController extends Controller
         $students = User::query()->withRole('Participant')->inProgram($program->id)->with('currentEnrollment')->orderByName()->get();
         // its program head (one per program; a program head can handle several programs)
         $head = User::query()->whereHas('headedPrograms', fn ($programs) => $programs->whereKey($program->id))->with('headedPrograms')->first();
-        $activities = ActivitySchedule::query()->notArchived()->forPrograms([$program->id])->with('organizer')->orderByStart('desc')->get();
+        $activities = ActivitySchedule::query()->notArchived()->forPrograms([$program->id])->orderByStart('desc')->get();
+        // each activity once, with only its schedules open to this program (its page lists them all)
+        $series = Activity::query()->whereKey($activities->pluck('activity_id')->unique())->with('organizer')->get()
+            ->each(fn (Activity $item) => $item->setRelation('schedules', $activities->where('activity_id', $item->id)->values()))
+            ->sortByDesc(fn (Activity $item) => $item->schedules->max('start_date'))
+            ->values();
         $byYear = $students->countBy(fn (User $student) => $student->currentEnrollment?->year_level ?? 0);
 
         return Inertia::render('Admin/Programs/Show', [
@@ -73,11 +79,13 @@ class ProgramController extends Controller
                 ['level' => null, 'label' => 'Not enrolled this semester', 'count' => $byYear->get(0, 0)],
             ],
             'students' => ProgramStudentResource::many($students),
-            'activities' => ProgramActivityResource::many($activities),
+            'activities' => ActivitySeriesResource::many($series),
             'programHead' => $head ? [
                 'id' => $head->id,
                 'name' => $head->name,
                 'email' => $head->email,
+                // their profile, for administrators (the only ones who can open it)
+                'profile_url' => Gate::allows('viewAdmin') ? route('admin.users.show', $head) : null,
                 'programs' => $head->headedPrograms->map(fn (Program $headed) => ['id' => $headed->id, 'abbreviation' => $headed->abbreviation, 'program_name' => $headed->program_name])->values(),
             ] : null,
             'canManage' => Gate::allows('viewAdmin'),

@@ -1,7 +1,7 @@
 import PageMeta from '@/Components/Others/PageMeta';
 import FormBusy, { useFormBusy } from '@/Components/Forms/FormBusy';
 import Checkbox from '@/Components/Inputs/Checkbox';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import { authService } from '@/Services/Auth/AuthService';
 import { Link, router, useForm } from '@inertiajs/react';
 import Button from '@mui/material/Button';

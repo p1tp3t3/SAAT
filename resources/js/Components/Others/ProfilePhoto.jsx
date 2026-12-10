@@ -1,7 +1,7 @@
 import ImageCropDialog from '@/Components/Modals/ImageCropDialog';
 import Icon from '@/Components/Others/Icon';
 import { DEFAULT_AVATAR } from '@/Components/Others/UserMenu';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import { profileService } from '@/Services/Profile/ProfileService';
 import { router } from '@inertiajs/react';
 import Avatar from '@mui/material/Avatar';

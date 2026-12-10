@@ -127,12 +127,14 @@ it('renders every administrator page', function () {
         route('admin.programs.create') => 'Admin/Programs/Form',
         route('admin.users.index') => 'Admin/Users/Index',
         route('admin.users.create') => 'Admin/Users/Form',
-        route('admin.users.show', $this->participant) => 'Admin/Users/Show',
         route('admin.users.edit', $this->participant) => 'Admin/Users/Form',
         route('admin.settings.index') => 'Admin/Settings/Index',
         route('admin.school-years.index') => 'Admin/SchoolYears/Index',
         route('notifications.index') => 'Shared/Notifications/Index',
     ];
+
+    // a student's page is their profile
+    $this->actingAs($this->admin)->get(route('admin.users.show', $this->participant))->assertRedirect(route('students.profile', $this->participant));
 
     foreach ($pages as $url => $component) {
         $this->actingAs($this->admin)->get($url)
@@ -306,24 +308,15 @@ it('broadcasts each Time In on the activity private channel, for its live log an
     });
 });
 
-it('tells the bells of the people a Time In is for, live (Reverb)', function () {
+it('sends no notification for a Time In (with many students at once it would be one for every staff member per scan)', function () {
     Event::fake([NotificationEvent::class]);
-    $other = User::factory()->participant()->inProgram($this->program)->create();
 
     $this->actingAs($this->participant)->postJson(route('activities.attendance.scan', $this->activity), [
         'source' => 'qr', 'qr_code' => 'abc123', 'face_photo' => UploadedFile::fake()->image('me.jpg'), 'agreed' => '1', ...atCampus(),
     ])->assertOk();
 
-    // every bell told (one event per kind of recipient): the administrator, the activity's organizer and the
-    // student; not another student
-    $channels = Event::dispatched(NotificationEvent::class)
-        ->flatMap(fn ($call) => collect($call[0]->broadcastOn())->map->name)
-        ->unique();
-    expect($channels)->toContain('private-App.Models.User.'.$this->admin->id)
-        ->toContain('private-App.Models.User.'.$this->organizer->id)
-        ->toContain('private-App.Models.User.'.$this->participant->id)
-        ->not->toContain('private-App.Models.User.'.$other->id);
-    Event::assertDispatched(NotificationEvent::class, fn ($event) => $event->broadcastAs() === 'notification.created' && str_ends_with($event->title, 'timed in'));
+    Event::assertNotDispatched(NotificationEvent::class);
+    expect(Notification::count())->toBe(0);
 });
 
 it('lets activity organizers see every activity but change only their own', function () {
@@ -432,6 +425,8 @@ it('takes attendance only within the activity day, never in advance or after it'
     // from 30 minutes before the start, and during the day (Time Out after it ends, the same day)
     $this->travelTo(Carbon\Carbon::parse('2026-12-10 08:35:00'));
     $this->actingAs($this->participant)->postJson($url, $scan)->assertOk()->assertJson(['mode' => 'time-in']);
+    // nobody gets a notification for it
+    expect(Notification::count())->toBe(0);
 
     // the day after: neither Time In nor Time Out
     $this->travelTo(Carbon\Carbon::parse('2026-12-11 08:00:00'));
@@ -455,6 +450,8 @@ it('takes attendance only within the activity day, never in advance or after it'
 
 it('opens registration 15 or 30 minutes before the start, as chosen for each time slot', function () {
     $this->travelTo(Carbon\Carbon::parse('2026-12-08 09:00:00'));
+    // (the orientation is on the day the tests run, which may be Dec 10: it must not hold that day's students)
+    $this->activity->activityDays()->update(['status' => 'cancelled']);
     $slot = fn (int $session, string $start, string $end, array $more = []) => ['date' => '2026-12-10', 'session' => $session, 'start_time' => $start, 'end_time' => $end, ...$more];
     $form = fn (array ...$slots) => ['title' => 'Registration', 'schedule' => $slots, ...campusPin()];
     $minutes = fn () => ActivitySchedule::whereRelation('series', 'title', 'Registration')->firstOrFail()->days()->map->registrationMinutes()->all();
@@ -566,12 +563,13 @@ it('gives staff accounts a calendar colour: the role colour, each program head t
         ->and($this->organizer->fresh()->color)->toBe('#dc2626')
         ->and(User::where('email', 'participant@campustrack.test')->value('color'))->toBeNull();
 
-    // automatic: an activity organizer red; a new program head a colour no other program head has
+    // automatic: an activity organizer red; a new program head a colour no other program head has (the seeded ones and the new one)
+    $seededHeads = User::withRole('Program Head')->count();
     $this->actingAs($this->admin)->post(route('admin.users.store'), [...$base, 'email' => 'am2@example.com', 'role' => 'Activity Organizer'])->assertSessionHasNoErrors();
     expect(User::where('email', 'am2@example.com')->value('color'))->toBe('#dc2626');
     $this->actingAs($this->admin)->post(route('admin.users.store'), [...$base, 'email' => 'ph2@example.com', 'role' => 'Program Head', 'program_ids' => $programs])->assertSessionHasNoErrors();
     $heads = User::withRole('Program Head')->pluck('color');
-    expect($heads)->toHaveCount(2)->and($heads->unique())->toHaveCount(2);
+    expect($heads)->toHaveCount($seededHeads + 1)->and($heads->unique())->toHaveCount($seededHeads + 1);
 
     // chosen, and checked
     $this->actingAs($this->admin)->post(route('admin.users.store'), [...$base, 'email' => 'am3@example.com', 'role' => 'Activity Organizer', 'color' => '#ABCDEF'])->assertSessionHasNoErrors();
@@ -585,8 +583,8 @@ it('gives staff accounts a calendar colour: the role colour, each program head t
             // the legend: by role, every program head on their own (by their programs) in their own colour
             ->where('legend.0.role', 'Administrator')->where('legend.0.colors', ['#2563eb'])
             ->where('legend.1.role', 'Activity Organizer')
-            ->where('legend', fn ($legend) => collect($legend)->where('role', 'Program Head')->count() === 2
-                && collect($legend)->where('role', 'Program Head')->pluck('colors.0')->unique()->count() === 2
+            ->where('legend', fn ($legend) => collect($legend)->where('role', 'Program Head')->count() === $seededHeads + 1
+                && collect($legend)->where('role', 'Program Head')->pluck('colors.0')->unique()->count() === $seededHeads + 1
                 && collect($legend)->contains('label', 'BSHM, BSTM')));
 });
 
@@ -718,11 +716,11 @@ it('shows a student profile: About for administrators, About and Analytics for o
             // the attendance log is for every viewer (each check-in with where it was made); the analytics are not for administrators
             ->has('attendanceLog')
             ->where('analytics', null)
-            ->where('accountUrl', route('admin.users.show', $this->participant)));
+            ->has('manageEnrollments.list')->has('manageEnrollments.semesters'));
 
     // activity organizers: the students of their activities, with the Analytics tab
     $this->actingAs($this->organizer)->get($url)->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->has('analytics.stats')->has('analytics.analysis.rolling_attendance')->has('analytics.analysisWindow')->missing('analytics.history')->where('accountUrl', null));
+        ->assertInertia(fn (Assert $page) => $page->has('analytics.stats')->has('analytics.analysis.rolling_attendance')->has('analytics.analysisWindow')->missing('analytics.history')->where('manageEnrollments', null));
 
     // program heads: the students of the programs they head
     $this->actingAs($head)->get(route('students.profile', $hmStudent))->assertOk()->assertInertia(fn (Assert $page) => $page->has('analytics.stats'));
@@ -1091,11 +1089,11 @@ it('keeps a student enrollment history with their previous programs and year lev
         ->and($student->enrollments->map(fn (Enrollment $enrollment) => [$enrollment->semester->label(), $enrollment->program->abbreviation, $enrollment->year_level])->all())
         ->toBe([['1st Semester, SY 2027-2028', 'BSBA', 2], ['1st Semester, SY 2026-2027', 'BSIT', 1]]);
 
-    $this->actingAs($this->admin)->get(route('admin.users.show', $student))
-        ->assertInertia(fn (Assert $page) => $page->component('Admin/Users/Show', false)
-            ->has('enrollments', 2)
-            ->where('enrollments.0.is_current', true)
-            ->where('enrollments.1.program', 'BSIT'));
+    $this->actingAs($this->admin)->get(route('students.profile', $student))
+        ->assertInertia(fn (Assert $page) => $page->component('Shared/Students/Profile', false)
+            ->has('manageEnrollments.list', 2)
+            ->where('manageEnrollments.list.0.is_current', true)
+            ->where('manageEnrollments.list.1.program', 'BSIT'));
 });
 
 it('validates semester dates so school years stay in order and today stays covered', function () {
@@ -1389,18 +1387,18 @@ it('accepts a rough location that places the participant inside the activity are
 });
 
 it('stores notifications: each user their own rows, read and deleted one by one or all at once', function () {
-    // three students time in at the orientation: the organizer, the admin and each student are notified
+    // three reminders for the organizer and the admin each
+    $notify = fn () => Notification::insert(collect([$this->organizer, $this->admin])->map(fn (User $user) => [
+        'user_id' => $user->id, 'type' => 'upcoming', 'title' => 'Orientation starts soon', 'body' => 'Orientation', 'created_at' => now(), 'updated_at' => now(),
+    ])->all());
     foreach (range(1, 3) as $index) {
-        $student = User::factory()->participant()->create();
-        $student->setProgram($this->program->id);
-        $attendance = Attendance::create(['activity_schedule_id' => $this->activity->id, 'user_id' => $student->id, 'check_in_time' => now()->subMinutes($index), 'status' => 'present']);
-        Notifications::attendanceRecorded($attendance->load('user'), $this->activity, 'time-in');
+        $notify();
     }
 
     $items = fn (User $user) => collect($this->actingAs($user)->get(route('notifications.index'))->viewData('page')['props']['items']);
     $mine = $items($this->organizer)->pluck('id');
     expect($mine)->toHaveCount(3)
-        ->and($items($this->organizer)->first())->toMatchArray(['type' => 'time-in', 'read' => false])
+        ->and($items($this->organizer)->first())->toMatchArray(['type' => 'upcoming', 'read' => false])
         ->and($this->organizer->notifications()->count())->toBe(3);
     $this->actingAs($this->organizer)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('notificationsUnread', 3));
 
@@ -1432,10 +1430,8 @@ it('stores notifications: each user their own rows, read and deleted one by one 
     $this->actingAs($this->organizer)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('notifications', []));
 
     // new ones still come in
-    $attendance = Attendance::create(['activity_schedule_id' => $this->activity->id, 'user_id' => $this->participant->id, 'check_in_time' => now(), 'status' => 'present']);
-    Notifications::attendanceRecorded($attendance->load('user'), $this->activity, 'time-in');
-    expect($items($this->organizer))->toHaveCount(1)
-        ->and($items($this->participant)->first())->toMatchArray(['title' => 'Your Time In was recorded']);
+    $notify();
+    expect($items($this->organizer))->toHaveCount(1);
 });
 
 it('deletes every notification, more than the page lists', function () {

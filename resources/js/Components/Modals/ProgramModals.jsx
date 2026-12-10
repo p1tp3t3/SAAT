@@ -1,9 +1,9 @@
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import ProgramFields from '@/Components/Forms/ProgramFields';
 import ConfirmDialog from '@/Components/Modals/ConfirmDialog';
-import { confirmCreate, confirmUpdate, useConfirm } from '@/Components/Modals/ConfirmProvider';
+import { confirmCreate, confirmUpdate, useConfirm } from '@/Providers/ConfirmProvider';
 import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import { programService } from '@/Services/Program/ProgramService';
 import useServiceForm, { submitErrorMessage } from '@/Hooks/useServiceForm';
 import { router } from '@inertiajs/react';

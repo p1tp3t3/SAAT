@@ -5,7 +5,7 @@ import ConfirmDialog from '@/Components/Modals/ConfirmDialog';
 import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
 import ContentCard from '@/Components/Others/ContentCard';
 import Icon from '@/Components/Others/Icon';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
 import { reportService } from '@/Services/Report/ReportService';

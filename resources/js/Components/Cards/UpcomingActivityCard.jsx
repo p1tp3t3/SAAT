@@ -67,6 +67,11 @@ function Hero({ activity, now }) {
                 />
             </Box>
             <Typography sx={{ fontWeight: 700, fontSize: '1.0625rem', lineHeight: 1.3, mt: 1 }}>{activity.title}</Typography>
+            {activity.schedule_title && (
+                <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
+                    {activity.schedule_title}
+                </Typography>
+            )}
             <Box sx={{ mt: 0.75, display: 'grid', gap: 0.5, color: 'text.secondary' }}>
                 <Typography variant="body2" sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
                     <Icon name="calendar" className="h-4 w-4 shrink-0" />

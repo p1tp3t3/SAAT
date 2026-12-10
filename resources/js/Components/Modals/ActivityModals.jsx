@@ -3,7 +3,7 @@ import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import TextInput from '@/Components/Inputs/TextInput';
 import ConfirmDialog from '@/Components/Modals/ConfirmDialog';
 import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import { activityService } from '@/Services/Activity/ActivityService';
 import useServiceForm, { submitErrorMessage } from '@/Hooks/useServiceForm';
 import { checkForm, required } from '@/utils/validation';

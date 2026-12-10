@@ -126,18 +126,35 @@ class DashboardController extends Controller
                 ->sortBy('attendance_rate')
                 ->take(5)
                 ->map(fn ($item) => [
+                    'id' => $item['program']->id,
                     'abbreviation' => $item['program']->abbreviation,
                     'attendance_rate' => $item['attendance_rate'],
                 ])
                 ->values(),
-            'activityPerformance' => $activityPerformance->map(fn ($item) => [
-                'id' => $item['activity']->id,
-                'title' => $item['activity']->title,
-                'schedule' => $item['activity']->schedule_title,
-                'expected' => $item['expected'],
-                'attended' => $item['present'],
-                'attendance_rate' => $item['attendance_rate'],
-            ])->values(),
+            'activityPerformance' => $activityPerformance->map(function ($item) {
+                $activity = $item['activity'];
+                // its days that take place (not cancelled; up to its archiving), and those already held (dates: a date
+                // with several time slots counts once)
+                $days = $activity->days()->filter(fn ($day) => $activity->takesPlace($day))->values();
+                $first = $days->first()?->starts_at;
+                $last = $days->last()?->starts_at;
+
+                return [
+                    'id' => $activity->id,
+                    'key' => $activity->getRouteKey(),
+                    'title' => $activity->title,
+                    'schedule' => $activity->schedule_title,
+                    'dates' => $first ? ($first->isSameDay($last) ? $first->format('M d, Y') : $first->format('M d').' - '.$last->format('M d, Y')) : null,
+                    'first_date' => $first?->timestamp,
+                    'days_held' => $activity->endedDays()->map->dateString()->unique()->count(),
+                    'days_total' => $days->map->dateString()->unique()->count(),
+                    'archived' => $activity->isArchived(),
+                    'expected' => $item['expected'],
+                    'attended' => $item['present'],
+                    'absent' => $item['absent'],
+                    'attendance_rate' => $item['attendance_rate'],
+                ];
+            })->values(),
         ]);
     }
 }

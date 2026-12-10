@@ -1,6 +1,7 @@
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import FormBusy from '@/Components/Forms/FormBusy';
 import TextInput from '@/Components/Inputs/TextInput';
+import FlashMessages from '@/Components/Others/FlashMessages';
 import PageMeta from '@/Components/Others/PageMeta';
 import { useForm } from '@inertiajs/react';
 import Alert from '@mui/material/Alert';
@@ -19,6 +20,9 @@ export default function ForgotPassword({ status }) {
     return (
         <>
             <PageMeta title="Forgot Password" />
+
+            {/* e.g. too many tries: "Too many requests. Please wait ..." */}
+            <FlashMessages keys={['error']} />
 
             <Typography variant="body2" sx={{ mb: 3, color: 'text.secondary' }}>
                 Forgot your password? No problem. Just let us know your email address and we will email you a password reset link that will allow you to choose a new one.

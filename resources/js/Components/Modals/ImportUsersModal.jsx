@@ -3,10 +3,10 @@ import Checkbox from '@/Components/Inputs/Checkbox';
 import FileInput from '@/Components/Inputs/FileInput';
 import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
 import Icon from '@/Components/Others/Icon';
+import TemplateSample from '@/Components/Modals/TemplateSample';
 import InputError from '@/Components/Forms/InputError';
 import { useForm } from '@inertiajs/react';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
@@ -14,7 +14,7 @@ import { accepted, checkForm, required } from '@/utils/validation';
 
 /** What the file must look like (matches UserImportService's checks). */
 const GUIDELINES = [
-    'Use the Excel or CSV template. The first row must be exactly: Firstname, Middlename, Lastname, Suffix, email, Program, Year Level (seven columns, first sheet only).',
+    'Use the CSV template (see the sample below). The first row must be exactly: Firstname, Middlename, Lastname, Suffix, email, Program, Year Level (seven columns, first sheet only).',
     'Put one user per row. Empty rows are ignored.',
     'Every row needs a first name, a last name, a valid email address, the program (its abbreviation, e.g. BSIT) and the year level (1, 2, 3 or 4).',
     'Middle name and suffix (e.g. Jr., Sr., III) are optional: leave the cell blank when there is none.',
@@ -23,6 +23,14 @@ const GUIDELINES = [
     'New accounts start with a default password, shown on the review screen.',
     'Files may be CSV, XLSX or XLS, up to 5 MB.',
     'You review every row before any account is created; the accounts are then created in the background, with a progress bar.',
+];
+
+/** Sample rows, the same as the downloadable template. */
+const SAMPLE_COLUMNS = ['Firstname', 'Middlename', 'Lastname', 'Suffix', 'email', 'Program', 'Year Level'];
+const SAMPLE_ROWS = [
+    ['Juan', 'Santos', 'Dela Cruz', 'Jr.', 'juan.delacruz@example.com', 'BSIT', '1'],
+    ['Maria', 'Lopez', 'Santos', '', 'maria.santos@example.com', 'BSHM', '2'],
+    ['Pedro', '', 'Reyes', 'III', 'pedro.reyes@example.com', 'BEED', '3'],
 ];
 
 /**
@@ -66,14 +74,7 @@ export default function ImportUsersModal({ show, onClose, programs }) {
                                 ))}
                             </Box>
                         </Box>
-                        <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                            <Button size="small" href={route('admin.users.import-template', 'xlsx')} startIcon={<Icon name="download" className="h-4 w-4" />}>
-                                Excel template
-                            </Button>
-                            <Button size="small" href={route('admin.users.import-template', 'csv')} startIcon={<Icon name="download" className="h-4 w-4" />}>
-                                CSV template
-                            </Button>
-                        </Stack>
+                        <TemplateSample columns={SAMPLE_COLUMNS} rows={SAMPLE_ROWS} href={route('admin.users.import-template', 'csv')} />
                         <FileInput
                             id="importFile"
                             label="Choose CSV or Excel file"

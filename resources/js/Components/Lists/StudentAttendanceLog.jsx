@@ -22,7 +22,7 @@ function groupByActivity(list) {
     const groups = new Map();
     list.forEach((record) => {
         const key = String(record.activity_id ?? record.activity_title);
-        const group = groups.get(key) ?? { key, title: record.activity_title, records: [] };
+        const group = groups.get(key) ?? { key, title: [record.activity_title, record.schedule_title].filter(Boolean).join(' · '), records: [] };
         group.records.push(record);
         groups.set(key, group);
     });
@@ -116,7 +116,12 @@ export default function StudentAttendanceLog({ list, title = 'Attendance Log', s
                         {title}
                     </Typography>
                     <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                        {shown.length} {shown.length === 1 ? 'activity' : 'activities'}
+                        {/* an activity held several times counts once; each time it was held is a schedule */}
+                        {(() => {
+                            const activities = new Set(shown.map((group) => group.records[0].activity_title)).size;
+                            const label = `${activities} ${activities === 1 ? 'activity' : 'activities'}`;
+                            return activities === shown.length ? label : `${label} · ${shown.length} schedules`;
+                        })()}
                     </Typography>
                 </Box>
                 <TextField

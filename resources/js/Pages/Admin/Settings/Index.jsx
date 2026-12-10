@@ -1,11 +1,11 @@
 import PageMeta from '@/Components/Others/PageMeta';
-import { useConfirm } from '@/Components/Modals/ConfirmProvider';
+import { useConfirm } from '@/Providers/ConfirmProvider';
 import { useState } from 'react';
 import DangerButton from '@/Components/Buttons/DangerButton';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import ActionCard from '@/Components/Cards/ActionCard';
 import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import Icon from '@/Components/Others/Icon';
 import RichText from '@/Components/Others/RichText';
 import RichTextEditor from '@/Components/Inputs/RichTextEditor';

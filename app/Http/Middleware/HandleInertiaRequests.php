@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Http\Resources\Auth\AuthUserResource;
+use App\Models\Semester;
 use App\Support\Maintenance;
 use App\Support\Notifications;
 use Illuminate\Http\Request;
@@ -37,6 +38,8 @@ class HandleInertiaRequests extends Middleware
                 'user' => AuthUserResource::one($user),
             ],
             // The header bell (App\Support\Notifications), newest first.
+            // the current school year and semester (during a break: the next one, with when it starts), in the top bar
+            'currentTerm' => fn () => $user ? self::currentTerm() : null,
             'notifications' => fn () => Notifications::forUser($user),
             'notificationsUnread' => fn () => Notifications::unreadCount($user),
             // maintenance mode (App\Support\Maintenance): every page follows it (MaintenanceWatcher)
@@ -52,5 +55,17 @@ class HandleInertiaRequests extends Middleware
                 'import_error_report_url' => $request->session()->get('import_error_report_url'),
             ],
         ];
+    }
+
+    /** ['semester' => '1st Semester', 'school_year' => 'SY 2026-2027', 'starts' => null | 'Jan 05, 2027'], or null. */
+    private static function currentTerm(): ?array
+    {
+        $semester = Semester::current();
+
+        return $semester ? [
+            'semester' => $semester->termLabel(),
+            'school_year' => 'SY '.$semester->schoolYear?->name,
+            'starts' => $semester->start_date->isFuture() ? $semester->start_date->format('M d, Y') : null,
+        ] : null;
     }
 }

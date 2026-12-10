@@ -2,7 +2,7 @@ import RowActions from '@/Components/Buttons/RowActions';
 import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
 import StatusChip from '@/Components/Others/StatusChip';
 import { UserAvatar } from '@/Components/Others/UserMenu';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import { userService } from '@/Services/User/UserService';
 import { router } from '@inertiajs/react';
 import Switch from '@mui/material/Switch';

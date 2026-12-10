@@ -1,6 +1,7 @@
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import FormBusy from '@/Components/Forms/FormBusy';
 import TextInput from '@/Components/Inputs/TextInput';
+import FlashMessages from '@/Components/Others/FlashMessages';
 import PageMeta from '@/Components/Others/PageMeta';
 import { useForm } from '@inertiajs/react';
 import Box from '@mui/material/Box';
@@ -22,6 +23,9 @@ export default function ResetPassword({ token, email }) {
     return (
         <>
             <PageMeta title="Reset Password" />
+
+            {/* e.g. too many tries: "Too many requests. Please wait ..." */}
+            <FlashMessages keys={['error']} />
 
             <Box component="form" onSubmit={submit}>
                 <FormBusy busy={processing}>

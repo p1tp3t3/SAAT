@@ -1,6 +1,6 @@
 import BackButton from '@/Components/Buttons/BackButton';
 import PageMeta from '@/Components/Others/PageMeta';
-import { useConfirm } from '@/Components/Modals/ConfirmProvider';
+import { useConfirm } from '@/Providers/ConfirmProvider';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
 import MetricTile from '@/Components/Cards/MetricTile';

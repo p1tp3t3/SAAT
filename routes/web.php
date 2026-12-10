@@ -128,6 +128,9 @@ Route::middleware(['auth', 'verified'])->prefix('admin')->name('admin.')->group(
         Route::prefix('activities/series/{series}')->name('activities.series.')->group(function () {
             Route::put('/', [ActivitySeriesController::class, 'update'])->name('update');
             Route::get('/', [ActivitySeriesController::class, 'show'])->name('show');
+            // its analytics across its schedules (the activity organizer or program head who runs it)
+            Route::get('analytics', [AnalyticsController::class, 'series'])->name('analytics');
+            Route::get('analytics/pdf', [AnalyticsController::class, 'seriesPdf'])->name('analytics.pdf');
             Route::post('archive', [ActivitySeriesController::class, 'archive'])->name('archive');
             Route::post('restore', [ActivitySeriesController::class, 'restore'])->name('restore');
             Route::delete('/', [ActivitySeriesController::class, 'destroy'])->name('destroy');

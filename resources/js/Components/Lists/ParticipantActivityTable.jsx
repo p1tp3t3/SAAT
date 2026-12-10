@@ -8,7 +8,11 @@ export default function ParticipantActivityTable({ list }) {
     return (
         <DataTable
             columns={[
-                { key: 'title', label: 'Activity', render: (activity) => <StackedCell primary={activity.title} secondary={activity.location} /> },
+                {
+                    key: 'title',
+                    label: 'Activity',
+                    render: (activity) => <StackedCell primary={activity.title} secondary={[activity.schedule_title, activity.location].filter(Boolean).join(' · ')} />,
+                },
                 { key: 'start', label: 'Start', render: (activity) => <StackedCell primary={activity.start_day} secondary={activity.start_time} /> },
                 {
                     key: 'end',
@@ -20,7 +24,19 @@ export default function ParticipantActivityTable({ list }) {
                     key: 'my_status',
                     label: 'My Attendance',
                     render: (activity) =>
-                        activity.my_status ? (
+                        // several days: how many of the days held so far they attended
+                        activity.my_days ? (
+                            activity.my_days.held ? (
+                                <StatusChip
+                                    label={`${activity.my_days.attended} of ${activity.my_days.held} attended`}
+                                    tone={activity.my_days.attended === activity.my_days.held ? 'success' : activity.my_days.attended ? 'warning' : 'error'}
+                                />
+                            ) : (
+                                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                                    —
+                                </Typography>
+                            )
+                        ) : activity.my_status ? (
                             <StatusChip status={activity.my_status} />
                         ) : (
                             <Typography variant="body2" sx={{ color: 'text.secondary' }}>

@@ -4,9 +4,9 @@ import FileInput from '@/Components/Inputs/FileInput';
 import InputError from '@/Components/Forms/InputError';
 import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
 import Icon from '@/Components/Others/Icon';
+import TemplateSample from '@/Components/Modals/TemplateSample';
 import { useForm } from '@inertiajs/react';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
@@ -14,13 +14,21 @@ import { accepted, checkForm, required } from '@/utils/validation';
 
 /** What the file must look like (matches StudentBulkUpdateService's checks). */
 const GUIDELINES = [
-    'Use the Excel or CSV template. The first row must be exactly: ID Number, Program, Year Level (three columns, first sheet only).',
+    'Use the CSV template (see the sample below). The first row must be exactly: ID Number, Program, Year Level (three columns, first sheet only).',
     'Put one student per row. Empty rows are ignored.',
     "Every row needs the student's ID number (as on their account), the program (its abbreviation, e.g. BSIT) and the year level (1, 2, 3 or 4).",
     'Only students (participant accounts) can be updated. An ID number may be in the file only once.',
     "The new program and year level are saved as the student's enrollment in the current semester (their earlier semesters stay as they were).",
     'Files may be CSV, XLSX or XLS, up to 5 MB.',
     'You review every row (the current and the new program and year level) before anything is saved.',
+];
+
+/** Sample rows, the same as the downloadable template. */
+const SAMPLE_COLUMNS = ['ID Number', 'Program', 'Year Level'];
+const SAMPLE_ROWS = [
+    ['2026-10001', 'BSIT', '2'],
+    ['2026-10002', 'BSHM', '3'],
+    ['2026-10003', 'BEED', '4'],
 ];
 
 /**
@@ -40,7 +48,7 @@ export default function BulkUpdateStudentsModal({ show, onClose }) {
 
     return (
         <DialogShell show={show} onClose={onClose} maxWidth="sm" labelledBy="bulkUpdateTitle">
-            <ModalHeader id="bulkUpdateTitle" title="Bulk Update Students" onClose={onClose} />
+            <ModalHeader id="bulkUpdateTitle" title="Update Students' Program and Year Level" onClose={onClose} />
             <ModalForm onSubmit={submit} noValidate busy={form.processing}>
                 <ModalBody>
                     <Stack spacing={2.5}>
@@ -57,7 +65,7 @@ export default function BulkUpdateStudentsModal({ show, onClose }) {
                                 <Box component="span" sx={{ color: 'primary.main', display: 'flex' }}>
                                     <Icon name="info" className="h-5 w-5" />
                                 </Box>
-                                Bulk Update Guidelines
+                                How It Works
                             </Typography>
                             <Box component="ol" sx={{ m: 0, mt: 1, pl: 2.5, listStyle: 'decimal', color: 'text.secondary', fontSize: '0.875rem', '& li': { mb: 0.5 } }}>
                                 {GUIDELINES.map((line) => (
@@ -65,14 +73,7 @@ export default function BulkUpdateStudentsModal({ show, onClose }) {
                                 ))}
                             </Box>
                         </Box>
-                        <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                            <Button size="small" href={route('admin.users.bulk-update.template', 'xlsx')} startIcon={<Icon name="download" className="h-4 w-4" />}>
-                                Excel template
-                            </Button>
-                            <Button size="small" href={route('admin.users.bulk-update.template', 'csv')} startIcon={<Icon name="download" className="h-4 w-4" />}>
-                                CSV template
-                            </Button>
-                        </Stack>
+                        <TemplateSample columns={SAMPLE_COLUMNS} rows={SAMPLE_ROWS} href={route('admin.users.bulk-update.template', 'csv')} />
                         <FileInput
                             id="bulkUpdateFile"
                             label="Choose CSV or Excel file"

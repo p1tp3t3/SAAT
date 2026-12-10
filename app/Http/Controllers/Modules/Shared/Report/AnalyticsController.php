@@ -7,13 +7,17 @@ use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\Report\AnalyticsActivityResource;
 use App\Http\Resources\Modules\Shared\Report\AnalyticsAttendanceResource;
 use App\Http\Resources\Modules\Shared\RollingAverageResource;
+use App\Models\Activity;
 use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Program;
+use App\Models\Semester;
 use App\Models\User;
 use App\Services\AttendanceAnalysisService;
 use App\Services\AttendanceAnalyticsService;
+use App\Support\PdfReport;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -64,6 +68,124 @@ class AnalyticsController extends Controller
             'checkInTimes' => $this->checkInTimes($attendances),
             'attendances' => AnalyticsAttendanceResource::many($attendances),
         ]);
+    }
+
+    /**
+     * An activity's analytics across its schedules: the totals of their held days (not cancelled, before its archiving,
+     * ended), each schedule's rate, and each program's. For the activity organizer or program head who runs it.
+     */
+    public function series(Activity $series, AttendanceAnalyticsService $analytics): Response
+    {
+        $this->authorizeSeries($series);
+
+        return Inertia::render('Shared/Analytics/Series', $this->seriesAnalytics($series, $analytics));
+    }
+
+    /** The same as a PDF report (shown in the browser, or downloaded with ?download=1). */
+    public function seriesPdf(Request $request, Activity $series, AttendanceAnalyticsService $analytics)
+    {
+        $this->authorizeSeries($series);
+        ini_set('memory_limit', '1024M');
+        set_time_limit(300);
+
+        $series->load('organizer');
+        $pdf = PdfReport::make('reports.series', [
+            ...$this->seriesAnalytics($series, $analytics),
+            'activity' => $series,
+            'generatedAt' => now(),
+            'generatedBy' => $request->user()->name,
+        ]);
+        $file = 'activity_analytics_'.$series->reference_no.'_'.now()->format('Y-m-d_H-i-s').'.pdf';
+
+        return $request->boolean('download') ? $pdf->download($file) : $pdf->stream($file);
+    }
+
+    /** An activity's analytics: for the activity organizer or program head who runs it (not administrators). */
+    private function authorizeSeries(Activity $series): void
+    {
+        $user = auth()->user();
+        abort_unless($user->organizesActivities() && (int) $series->organizer_id === (int) $user->id, 403);
+    }
+
+    /** What the analytics page and its PDF show (see series). */
+    private function seriesAnalytics(Activity $series, AttendanceAnalyticsService $analytics): array
+    {
+        $schedules = $series->schedules()->reorder()->with('activityDays', 'series')->orderByStart()->get();
+        $records = Attendance::with('user.program', 'user.userProgram', 'user.roles', 'user.enrollments')
+            ->whereIn('activity_schedule_id', $schedules->pluck('id'))
+            ->whereIn('status', Attendance::ATTENDED)
+            ->get()
+            ->groupBy('activity_schedule_id');
+        $participants = User::query()->withRole('Participant')->with('program', 'userProgram', 'roles', 'enrollments')->get();
+        $byProgram = [];
+        // a student's program on a date (the one they were expected by), by its abbreviation
+        $abbreviations = Program::pluck('abbreviation', 'id');
+        $programOn = fn (User $student, string $date) => $abbreviations->get($student->standingIn(Semester::idOn($date))['program_id'] ?? 0) ?? 'No program';
+
+        $rows = $schedules->map(function (ActivitySchedule $schedule) use ($records, $participants, $analytics, $programOn, &$byProgram) {
+            $held = $schedule->endedDays();
+            $slots = $held->map->slot()->all();
+            // check-ins on its held days, by students that day was for
+            $attended = $records->get($schedule->id, collect())
+                ->filter(fn (Attendance $record) => $record->user && $record->user->hasRole('Participant')
+                    && in_array($record->slot(), $slots, true) && $schedule->expects($record->user, $record->slot()));
+            $expected = $analytics->expectedOn($schedule, $held);
+
+            // each program: its students expected on each held day, and their check-ins
+            foreach ($held as $day) {
+                foreach ($participants as $student) {
+                    if ($schedule->isEligibleOn($student, $day)) {
+                        $key = $programOn($student, $day->dateString());
+                        $byProgram[$key]['expected'] = ($byProgram[$key]['expected'] ?? 0) + 1;
+                    }
+                }
+            }
+            foreach ($attended as $record) {
+                $key = $programOn($record->user, $record->attendance_date->toDateString());
+                $byProgram[$key]['attended'] = ($byProgram[$key]['attended'] ?? 0) + 1;
+            }
+
+            $days = $schedule->days()->filter(fn (ActivityDay $day) => $schedule->takesPlace($day));
+            $first = $days->first()?->starts_at;
+            $last = $days->last()?->starts_at;
+
+            return [
+                'id' => $schedule->getRouteKey(),
+                'schedule_no' => $schedule->schedule_no,
+                'title' => $schedule->schedule_title,
+                'dates' => $first ? ($first->isSameDay($last) ? $first->format('M d, Y') : $first->format('M d').' - '.$last->format('M d, Y')) : null,
+                'first_date' => $first?->timestamp,
+                'status' => $schedule->status,
+                'held' => $held->isNotEmpty(),
+                'expected' => $expected,
+                'attended' => $attended->count(),
+                'absent' => $held->isNotEmpty() ? max(0, $expected - $attended->count()) : null,
+                'attendance_rate' => $held->isNotEmpty() && $expected ? round($attended->count() / $expected * 100, 2) : null,
+            ];
+        });
+
+        $held = $rows->where('held', true);
+        $expected = $held->sum('expected');
+        $attended = $held->sum('attended');
+
+        return [
+            'series' => ['id' => $series->getRouteKey(), 'title' => $series->title, 'reference_no' => $series->reference_no],
+            'summary' => [
+                'schedules' => $rows->count(),
+                'held' => $held->count(),
+                'expected' => $expected,
+                'attended' => $attended,
+                'absent' => max(0, $expected - $attended),
+                'attendance_rate' => $expected ? round($attended / $expected * 100, 2) : null,
+            ],
+            'schedules' => $rows->values(),
+            'programs' => collect($byProgram)->map(fn (array $item, string $program) => [
+                'program' => $program,
+                'expected' => $item['expected'] ?? 0,
+                'attended' => $item['attended'] ?? 0,
+                'attendance_rate' => ($item['expected'] ?? 0) ? round(($item['attended'] ?? 0) / $item['expected'] * 100, 2) : null,
+            ])->sortKeys()->values(),
+        ];
     }
 
     public function participant(User $user, AttendanceAnalysisService $analyses, AttendanceAnalyticsService $analytics): Response

@@ -7,7 +7,7 @@ use App\Models\User;
 use Illuminate\Database\Seeder;
 
 /**
- * The demo accounts, one per role (password: Password123!), each with an ID number (users.id_number) and its name
+ * The demo accounts, one per role, and a program head for every program (password: Password123!), each with an ID number (users.id_number) and its name
  * on the profile (the account has no name column). Staff accounts get their role's colour (users.color: the
  * administrator blue, the activity organizer red, a program head one of their own). Safe to run again: existing
  * accounts are kept (one without a colour gets it).
@@ -21,11 +21,18 @@ class UserSeeder extends Seeder
         ['organizer@campustrack.test', 'Activity', 'Organizer', 'Activity Organizer', 'EMP-0002'],
         ['participant@campustrack.test', 'Campus', 'Participant', 'Participant', '2026-10000'], // past the students' numbers (StudentSeeder: 1-100)
         ['programhead@campustrack.test', 'Program', 'Head', 'Program Head', 'EMP-0003'],
+        // a program head for each of the other programs
+        ['programhead.beed@campustrack.test', 'BEED', 'Head', 'Program Head', 'EMP-0004'],
+        ['programhead.blis@campustrack.test', 'BLIS', 'Head', 'Program Head', 'EMP-0005'],
+        ['programhead.bsit@campustrack.test', 'BSIT', 'Head', 'Program Head', 'EMP-0006'],
     ];
 
     /** The programs each demo Program Head holds (each program head also has a colour of their own). */
     public const PROGRAM_HEAD_PROGRAMS = [
         'programhead@campustrack.test' => ['BSHM', 'BSTM'],
+        'programhead.beed@campustrack.test' => ['BEED'],
+        'programhead.blis@campustrack.test' => ['BLIS'],
+        'programhead.bsit@campustrack.test' => ['BSIT'],
     ];
 
     public function run(): void

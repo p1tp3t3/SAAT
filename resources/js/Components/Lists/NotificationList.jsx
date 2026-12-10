@@ -1,5 +1,5 @@
 import Icon from '@/Components/Others/Icon';
-import { useNotice } from '@/Components/Others/NoticeProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import { notificationService } from '@/Services/Notification/NotificationService';
 import { Link, router } from '@inertiajs/react';
 import Avatar from '@mui/material/Avatar';

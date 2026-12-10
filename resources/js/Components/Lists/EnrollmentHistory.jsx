@@ -2,7 +2,7 @@ import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import RowActions from '@/Components/Buttons/RowActions';
 import SelectInput from '@/Components/Inputs/SelectInput';
 import DataTable from '@/Components/Lists/DataTable';
-import { useConfirm } from '@/Components/Modals/ConfirmProvider';
+import { useConfirm } from '@/Providers/ConfirmProvider';
 import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
 import Icon from '@/Components/Others/Icon';
 import StatusChip from '@/Components/Others/StatusChip';

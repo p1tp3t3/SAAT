@@ -1,4 +1,4 @@
-import { confirmCreate, confirmUpdate, useConfirm } from '@/Components/Modals/ConfirmProvider';
+import { confirmCreate, confirmUpdate, useConfirm } from '@/Providers/ConfirmProvider';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import UserFields, { fullName, nameData, userRules } from '@/Components/Forms/UserFields';
 import ConfirmDialog from '@/Components/Modals/ConfirmDialog';

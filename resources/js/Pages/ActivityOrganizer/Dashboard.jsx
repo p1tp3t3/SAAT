@@ -84,6 +84,7 @@ export default function Dashboard({ stats, analyticsSummary, analyses, attendanc
                         label: item.abbreviation,
                         value: `${item.attendance_rate}%`,
                         valueColor: 'error.main',
+                        href: route('admin.programs.show', item.id),
                     }))}
                 />
             </Box>

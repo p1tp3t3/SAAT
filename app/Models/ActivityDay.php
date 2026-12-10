@@ -31,6 +31,12 @@ class ActivityDay extends Model
 
     public const STATUSES = ['pending', 'active', 'completed', 'cancelled'];
 
+    /** A status as shown: "Incoming" for pending (not started yet), else the word itself ("Completed"). */
+    public static function statusLabel(?string $status): string
+    {
+        return $status === 'pending' ? 'Incoming' : ucfirst((string) $status);
+    }
+
     /** The place of a day (the same fields for every day, or different ones). */
     public const PLACE = ['location', 'venue_photo', 'latitude', 'longitude', 'geofence_radius'];
 

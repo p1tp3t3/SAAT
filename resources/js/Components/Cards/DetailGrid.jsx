@@ -12,7 +12,7 @@ export default function DetailGrid({ items, columns = 2, sx }) {
                     <Typography sx={{ color: 'text.secondary' }} variant="body2">
                         {item.label}
                     </Typography>
-                    <Typography sx={[{ fontWeight: 700 }, ...(Array.isArray(item.valueSx) ? item.valueSx : [item.valueSx])]}>{item.value}</Typography>
+                    <Typography component="div" sx={[{ fontWeight: 700 }, ...(Array.isArray(item.valueSx) ? item.valueSx : [item.valueSx])]}>{item.value}</Typography>
                 </Box>
             ))}
         </Box>

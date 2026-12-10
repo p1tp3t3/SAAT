@@ -3,7 +3,7 @@ import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
 import MetricTile from '@/Components/Cards/MetricTile';
 import DataTable from '@/Components/Lists/DataTable';
-import { useConfirm } from '@/Components/Modals/ConfirmProvider';
+import { useConfirm } from '@/Providers/ConfirmProvider';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
 import StatusChip from '@/Components/Others/StatusChip';
@@ -96,7 +96,7 @@ export default function BulkUpdatePreview({ token, fileName, rows, counts, expir
     };
 
     const cancel = async () => {
-        const ok = await confirm({ title: 'Discard this bulk update?', message: 'No students will be changed.', confirmLabel: 'Discard', tone: 'danger' });
+        const ok = await confirm({ title: 'Discard these updates?', message: 'No students will be changed.', confirmLabel: 'Discard', tone: 'danger' });
         if (ok) {
             router.delete(route('admin.users.bulk-update.cancel', token), { onStart: () => setCancelling(true), onFinish: () => setCancelling(false) });
         }
@@ -104,9 +104,9 @@ export default function BulkUpdatePreview({ token, fileName, rows, counts, expir
 
     return (
         <>
-            <PageMeta title="Review Bulk Update" />
+            <PageMeta title="Review Year Level Updates" />
             <PageHeader
-                title="Review Bulk Update"
+                title="Review Year Level Updates"
                 subtitle={
                     <>
                         Check every student from <strong>{fileName}</strong> before their program and year level are changed. Nothing has been saved yet.

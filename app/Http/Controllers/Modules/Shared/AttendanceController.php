@@ -12,7 +12,6 @@ use App\Models\Attendance;
 use App\Models\User;
 use App\Services\GeofenceService;
 use App\Support\ActivityFiles;
-use App\Support\Notifications;
 use App\Support\Present;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Log;
@@ -322,8 +321,8 @@ class AttendanceController extends Controller
         } catch (\Throwable $exception) {
             report($exception);
         }
-        // and the bells of the people it is a notification for
-        Notifications::attendanceRecorded($attendance, $activity, $mode);
+        // no bell notification for each Time In / Time Out: with many students at once it would be a notification
+        // for every staff member per scan (the activity's attendance log already shows them live)
 
         $response = [
             'success' => true,

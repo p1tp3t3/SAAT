@@ -1,6 +1,6 @@
 import BackButton from '@/Components/Buttons/BackButton';
 import PageMeta from '@/Components/Others/PageMeta';
-import { confirmCreate, confirmUpdate, useConfirm } from '@/Components/Modals/ConfirmProvider';
+import { confirmCreate, confirmUpdate, useConfirm } from '@/Providers/ConfirmProvider';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
 import UserFields, { fullName, nameData, userRules } from '@/Components/Forms/UserFields';
@@ -15,6 +15,14 @@ import { checkForm } from '@/utils/validation';
  */
 export default function Form({ user, roles, programs }) {
     const isEdit = !!user;
+    // back to the user's page: a student's profile, a program head's details, else the list
+    const backHref = !isEdit
+        ? route('admin.users.index')
+        : user.roles?.some((role) => role.name === 'Participant')
+          ? route('students.profile', user.id)
+          : user.has_page !== false
+            ? route('admin.users.show', user.id)
+            : route('admin.users.index');
     const form = useForm({
         ...nameData(user),
         email: user?.email ?? '',
@@ -45,7 +53,7 @@ export default function Form({ user, roles, programs }) {
             <PageHeader
                 title={isEdit ? `${user.name} - Edit` : 'Create New User'}
                 subtitle={isEdit ? user.email : 'Add a new user to the system'}
-                action={<BackButton href={isEdit && user.has_page !== false ? route('admin.users.show', user.id) : route('admin.users.index')} />}
+                action={<BackButton href={backHref} />}
             />
 
             <ContentCard maxWidth={672} component="form" onSubmit={submit} noValidate busy={form.processing}>
@@ -55,11 +63,7 @@ export default function Form({ user, roles, programs }) {
                         <PrimaryButton type="submit" size="large" loading={form.processing} loadingText={isEdit ? 'Updating...' : 'Creating...'}>
                             {isEdit ? 'Update User' : 'Create User'}
                         </PrimaryButton>
-                        <SecondaryButton
-                            size="large"
-                            href={isEdit && user.has_page !== false ? route('admin.users.show', user.id) : route('admin.users.index')}
-                            disabled={form.processing}
-                        >
+                        <SecondaryButton size="large" href={backHref} disabled={form.processing}>
                             Cancel
                         </SecondaryButton>
                     </Stack>

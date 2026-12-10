@@ -93,6 +93,17 @@ export default function Series({ series, activities, programs, scheduleActivitie
                                 )}
                             </>
                         )}
+                        {/* analytics are the activity organizer's / program head's who run it, not the administrator's */}
+                        {series.can_manage && !auth.user.is_admin && (
+                            <ActionButton
+                                color="secondary"
+                                icon={<Icon name="chart" className="h-4 w-4" />}
+                                href={route('admin.activities.series.analytics', series.id)}
+                                sx={buttonSx}
+                            >
+                                Analytics
+                            </ActionButton>
+                        )}
                         <BackButton href={route('admin.activities.index')} />
                     </>
                 }

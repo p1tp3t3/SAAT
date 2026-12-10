@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Auth;
 
 use App\Http\Resources\Resource;
+use App\Models\Enrollment;
 use App\Models\User;
 use Illuminate\Http\Request;
 
@@ -29,6 +30,10 @@ class AuthUserResource extends Resource
             'is_program_head' => $this->hasRole('Program Head'),
             'is_participant' => $this->hasRole('Participant'),
             'program' => $this->program?->only(['id', 'program_name', 'abbreviation']),
+            // a student's year level this semester ("2nd Year"), for the sidebar
+            'year_level_label' => $this->hasRole('Participant') ? Enrollment::yearLevelLabel($this->currentEnrollment?->year_level) : null,
+            // a program head's programs ("BSHM, BSTM"), for the sidebar
+            'headed_programs' => $this->hasRole('Program Head') ? $this->headedPrograms()->orderBy('abbreviation')->pluck('abbreviation')->values() : [],
         ];
     }
 }

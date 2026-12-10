@@ -12,10 +12,10 @@ import { alpha } from '@mui/material/styles';
 const meters = (value, prefix = '') => (value !== undefined && Number.isFinite(Number(value)) ? `${prefix}${Math.round(Number(value))} meters` : '—');
 
 /**
- * "TIME IN / TIME OUT SUCCESSFUL" after a participant marks attendance. result: the scan response, or null.
+ * "TIME IN / TIME OUT SUCCESSFUL" after a participant marks attendance: its times, distance and accuracy (not their profile).
+ * result: the scan response, or null.
  */
 export default function AttendanceResultDialog({ result, doneHref }) {
-    const participant = result?.participant ?? {};
     const isOut = result?.mode === 'time-out';
 
     return (
@@ -29,25 +29,7 @@ export default function AttendanceResultDialog({ result, doneHref }) {
                 </Typography>
 
                 <Box sx={{ mt: 2.5, p: 2, borderRadius: '5px', bgcolor: 'action.hover', textAlign: 'left' }}>
-                    <Avatar
-                        sx={(theme) => ({
-                            mx: 'auto',
-                            mb: 1,
-                            width: 80,
-                            height: 80,
-                            fontSize: '1.125rem',
-                            fontWeight: 700,
-                            bgcolor: alpha(theme.palette.secondary.main, 0.15),
-                            color: 'secondary.dark',
-                        })}
-                    >
-                        {participant.initials || '?'}
-                    </Avatar>
-                    <Typography sx={{ fontWeight: 700, fontSize: '1rem' }}>{participant.name || 'Participant'}</Typography>
-                    <Typography sx={{ color: 'text.secondary' }} variant="body2">
-                        {participant.email || ''}
-                    </Typography>
-                    <Stack spacing={0.75} sx={{ mt: 2 }}>
+                    <Stack spacing={0.75}>
                         <Typography sx={{ color: 'text.secondary' }} variant="body2">
                             <strong>Time In:</strong> {result?.time_in || result?.attendance_time || '—'}
                         </Typography>

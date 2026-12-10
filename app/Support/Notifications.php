@@ -5,8 +5,6 @@ namespace App\Support;
 use App\Events\NotificationEvent;
 use App\Http\Resources\Modules\Shared\NotificationResource;
 use App\Models\ActivityDay;
-use App\Models\ActivitySchedule;
-use App\Models\Attendance;
 use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Support\Collection;
@@ -59,31 +57,6 @@ class Notifications
     public static function unreadCount(?User $user): int
     {
         return $user ? $user->unreadNotifications()->count() : 0;
-    }
-
-    /**
-     * A Time In / Time Out: to the administrators and whoever created the activity (its page), the program heads of
-     * the student's program (their activity page) and the student (their history).
-     */
-    public static function attendanceRecorded(Attendance $attendance, ActivitySchedule $activity, string $mode): void
-    {
-        $student = $attendance->user;
-        $out = $mode === 'time-out';
-        $title = ($student?->name ?? 'A participant').($out ? ' timed out' : ' timed in');
-
-        $staff = self::active()->where(fn ($query) => $query->whereHas('roles', fn ($roles) => $roles->where('name', 'Administrator'))->orWhereKey($activity->organizer_id))
-            ->whereKeyNot($attendance->user_id)->get();
-        $heads = $student?->program_id
-            ? self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Program Head'))
-                ->whereHas('headedPrograms', fn ($programs) => $programs->whereKey($student->program_id))
-                ->whereKeyNot($staff->pluck('id')->all())->get()
-            : collect();
-
-        self::send($staff, $mode, $title, $activity->title, route('admin.activities.show', $activity));
-        self::send($heads, $mode, $title, $activity->title, route('program-head.activity', $activity));
-        if ($student) {
-            self::send(collect([$student]), $mode, $out ? 'Your Time Out was recorded' : 'Your Time In was recorded', $activity->title, route('participant.history'));
-        }
     }
 
     /** A sign-in locked after too many failed attempts: to the administrators. */
@@ -140,7 +113,7 @@ class Notifications
     }
 
     /**
-     * Stores the notification (type: time-in, time-out, upcoming, security; href: the page it opens) for each of
+     * Stores the notification (type: upcoming, maintenance, security; href: the page it opens) for each of
      * these users, then tells their bells over Reverb (a broadcast that fails is only reported).
      */
     private static function send(Collection $users, string $type, string $title, string $body = '', ?string $href = null): void

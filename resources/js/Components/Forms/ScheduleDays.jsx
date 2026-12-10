@@ -185,7 +185,7 @@ export default function ScheduleDays({ days, multi, onChange, onAdd, onRemove, o
                                 startIcon={<Icon name="plus" className="h-4 w-4" />}
                                 sx={{ borderStyle: 'dashed', py: 1 }}
                             >
-                                Add another time
+                                Add another session
                             </Button>
                         )}
                         {multi && dates.length > 1 && (

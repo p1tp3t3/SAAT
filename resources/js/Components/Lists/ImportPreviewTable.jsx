@@ -1,5 +1,5 @@
 import FormBusy from '@/Components/Forms/FormBusy';
-import { useConfirm } from '@/Components/Modals/ConfirmProvider';
+import { useConfirm } from '@/Providers/ConfirmProvider';
 import ActionButton from '@/Components/Buttons/ActionButton';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';

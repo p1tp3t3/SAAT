@@ -61,7 +61,7 @@ export default function useQrScanner({ autoStart = false, onDetect } = {}) {
                 const code = jsQR(image.data, image.width, image.height, { inversionAttempts: 'dontInvert' });
 
                 if (code) {
-                    setStatus(`QR detected: ${code.data}`);
+                    setStatus('QR code detected.');
                     onDetectRef.current?.(code.data);
                     return;
                 }
