@@ -10,15 +10,15 @@ import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { createRoot } from 'react-dom/client';
 import { configureEcho, echo } from '@laravel/echo-react';
 
-// Live updates (Reverb). Local: ws://<page's host>:8080/app. An HTTPS page (production): wss://<page's host>:443/ws/app,
-// where the web server passes /ws on to Reverb. VITE_REVERB_HOST / _PORT / _SCHEME only count when they name a real
-// host: the "localhost" of a local .env means nothing to a visitor's browser. VITE_WS_PATH changes the /ws.
+// Live updates (Reverb):
+// - production: wss://<VITE_REVERB_HOST, or the page's own host>:443/ws (the web server passes /ws on to Reverb)
+// - local (an http page): ws://<the page's host>:8080
 const env = import.meta.env;
 const reverbHost = ['', 'localhost', '127.0.0.1', '0.0.0.0'].includes(env.VITE_REVERB_HOST ?? '') ? null : env.VITE_REVERB_HOST;
-const reverbTls = window.location.protocol === 'https:' || (reverbHost !== null && env.VITE_REVERB_SCHEME === 'https');
-const reverbPort = (!reverbTls || reverbHost) && Number(env.VITE_REVERB_PORT) ? Number(env.VITE_REVERB_PORT) : reverbTls ? 443 : 8080;
-const reverbPath = reverbTls ? (env.VITE_WS_PATH ?? '/ws') : '';
+const reverbTls = window.location.protocol === 'https:' || (reverbHost !== null && env.VITE_REVERB_SCHEME !== 'http');
 const wsHost = reverbHost ?? window.location.hostname;
+const reverbPort = reverbTls ? 443 : Number(env.VITE_REVERB_PORT) || 8080;
+const reverbPath = reverbTls ? '/ws' : '';
 
 configureEcho({
     broadcaster: 'reverb',
@@ -29,7 +29,7 @@ configureEcho({
     wsPath: reverbPath,
     forceTLS: reverbTls,
     // both, always: pusher-js needs "ws" for wss connections too
-    enabledTransports: ['ws', 'wss'],
+    enabledTransports: ['wss', 'ws'],
 });
 
 // Console checks of the live updates (the browser's console, F12): where it connects, each change of the connection
