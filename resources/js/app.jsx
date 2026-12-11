@@ -19,8 +19,7 @@ const reverbScheme = import.meta.env.VITE_REVERB_SCHEME || window.location.proto
 const reverbTls = reverbScheme === 'https' || window.location.protocol === 'https:';
 const reverbPort = Number(import.meta.env.VITE_REVERB_PORT) || (reverbTls ? 443 : 8080);
 
-
-console.info(`[SAAT live] ${reverbTls ? 'wss' : 'ws'}://${import.meta.env.VITE_REVERB_HOST || window.location.hostname}:${reverbPort}${import.meta.env.VITE_WS_PATH || '/ws'}`);
+console.log(`[SAAT live] ${reverbTls ? 'wss' : 'ws'}://${import.meta.env.VITE_REVERB_HOST || window.location.hostname}:${reverbPort}${import.meta.env.VITE_WS_PATH || '/ws'}`);
 
 configureEcho({
     broadcaster: 'reverb',
