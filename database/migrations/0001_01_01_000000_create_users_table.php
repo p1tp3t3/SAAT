@@ -22,6 +22,9 @@ return new class extends Migration
             $table->boolean('activate')->default(true);
             // a staff account's colour: its activities on the calendar
             $table->string('color', 7)->nullable();
+            // set on the first sign-in: they checked their profile and chose their own password (account setup)
+            $table->boolean('already_updated_profile')->default(false);
+            $table->boolean('already_updated_password')->default(false);
             $table->rememberToken();
             $table->timestamps();
         });

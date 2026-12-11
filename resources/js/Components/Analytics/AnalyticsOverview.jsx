@@ -1,5 +1,5 @@
+import GroupRollingTable from '@/Components/Lists/GroupRollingTable';
 import LowestAttendanceTable from '@/Components/Lists/LowestAttendanceTable';
-import BarList from '@/Components/Charts/BarList';
 import TrendLine from '@/Components/Charts/TrendLine';
 import SectionCard from '@/Components/Cards/SectionCard';
 import StatCard from '@/Components/Cards/StatCard';
@@ -12,14 +12,27 @@ import { useState } from 'react';
 /** Brings a section of the page into view (from a stat card). */
 const scrollTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-const groupDetail = (row) => `${row.students} students · attended ${row.attended} of ${row.eligible}`;
+/** Each group's rolling average with its overall attendance rate (byYearLevel / byProgram, matched by label). */
+const withRate = (rolling, overall) => rolling.map((group) => ({ ...group, attendance_rate: overall.find((row) => row.label === group.label)?.attendance_rate ?? null }));
 
 /**
  * The body of an analytics page (Program Head and Activity Organizer, ProgramAttendanceService::analytics):
  * the totals, attendance per activity over time, by year level and by program, the rolling average analysis
- * and the students with the lowest attendance. studentHref(student) links to a student's analytics.
+ * and the students with the lowest attendance. studentHref(student) links to a student's analytics. showPrograms: false on
+ * the page of one program (its By Program table would be a single row).
  */
-export default function AnalyticsOverview({ summary, trend, byYearLevel, byProgram, needsAttention, analyses, studentHref }) {
+export default function AnalyticsOverview({
+    summary,
+    trend,
+    byYearLevel,
+    byProgram,
+    yearLevelRolling,
+    programRolling,
+    needsAttention,
+    analyses,
+    studentHref,
+    showPrograms = true,
+}) {
     const [showBelow, setShowBelow] = useState(false);
 
     return (
@@ -68,13 +81,9 @@ export default function AnalyticsOverview({ summary, trend, byYearLevel, byProgr
                 />
             </SectionCard>
 
-            <Box id="analytics-groups" sx={{ mt: 3, scrollMarginTop: 16, display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, 1fr)' } }}>
-                <SectionCard title="By Year Level" subtitle="Attendance rate of each year level">
-                    <BarList rows={byYearLevel.map((row) => ({ key: row.label, label: row.label, value: row.attendance_rate, detail: groupDetail(row) }))} />
-                </SectionCard>
-                <SectionCard title="By Program" subtitle="Attendance rate of each program">
-                    <BarList labelWidth={104} rows={byProgram.map((row) => ({ key: row.label, label: row.label, value: row.attendance_rate, detail: groupDetail(row) }))} />
-                </SectionCard>
+            <Box id="analytics-groups" sx={{ mt: 3, scrollMarginTop: 16, display: 'grid', gap: 3 }}>
+                <GroupRollingTable title="By Year Level" groupLabel="Year Level" list={withRate(yearLevelRolling, byYearLevel)} />
+                {showPrograms && <GroupRollingTable title="By Program" groupLabel="Program" list={withRate(programRolling, byProgram)} />}
             </Box>
 
             <Box id="analytics-lowest" sx={{ scrollMarginTop: 16 }} />

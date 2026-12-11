@@ -4,9 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Modules\Shared\StudentProfileController;
 use App\Http\Requests\Profile\ProfilePhotoRequest;
-use App\Models\Enrollment;
+use App\Http\Resources\Modules\Shared\MyProfileResource;
 use App\Models\User;
-use App\Support\Present;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -30,17 +29,7 @@ class ProfileController extends Controller
         return Inertia::render('Profile/Show', [
             // a student: their enrollments too (their check-ins are on the Attendance History page)
             'enrollments' => $student ? StudentProfileController::enrollmentHistory($user) : null,
-            'profile' => [
-                'name' => $user->name,
-                'email' => $user->email,
-                'avatar_url' => $user->avatarUrl(),
-                'id_number' => $user->id_number,
-                'contact_number' => $user->profile?->contact_number,
-                'program' => $user->program?->program_name,
-                'program_abbreviation' => $user->program?->abbreviation,
-                'year_level' => Enrollment::yearLevelLabel($user->currentEnrollment?->year_level),
-                'member_since' => Present::date($user->created_at, 'F d, Y'),
-            ],
+            'profile' => MyProfileResource::one($user),
         ]);
     }
 

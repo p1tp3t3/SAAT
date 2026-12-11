@@ -27,6 +27,9 @@ class StudentSeeder extends Seeder
 
     public const PASSWORD = 'Password123!';
 
+    /** Demo students already set up (student0028); every other one sets up their account on their first sign-in. */
+    public const SET_UP = [28];
+
     /** "2024-00012": the year the student entered (from their year level) and their number. */
     public const ID_NUMBER = '%d-%05d';
 
@@ -70,6 +73,9 @@ class StudentSeeder extends Seeder
                 'password' => $password,
                 'activate' => true,
                 'email_verified_at' => now(),
+                // the first sign-in's account setup: every demo student but SET_UP does it
+                'already_updated_profile' => in_array($number, self::SET_UP, true),
+                'already_updated_password' => in_array($number, self::SET_UP, true),
             ]);
             $user->profile()->create(['first_name' => $first, 'last_name' => $last]);
             $user->addRole('Participant');

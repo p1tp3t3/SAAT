@@ -35,9 +35,10 @@ function StatusCells({ row }) {
     );
 }
 
-/** A row being fixed: inputs for name and email, saved to the server which checks the whole file again. */
+/** A row being fixed: inputs for the ID number, name and email, saved to the server which checks the whole file again. */
 function EditingRow({ token, row, number, programs, yearLevels, onDone }) {
     const form = useForm({
+        id_number: row.id_number ?? '',
         first_name: row.first_name,
         middle_name: row.middle_name ?? '',
         last_name: row.last_name,
@@ -93,7 +94,8 @@ function EditingRow({ token, row, number, programs, yearLevels, onDone }) {
             <TableCell sx={{ ...numberCellSx, verticalAlign: 'top', pt: 2.5 }}>{number}</TableCell>
             <TableCell sx={{ verticalAlign: 'top', pt: 2.5, color: 'text.secondary' }}>{row.row}</TableCell>
             <FormBusy busy={form.processing}>
-                {field('first_name', 'First name', { isFocused: true })}
+                {field('id_number', 'ID number', { isFocused: true })}
+                {field('first_name', 'First name')}
                 {field('middle_name', 'Middle name')}
                 {field('last_name', 'Last name')}
                 {field('suffix', 'Suffix')}
@@ -171,6 +173,7 @@ export default function ImportPreviewTable({ token, programs = [], yearLevels = 
 
     const columns = [
         { key: 'row', label: 'Row' },
+        { key: 'id_number', label: 'ID Number' },
         { key: 'first_name', label: 'First Name' },
         { key: 'middle_name', label: 'Middle Name' },
         { key: 'last_name', label: 'Last Name' },
@@ -210,7 +213,7 @@ export default function ImportPreviewTable({ token, programs = [], yearLevels = 
                     <TableBody>
                         {list.length === 0 && (
                             <TableRow>
-                                <TableCell colSpan={13} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+                                <TableCell colSpan={14} align="center" sx={{ py: 5, color: 'text.secondary' }}>
                                     No rows match this filter.
                                 </TableCell>
                             </TableRow>
@@ -237,6 +240,7 @@ export default function ImportPreviewTable({ token, programs = [], yearLevels = 
                                     </TableCell>
                                     <TableCell sx={numberCellSx}>{index + 1}</TableCell>
                                     <TableCell sx={{ color: 'text.secondary' }}>{row.row}</TableCell>
+                                    <TableCell sx={{ whiteSpace: 'nowrap', color: row.id_number ? 'text.primary' : 'error.main' }}>{row.id_number || '—'}</TableCell>
                                     <TableCell sx={{ fontWeight: 500 }}>{row.first_name || '—'}</TableCell>
                                     <TableCell>{row.middle_name || '—'}</TableCell>
                                     <TableCell sx={{ fontWeight: 500 }}>{row.last_name || '—'}</TableCell>

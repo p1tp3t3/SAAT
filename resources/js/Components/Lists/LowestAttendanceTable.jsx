@@ -1,6 +1,6 @@
 import RowActions from '@/Components/Buttons/RowActions';
 import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
-import { pct } from '@/utils/format';
+import RollingAverage from '@/Components/Others/RollingAverage';
 
 /** The students with the lowest attendance. studentHref(student) links to a student's analytics. */
 export default function LowestAttendanceTable({ list, studentHref, ...props }) {
@@ -13,7 +13,7 @@ export default function LowestAttendanceTable({ list, studentHref, ...props }) {
                     label: 'Student',
                     render: (student) => <StackedCell primary={student.name} secondary={[student.program, student.year_level].filter(Boolean).join(' · ')} />,
                 },
-                { key: 'attendance_rate', label: 'Rate', render: (student) => pct(student.attendance_rate) },
+                { key: 'attendance_rate', label: 'Rate', render: (student) => <RollingAverage value={student.attendance_rate} /> },
                 { key: 'missed', label: 'Missed' },
                 {
                     key: 'actions',

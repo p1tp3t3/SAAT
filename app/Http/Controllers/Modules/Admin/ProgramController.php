@@ -4,16 +4,19 @@ namespace App\Http\Controllers\Modules\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Admin\ProgramRequest;
+use App\Http\Resources\Modules\Admin\ProgramDetailResource;
+use App\Http\Resources\Modules\Admin\ProgramHeadResource;
 use App\Http\Resources\Modules\Admin\ProgramListResource;
 use App\Http\Resources\Modules\Admin\ProgramStudentResource;
 use App\Http\Resources\Modules\Shared\ActivitySeriesResource;
 use App\Http\Resources\Modules\Shared\ProgramResource;
+use App\Http\Resources\Modules\Shared\RollingAverageResource;
 use App\Models\Activity;
 use App\Models\ActivitySchedule;
 use App\Models\Enrollment;
 use App\Models\Program;
 use App\Models\User;
-use App\Support\Present;
+use App\Services\ProgramAttendanceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -47,11 +50,11 @@ class ProgramController extends Controller
     }
 
     /** A program: its details, program head, students (by year level in the current semester) and activities. */
-    public function show(Program $program): Response
+    public function show(Program $program, ProgramAttendanceService $attendance): Response
     {
         $students = User::query()->withRole('Participant')->inProgram($program->id)->with('currentEnrollment')->orderByName()->get();
         // its program head (one per program; a program head can handle several programs)
-        $head = User::query()->whereHas('headedPrograms', fn ($programs) => $programs->whereKey($program->id))->with('headedPrograms')->first();
+        $head = User::query()->whereHas('headedPrograms', fn ($programs) => $programs->whereKey($program->id))->first();
         $activities = ActivitySchedule::query()->notArchived()->forPrograms([$program->id])->orderByStart('desc')->get();
         // each activity once, with only its schedules open to this program (its page lists them all)
         $series = Activity::query()->whereKey($activities->pluck('activity_id')->unique())->with('organizer')->get()
@@ -59,16 +62,11 @@ class ProgramController extends Controller
             ->sortByDesc(fn (Activity $item) => $item->schedules->max('start_date'))
             ->values();
         $byYear = $students->countBy(fn (User $student) => $student->currentEnrollment?->year_level ?? 0);
+        // Analytics tab: the same as a program head's analytics page, for this program only
+        $analytics = $attendance->analytics($attendance->students([$program->id]), $attendance->activities([$program->id]));
 
         return Inertia::render('Admin/Programs/Show', [
-            'program' => [
-                ...ProgramResource::one($program),
-                'archived' => $program->isArchived(),
-                'archived_on' => Present::date($program->archived_at),
-                'created_on' => Present::date($program->created_at),
-                'updated_on' => Present::date($program->updated_at),
-                'deletable' => $program->linkedRecordsCount() === 0,
-            ],
+            'program' => ProgramDetailResource::one($program),
             'stats' => [
                 'students' => $students->count(),
                 'activities' => ActivitySchedule::countActivities($activities),
@@ -80,14 +78,8 @@ class ProgramController extends Controller
             ],
             'students' => ProgramStudentResource::many($students),
             'activities' => ActivitySeriesResource::many($series),
-            'programHead' => $head ? [
-                'id' => $head->id,
-                'name' => $head->name,
-                'email' => $head->email,
-                // their profile, for administrators (the only ones who can open it)
-                'profile_url' => Gate::allows('viewAdmin') ? route('admin.users.show', $head) : null,
-                'programs' => $head->headedPrograms->map(fn (Program $headed) => ['id' => $headed->id, 'abbreviation' => $headed->abbreviation, 'program_name' => $headed->program_name])->values(),
-            ] : null,
+            'programHead' => ProgramHeadResource::one($head),
+            'analytics' => [...$analytics, 'analyses' => RollingAverageResource::many($analytics['analyses'])],
             'canManage' => Gate::allows('viewAdmin'),
         ]);
     }

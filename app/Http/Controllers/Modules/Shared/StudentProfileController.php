@@ -8,6 +8,8 @@ use App\Http\Resources\Modules\Admin\SemesterOptionResource;
 use App\Http\Resources\Modules\Shared\EnrollmentHistoryResource;
 use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\RollingAverageResource;
+use App\Http\Resources\Modules\Shared\StudentProfileResource;
+use App\Http\Resources\Modules\Shared\UserResource;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Enrollment;
@@ -40,23 +42,7 @@ class StudentProfileController extends Controller
 
         return Inertia::render('Shared/Students/Profile', [
             // About: who they are, and their program and year level in each semester
-            'student' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'first_name' => $user->profile?->first_name,
-                'middle_name' => $user->profile?->middle_name,
-                'last_name' => $user->profile?->last_name,
-                'suffix' => $user->profile?->suffix,
-                'email' => $user->email,
-                'id_number' => $user->id_number,
-                'contact_number' => $user->profile?->contact_number,
-                'avatar_url' => $user->avatarUrl(),
-                'active' => (bool) $user->activate,
-                'program' => $user->program?->abbreviation,
-                'program_name' => $user->program?->program_name,
-                'year_level' => Enrollment::yearLevelLabel($user->currentEnrollment?->year_level),
-                'joined' => Present::date($user->created_at, 'M d, Y'),
-            ],
+            'student' => StudentProfileResource::one($user),
             'enrollments' => self::enrollmentHistory($user),
             // Attendance Log: every check-in the student made (Time In / Time Out at an activity), newest first (every viewer)
             'attendanceLog' => AttendanceLog::forUser($user),
@@ -64,7 +50,7 @@ class StudentProfileController extends Controller
             'analytics' => self::seesAnalytics($viewer) ? $this->analytics($user, $stats, $analyses, $analytics) : null,
             // administrators add, change and remove the student's enrollments here
             'manageEnrollments' => $viewer->hasRole('Administrator') ? [
-                'user' => ['id' => $user->id, 'program_id' => $user->program_id],
+                'user' => UserResource::one($user, false),
                 'list' => EnrollmentResource::many($user->enrollments),
                 'semesters' => SemesterOptionResource::many(Semester::query()->with('schoolYear')->get()->sortByDesc(fn (Semester $semester) => $semester->start_date)),
                 'programs' => ProgramResource::many(Program::notArchived()->orderBy('abbreviation')->get()),

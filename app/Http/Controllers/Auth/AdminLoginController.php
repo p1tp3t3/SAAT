@@ -6,8 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Support\AdminLogin;
 use App\Support\Maintenance;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -31,21 +29,14 @@ class AdminLoginController extends Controller
         ]);
     }
 
-    public function store(LoginRequest $request, string $password): RedirectResponse|JsonResponse
+    public function store(LoginRequest $request, string $password): Response
     {
         $this->ensureOpen($password);
 
         $request->authenticate(administrators: true);
         $request->session()->regenerate();
 
-        if ($request->expectsJson()) {
-            return response()->json([
-                'message' => 'Signed in successfully. Welcome back, '.$request->user()->name.'!',
-                'redirect' => $request->session()->pull('url.intended', route('dashboard')),
-            ]);
-        }
-
-        return redirect()->intended(route('dashboard', absolute: false));
+        return $this->create($password)->with('signedIn', AuthenticatedSessionController::signedIn($request));
     }
 
     /** Open only during maintenance, and with the right key: otherwise a 404. */

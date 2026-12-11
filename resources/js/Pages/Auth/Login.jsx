@@ -2,8 +2,7 @@ import PageMeta from '@/Components/Others/PageMeta';
 import FormBusy, { useFormBusy } from '@/Components/Forms/FormBusy';
 import Checkbox from '@/Components/Inputs/Checkbox';
 import { useNotice } from '@/Providers/NoticeProvider';
-import { authService } from '@/Services/Auth/AuthService';
-import { Link, router, useForm } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import Button from '@mui/material/Button';
 import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
@@ -27,9 +26,10 @@ const autofill = keyframes`from { opacity: 1; } to { opacity: 1; }`;
 /**
  * A formal, form-on-paper field: an icon and a single rule to write on. The label rests on the line like a
  * placeholder and moves up (small, uppercase) once the field is focused or filled. The rule turns navy
- * (and thicker) while focused, and red with the message below on an error.
+ * (and thicker) while focused, and red with the message below on an error. The placeholder shows once the label
+ * has moved up (focused and still empty).
  */
-function LineField({ id, label, error, icon: FieldIcon, end, value, onFocus, onBlur, ...props }) {
+function LineField({ id, label, placeholder, error, icon: FieldIcon, end, value, onFocus, onBlur, ...props }) {
     const busy = useFormBusy();
     const [focused, setFocused] = useState(false);
     const [autofilled, setAutofilled] = useState(false);
@@ -65,6 +65,7 @@ function LineField({ id, label, error, icon: FieldIcon, end, value, onFocus, onB
                     required
                     disabled={busy}
                     value={value}
+                    placeholder={raised ? placeholder : undefined}
                     startAdornment={
                         FieldIcon && (
                             <Box component="span" sx={{ display: 'flex', mr: 1.5, color: tone, transition: 'color 0.2s' }}>
@@ -98,6 +99,7 @@ function LineField({ id, label, error, icon: FieldIcon, end, value, onFocus, onB
                         '&:hover:not(.Mui-disabled)': { borderColor: error ? 'error.main' : '#94a3b8' },
                         '&.Mui-focused': { borderColor: error ? 'error.main' : NAVY, boxShadow: (theme) => `0 1px 0 ${error ? theme.palette.error.main : NAVY}` },
                         '& input': { p: 0, fontSize: '1rem' },
+                        '& input::placeholder': { color: '#94a3b8', opacity: 1 },
                         '& input:-webkit-autofill': { animation: `${autofill} 1ms` },
                         // Edge's own show-password eye (the form has its own)
                         '& input::-ms-reveal, & input::-ms-clear': { display: 'none' },
@@ -113,15 +115,19 @@ function LineField({ id, label, error, icon: FieldIcon, end, value, onFocus, onB
     );
 }
 
-/** The sign-in page; adminKey: the administrators' own (/admin/login/{key}), where only they sign in. */
-export default function Login({ status, canResetPassword, adminKey = null }) {
-    const { data, setData, errors, setError, clearErrors, reset } = useForm({
+/**
+ * The sign-in page; adminKey: the administrators' own (/admin/login/{key}), where only they sign in.
+ * signedIn: after a successful sign-in, { message, redirect }: the message shows first, then the page opens.
+ */
+export default function Login({ status, canResetPassword, adminKey = null, signedIn = null }) {
+    const { data, setData, errors, post, processing, reset } = useForm({
         email: '',
         password: '',
         remember: false,
     });
     const notify = useNotice();
-    const [processing, setProcessing] = useState(false);
+    // a route limit (too many sign-in requests) comes back as an error notice
+    const tooMany = usePage().props.flash?.error;
     const [showPassword, setShowPassword] = useState(false);
     // locked out (too many failed attempts): the seconds left, counted down; the button waits until then
     const [lockedFor, setLockedFor] = useState(0);
@@ -134,24 +140,23 @@ export default function Login({ status, canResetPassword, adminKey = null }) {
         return () => clearTimeout(timer);
     }, [lockedFor]);
 
-    // signs in through AuthService (an API call): on success, a green "Signed in" message first, then the dashboard
-    const submit = async (event) => {
-        event.preventDefault();
-        setProcessing(true);
-        clearErrors();
-        try {
-            const result = await authService.login(data, adminKey);
-            notify(result.message, 'success', { position: 'top-right' });
-            setTimeout(() => router.visit(result.redirect), SUCCESS_DELAY_MS);
-        } catch (error) {
-            setProcessing(false);
-            reset('password');
-            if (error.status === 429) {
-                setLockedFor(Number(error.data?.retry_after) || Number(error.data?.headers?.['retry-after']) || 60);
-            }
-            const fieldErrors = Object.fromEntries(Object.entries(error.errors ?? {}).map(([field, messages]) => [field, Array.isArray(messages) ? messages[0] : messages]));
-            setError(Object.keys(fieldErrors).length ? fieldErrors : { email: error.message || 'Sign-in failed. Please try again.' });
+    useEffect(() => {
+        if (!signedIn) {
+            return undefined;
         }
+        notify(signedIn.message, 'success', { position: 'top-right' });
+        const timer = setTimeout(() => router.visit(signedIn.redirect), SUCCESS_DELAY_MS);
+        return () => clearTimeout(timer);
+    }, [signedIn]);
+
+    // signs in (an Inertia form): on success the page comes back with signedIn (the message, then the dashboard);
+    // a refused sign-in comes back with its message under the field (and, when locked, the seconds to wait)
+    const submit = (event) => {
+        event.preventDefault();
+        post(adminKey ? route('admin.login.store', { password: adminKey }) : route('login.store'), {
+            onError: (refused) => refused.retry_after && setLockedFor(Number(refused.retry_after)),
+            onFinish: () => reset('password'),
+        });
     };
 
     return (
@@ -174,23 +179,25 @@ export default function Login({ status, canResetPassword, adminKey = null }) {
             )}
 
             <Box component="form" onSubmit={submit} noValidate>
-                <FormBusy busy={processing}>
+                <FormBusy busy={processing || Boolean(signedIn)}>
                     <Stack spacing={{ xs: 2.5, md: 3.5 }}>
                         <LineField
                             id="email"
                             type="email"
                             label="School Email"
+                            placeholder="Enter your school email"
                             icon={Mail}
                             value={data.email}
                             autoFocus
                             autoComplete="username"
-                            error={errors.email}
+                            error={errors.email || tooMany}
                             onChange={(event) => setData('email', event.target.value)}
                         />
                         <LineField
                             id="password"
                             type={showPassword ? 'text' : 'password'}
                             label="Password"
+                            placeholder="Enter your password"
                             icon={Lock}
                             value={data.password}
                             autoComplete="current-password"
@@ -244,8 +251,8 @@ export default function Login({ status, canResetPassword, adminKey = null }) {
                         <Button
                             type="submit"
                             variant="contained"
-                            disabled={processing || lockedFor > 0}
-                            endIcon={!processing && !lockedFor && <ArrowRight size={18} />}
+                            disabled={processing || Boolean(signedIn) || lockedFor > 0}
+                            endIcon={!processing && !signedIn && !lockedFor && <ArrowRight size={18} />}
                             sx={{
                                 py: 1.5,
                                 borderRadius: '4px',
@@ -262,7 +269,7 @@ export default function Login({ status, canResetPassword, adminKey = null }) {
                         >
                             <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1.5 }}>
                                 <LogIn size={18} strokeWidth={1.75} aria-hidden="true" />
-                                {processing
+                                {processing || signedIn
                                     ? 'Signing in...'
                                     : lockedFor > 0
                                       ? `Try again in ${lockedFor >= 60 ? `${Math.floor(lockedFor / 60)}:${String(lockedFor % 60).padStart(2, '0')}` : `${lockedFor}s`}`

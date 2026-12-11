@@ -144,7 +144,8 @@ it("opens the administrators' sign-in page only during maintenance, with its has
     // only administrators sign in there
     $this->post('/admin/login/secret-key-123', ['email' => $this->participant->email, 'password' => 'Password123!'])->assertSessionHasErrors('email');
     $this->assertGuest();
-    $this->postJson('/admin/login/secret-key-123', ['email' => $this->admin->email, 'password' => 'Password123!'])->assertOk()->assertJsonPath('redirect', route('dashboard'));
+    $this->post('/admin/login/secret-key-123', ['email' => $this->admin->email, 'password' => 'Password123!'])
+        ->assertInertia(fn (Assert $page) => $page->component('Auth/Login')->where('signedIn.redirect', route('dashboard', absolute: false)));
     $this->assertAuthenticatedAs($this->admin);
 
     // maintenance over: closed again

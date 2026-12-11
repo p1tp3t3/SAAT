@@ -165,11 +165,13 @@ it('answers invalid scans with JSON errors', function () {
 it('previews an import, then creates only the selected users on commit', function () {
     $this->travelTo('2026-10-01 09:00'); // inside the seeded 1st semester of SY 2026-2027
     $program = $this->program->abbreviation;
-    $csv = "Firstname,Middlename,Lastname,Suffix,email,Program,Year Level\n"
-        ."Juan,Santos,Dela Cruz,Jr.,juan@example.com,{$program},3rd Year\n"
-        ."Maria,,Santos,,maria@example.com,{$program},2\n"
-        ."Pedro,,Reyes,,admin@campustrack.test,{$program},1\n"
-        .",,Nameless,,not-an-email,NOPE,9\n";
+    $csv = "ID Number,Firstname,Middlename,Lastname,Suffix,email,Program,Year Level\n"
+        ."2026-00101,Juan,Santos,Dela Cruz,Jr.,juan@example.com,{$program},3rd Year\n"
+        ."2026-00102,Maria,,Santos,,maria@example.com,{$program},2\n"
+        ."2026-00103,Pedro,,Reyes,,admin@campustrack.test,{$program},1\n"
+        .",,,Nameless,,not-an-email,NOPE,9\n"
+        // an ID number an account already has
+        ."EMP-0001,Rita,,Cruz,,rita@example.com,{$program},1\n";
     $file = UploadedFile::fake()->createWithContent('users.csv', $csv);
 
     $response = $this->actingAs($this->admin)
@@ -182,15 +184,17 @@ it('previews an import, then creates only the selected users on commit', functio
     $this->actingAs($this->admin)->get(route('admin.users.import.preview', $token))
         ->assertInertia(fn (Assert $page) => $page
             ->component('Admin/Users/ImportPreview')
-            ->has('rows', 4)
+            ->has('rows', 5)
             ->where('counts.ready', 2)
-            ->where('counts.duplicate', 1)
+            ->where('counts.duplicate', 2)
+            ->where('rows.0.id_number', '2026-00101')
+            ->where('rows.4.reason', 'ID number is already registered.')
             ->where('counts.invalid', 1)
             ->where('rows.2.reason', 'Email is already registered.')
             ->where('rows.0.program', $program)
             ->where('rows.0.year_level', 3)
             // an unknown program and a year level out of 1-4 make a row invalid
-            ->where('rows.3.reason', fn (string $reason) => str_contains($reason, 'Program "NOPE" does not exist.') && str_contains($reason, 'The year level must be 1, 2, 3 or 4.')));
+            ->where('rows.3.reason', fn (string $reason) => str_contains($reason, 'The ID number field is required.') && str_contains($reason, 'Program "NOPE" does not exist.') && str_contains($reason, 'The year level must be 1, 2, 3 or 4.')));
 
     // another administrator cannot see or commit someone else's upload
     $otherAdmin = User::factory()->admin()->create();
@@ -219,7 +223,7 @@ it('previews an import, then creates only the selected users on commit', functio
     $this->actingAs($this->admin)->get(route('admin.users.import.finish', $batchId))
         ->assertRedirect(route('admin.users.index'))
         ->assertSessionHas('import_summary.imported', 1)
-        ->assertSessionHas('import_summary.failed', 2);
+        ->assertSessionHas('import_summary.failed', 3);
 
     $juan = User::where('email', 'juan@example.com')->firstOrFail();
     expect($juan->hasRole('Participant'))->toBeTrue()
@@ -228,6 +232,7 @@ it('previews an import, then creates only the selected users on commit', functio
         ->and($juan->profile->middle_name)->toBe('Santos')
         ->and($juan->profile->suffix)->toBe('Jr.')
         ->and($juan->name)->toBe('Juan Santos Dela Cruz Jr.')
+        ->and($juan->id_number)->toBe('2026-00101')
         // the row's own year level
         ->and($juan->currentEnrollment?->year_level)->toBe(3)
         ->and(User::where('email', 'maria@example.com')->exists())->toBeFalse();
@@ -237,7 +242,7 @@ it('previews an import, then creates only the selected users on commit', functio
 });
 
 it('cancels a previewed import without creating users', function () {
-    $file = UploadedFile::fake()->createWithContent('users.csv', "Firstname,Middlename,Lastname,Suffix,email,Program,Year Level\nAna,,Lim,,ana.lim@example.com,{$this->program->abbreviation},1\n");
+    $file = UploadedFile::fake()->createWithContent('users.csv', "ID Number,Firstname,Middlename,Lastname,Suffix,email,Program,Year Level\n2026-00201,Ana,,Lim,,ana.lim@example.com,{$this->program->abbreviation},1\n");
 
     $token = Str::afterLast($this->actingAs($this->admin)
         ->post(route('admin.users.import'), ['import_file' => $file, 'guidelines_accepted' => true])
@@ -253,9 +258,9 @@ it('cancels a previewed import without creating users', function () {
 
 it('edits rows during the import review and checks them again', function () {
     $program = $this->program->abbreviation;
-    $csv = "Firstname,Middlename,Lastname,Suffix,email,Program,Year Level\n"
-        ."Juan,,Dela Cruz,,juan@example.com,{$program},1\n"
-        .",,Missing,,bad-email,{$program},1\n";
+    $csv = "ID Number,Firstname,Middlename,Lastname,Suffix,email,Program,Year Level\n"
+        ."2026-00301,Juan,,Dela Cruz,,juan@example.com,{$program},1\n"
+        ."2026-00302,,,Missing,,bad-email,{$program},1\n";
     $file = UploadedFile::fake()->createWithContent('users.csv', $csv);
     $token = Str::afterLast($this->actingAs($this->admin)
         ->post(route('admin.users.import'), ['import_file' => $file, 'guidelines_accepted' => true])
@@ -263,12 +268,12 @@ it('edits rows during the import review and checks them again', function () {
 
     // the edit itself is validated
     $this->actingAs($this->admin)
-        ->patch(route('admin.users.import.rows.update', [$token, 3]), ['first_name' => '', 'last_name' => 'Missing', 'email' => 'nope', 'program' => 'NOPE', 'year_level' => 7])
-        ->assertSessionHasErrors(['first_name', 'email', 'program', 'year_level']);
+        ->patch(route('admin.users.import.rows.update', [$token, 3]), ['id_number' => '', 'first_name' => '', 'last_name' => 'Missing', 'email' => 'nope', 'program' => 'NOPE', 'year_level' => 7])
+        ->assertSessionHasErrors(['id_number', 'first_name', 'email', 'program', 'year_level']);
 
     // fixing the invalid row makes it ready (email is normalised)
     $this->actingAs($this->admin)
-        ->patch(route('admin.users.import.rows.update', [$token, 3]), ['first_name' => ' Rosa ', 'last_name' => 'Lopez', 'email' => 'Rosa.Lopez@Example.com', 'program' => strtolower($program), 'year_level' => 4])
+        ->patch(route('admin.users.import.rows.update', [$token, 3]), ['id_number' => ' 2026-00302 ', 'first_name' => ' Rosa ', 'last_name' => 'Lopez', 'email' => 'Rosa.Lopez@Example.com', 'program' => strtolower($program), 'year_level' => 4])
         ->assertRedirect(route('admin.users.import.preview', $token));
 
     $this->actingAs($this->admin)->get(route('admin.users.import.preview', $token))
@@ -280,19 +285,20 @@ it('edits rows during the import review and checks them again', function () {
 
     // changing an email to one already registered marks it as a duplicate
     $this->actingAs($this->admin)
-        ->patch(route('admin.users.import.rows.update', [$token, 2]), ['first_name' => 'Juan', 'last_name' => 'Dela Cruz', 'email' => 'admin@campustrack.test', 'program' => $program, 'year_level' => 1]);
+        ->patch(route('admin.users.import.rows.update', [$token, 2]), ['id_number' => '2026-00301', 'first_name' => 'Juan', 'last_name' => 'Dela Cruz', 'email' => 'admin@campustrack.test', 'program' => $program, 'year_level' => 1]);
 
     $this->actingAs($this->admin)->get(route('admin.users.import.preview', $token))
         ->assertInertia(fn (Assert $page) => $page->where('counts.ready', 1)->where('rows.0.status', 'duplicate'));
 
     // unknown rows are not found
     $this->actingAs($this->admin)
-        ->patch(route('admin.users.import.rows.update', [$token, 99]), ['first_name' => 'A', 'last_name' => 'B', 'email' => 'a@b.com', 'program' => $program, 'year_level' => 1])
+        ->patch(route('admin.users.import.rows.update', [$token, 99]), ['id_number' => 'X-1', 'first_name' => 'A', 'last_name' => 'B', 'email' => 'a@b.com', 'program' => $program, 'year_level' => 1])
         ->assertNotFound();
 
     // the edited values are what gets created
     $this->actingAs($this->admin)->post(route('admin.users.import.commit', $token), ['rows' => [3]])->assertRedirect();
     $rosa = User::where('email', 'rosa.lopez@example.com')->first();
     expect($rosa?->profile->first_name)->toBe('Rosa')
+        ->and($rosa->id_number)->toBe('2026-00302')
         ->and($rosa->currentEnrollment?->year_level)->toBe(4);
 });

@@ -10,8 +10,9 @@ const ROW = 34;
  * Horizontal bars of one measure, 0-100 % (e.g. attendance rate by year level), drawn with react-chartjs-2.
  * One hue; the value is written at the end of each bar; hovering a bar shows its detail.
  * rows: [{ key, label, value (0-100 or null), detail }]; labelWidth: width of the label column in px.
+ * A bar below the threshold (the 75% attendance alert) is red.
  */
-export default function BarList({ rows, valueLabel = 'Attendance rate', empty = 'No data yet.', labelWidth = 84 }) {
+export default function BarList({ rows, valueLabel = 'Attendance rate', empty = 'No data yet.', labelWidth = 84, threshold = 75 }) {
     const colors = useChartTheme();
 
     if (!rows.length) {
@@ -27,7 +28,7 @@ export default function BarList({ rows, valueLabel = 'Attendance rate', empty = 
         datasets: [
             {
                 data: rows.map((row) => (row.value === null ? null : Math.max(0, Math.min(100, row.value)))),
-                backgroundColor: colors.primary,
+                backgroundColor: rows.map((row) => (row.value !== null && row.value < threshold ? colors.error : colors.primary)),
                 // rounded at the data end, square at the baseline
                 borderRadius: { topLeft: 0, bottomLeft: 0, topRight: 4, bottomRight: 4 },
                 borderSkipped: false,

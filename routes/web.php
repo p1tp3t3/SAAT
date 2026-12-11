@@ -46,14 +46,16 @@ Route::middleware('signed')->prefix('kiosk/{activity}')->name('kiosk.')->group(f
     Route::get('photos/{attendance}/{type?}', [KioskController::class, 'photo'])->whereIn('type', ['in', 'out'])->name('photo');
 });
 
+// one's own profile picture (API): students on My Profile, and every new account on the account setup page
+Route::middleware('auth')->prefix('profile/photo')->name('profile.photo.')->group(function () {
+    Route::post('/', [ProfileController::class, 'updatePhoto'])->name('update');
+    Route::delete('/', [ProfileController::class, 'destroyPhoto'])->name('destroy');
+});
+
 // Participant pages
 Route::middleware(['auth', 'role:Participant'])->group(function () {
-    // the profile: a view of the student's details; only the profile picture is changed (API)
-    Route::prefix('profile')->name('profile.')->group(function () {
-        Route::get('/', [ProfileController::class, 'show'])->name('show');
-        Route::post('photo', [ProfileController::class, 'updatePhoto'])->name('photo.update');
-        Route::delete('photo', [ProfileController::class, 'destroyPhoto'])->name('photo.destroy');
-    });
+    // the profile: a view of the student's details; only the profile picture is changed (above)
+    Route::get('profile', [ProfileController::class, 'show'])->name('profile.show');
 
     Route::prefix('participant')->name('participant.')->group(function () {
         Route::redirect('/', '/dashboard')->name('home');

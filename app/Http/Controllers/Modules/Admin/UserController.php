@@ -12,6 +12,7 @@ use App\Http\Requests\Modules\Admin\UpdateUserActiveRequest;
 use App\Http\Requests\Modules\Admin\UpdateUserRequest;
 use App\Http\Requests\Modules\Admin\UserIndexRequest;
 use App\Http\Resources\Modules\Admin\EnrollmentResource;
+use App\Http\Resources\Modules\Admin\HeadedProgramResource;
 use App\Http\Resources\Modules\Admin\OrganizedActivityResource;
 use App\Http\Resources\Modules\Admin\SemesterOptionResource;
 use App\Http\Resources\Modules\Admin\UserDetailResource;
@@ -123,12 +124,7 @@ class UserController extends Controller
             'yearLevels' => collect(Enrollment::YEAR_LEVELS)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
             'attendancesCount' => $user->attendances()->count(),
             // a program head's programs, each linking to its page
-            'headedPrograms' => $user->headedPrograms->map(fn (Program $program) => [
-                'id' => $program->id,
-                'abbreviation' => $program->abbreviation,
-                'program_name' => $program->program_name,
-                'url' => route('admin.programs.show', $program),
-            ])->values(),
+            'headedPrograms' => HeadedProgramResource::many($user->headedPrograms),
             'roles' => $this->roleOptions(),
             'programs' => $this->programOptions(),
         ]);
@@ -257,9 +253,9 @@ class UserController extends Controller
         $rows = [
             UserImportService::HEADERS,
             // middle name and suffix may be left blank
-            ['Juan', 'Santos', 'Dela Cruz', 'Jr.', 'juan.delacruz@example.com', $program(0), 1],
-            ['Maria', 'Lopez', 'Santos', '', 'maria.santos@example.com', $program(1), 2],
-            ['Pedro', '', 'Reyes', 'III', 'pedro.reyes@example.com', $program(2), 3],
+            ['2026-00101', 'Juan', 'Santos', 'Dela Cruz', 'Jr.', 'juan.delacruz@example.com', $program(0), 1],
+            ['2025-00102', 'Maria', 'Lopez', 'Santos', '', 'maria.santos@example.com', $program(1), 2],
+            ['2024-00103', 'Pedro', '', 'Reyes', 'III', 'pedro.reyes@example.com', $program(2), 3],
         ];
 
         if ($format === 'csv') {

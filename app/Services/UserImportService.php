@@ -19,24 +19,28 @@ use Throwable;
 
 class UserImportService
 {
-    private const DEFAULT_PASSWORD = 'campustrack123!';
+    private const DEFAULT_PASSWORD = 'saat123!';
 
     /**
-     * The file's header row: the name in parts (middle name and suffix may be left blank), then each user's own
-     * program (its abbreviation) and year level (1-4).
+     * The file's header row: the student's ID number, the name in parts (middle name and suffix may be left blank),
+     * then each user's own program (its abbreviation) and year level (1-4).
      */
-    public const HEADERS = ['Firstname', 'Middlename', 'Lastname', 'Suffix', 'email', 'Program', 'Year Level'];
+    public const HEADERS = ['ID Number', 'Firstname', 'Middlename', 'Lastname', 'Suffix', 'email', 'Program', 'Year Level'];
+
+    /** The spreadsheet columns read (one per header: A to H). */
+    private const COLUMNS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
     /**
      * Step 1: read the file and check every row without saving anything.
      * Each row comes back with a status: ready, invalid or duplicate (and the reasons).
      *
-     * @return array<int, array{row: int, first_name: string, middle_name: string, last_name: string, suffix: string, email: string, program: string, program_id: ?int, year_level: int|string, status: string, reason: ?string}>
+     * @return array<int, array{row: int, id_number: string, first_name: string, middle_name: string, last_name: string, suffix: string, email: string, program: string, program_id: ?int, year_level: int|string, status: string, reason: ?string}>
      */
     public function preview(UploadedFile $file): array
     {
         return $this->check(array_map(fn (array $row): array => [
             'row' => $row['row'],
+            'id_number' => $row['ID Number'],
             'first_name' => $row['Firstname'],
             'middle_name' => $row['Middlename'],
             'last_name' => $row['Lastname'],
@@ -49,15 +53,16 @@ class UserImportService
 
     /**
      * Change one previewed row (fixed during review) and check every row again,
-     * since an edited email can create or clear a duplicate elsewhere in the file.
+     * since an edited email or ID number can create or clear a duplicate elsewhere in the file.
      *
-     * @param  array{first_name: string, middle_name: ?string, last_name: string, suffix: ?string, email: string, program: string, year_level: int|string}  $values
+     * @param  array{id_number: string, first_name: string, middle_name: ?string, last_name: string, suffix: ?string, email: string, program: string, year_level: int|string}  $values
      */
     public function updateRow(array $previewRows, int $rowNumber, array $values): array
     {
         return $this->check(array_map(fn (array $row): array => (int) $row['row'] === $rowNumber
             ? [
                 'row' => $row['row'],
+                'id_number' => $values['id_number'],
                 'first_name' => $values['first_name'],
                 'middle_name' => $values['middle_name'] ?? '',
                 'last_name' => $values['last_name'],
@@ -90,6 +95,7 @@ class UserImportService
 
             return [
                 'row' => (int) $row['row'],
+                'id_number' => trim((string) ($row['id_number'] ?? '')),
                 'first_name' => trim((string) ($row['first_name'] ?? '')),
                 'middle_name' => trim((string) ($row['middle_name'] ?? '')),
                 'last_name' => trim((string) ($row['last_name'] ?? '')),
@@ -109,14 +115,23 @@ class UserImportService
             ->map(fn (string $email) => strtolower($email))
             ->flip();
 
-        return array_map(function (array $row) use ($emailCounts, $existing): array {
+        // ID numbers: each once in the file, and not on an account already (compared ignoring case)
+        $idCounts = array_count_values(array_filter(array_map('strtoupper', array_column($normalised, 'id_number')), fn (string $id) => $id !== ''));
+        $existingIds = User::query()
+            ->whereIn(DB::raw('UPPER(id_number)'), array_keys($idCounts))
+            ->pluck('id_number')
+            ->map(fn (string $id) => strtoupper($id))
+            ->flip();
+
+        return array_map(function (array $row) use ($emailCounts, $existing, $idCounts, $existingIds): array {
             $messages = Validator::make($row, [
+                'id_number' => ['required', 'string', 'max:64'],
                 'first_name' => ['required', 'string', 'max:100'],
                 'middle_name' => ['nullable', 'string', 'max:100'],
                 'last_name' => ['required', 'string', 'max:100'],
                 'suffix' => ['nullable', 'string', 'max:20'],
                 'email' => ['required', 'string', 'email', 'max:255'],
-            ], [], ['first_name' => 'first name', 'middle_name' => 'middle name', 'last_name' => 'last name'])->errors()->all();
+            ], [], ['id_number' => 'ID number', 'first_name' => 'first name', 'middle_name' => 'middle name', 'last_name' => 'last name'])->errors()->all();
 
             if ($row['program'] === '') {
                 $messages[] = 'The program is required.';
@@ -134,6 +149,15 @@ class UserImportService
                 $status = 'duplicate';
             } elseif ($row['email'] !== '' && $existing->has($row['email'])) {
                 $messages[] = 'Email is already registered.';
+                $status = 'duplicate';
+            }
+
+            $id = strtoupper($row['id_number']);
+            if ($id !== '' && ($idCounts[$id] ?? 0) > 1) {
+                $messages[] = 'ID number is duplicated in the uploaded file.';
+                $status = 'duplicate';
+            } elseif ($id !== '' && $existingIds->has($id)) {
+                $messages[] = 'ID number is already registered.';
                 $status = 'duplicate';
             }
 
@@ -207,6 +231,7 @@ class UserImportService
             DB::transaction(function () use ($row, $programId, $participantRole, $yearLevel): void {
                 $user = User::create([
                     'email' => $row['email'],
+                    'id_number' => $row['id_number'],
                     'password' => Hash::make(self::DEFAULT_PASSWORD),
                 ]);
 
@@ -220,6 +245,9 @@ class UserImportService
         } catch (QueryException $exception) {
             if (User::whereRaw('LOWER(email) = ?', [$row['email']])->exists()) {
                 return ['error' => $this->formatError($row, $row['email'], ['Email is already registered.']), 'duplicate' => true];
+            }
+            if (User::whereRaw('UPPER(id_number) = ?', [strtoupper($row['id_number'])])->exists()) {
+                return ['error' => $this->formatError($row, $row['email'], ['ID number is already registered.']), 'duplicate' => true];
             }
 
             Log::error('Bulk user import failed while saving a row.', [
@@ -270,22 +298,23 @@ class UserImportService
 
             $sheet = $sheets[0];
             if (($sheet['totalColumns'] ?? 0) !== count(self::HEADERS)) {
-                throw new InvalidArgumentException('The file must contain exactly seven columns: '.implode(', ', self::HEADERS).'.');
+                throw new InvalidArgumentException('The file must contain exactly '.count(self::HEADERS).' columns: '.implode(', ', self::HEADERS).'.');
             }
 
             $reader->setLoadSheetsOnly($sheet['worksheetName']);
-            // only the seven columns are read; there is no row limit
+            // only the template's columns are read; there is no row limit
             $reader->setReadFilter(new class implements IReadFilter
             {
                 public function readCell(string $columnAddress, int $row, string $worksheetName = ''): bool
                 {
-                    return in_array($columnAddress, ['A', 'B', 'C', 'D', 'E', 'F', 'G'], true);
+                    return in_array($columnAddress, UserImportService::readColumns(), true);
                 }
             });
 
             $spreadsheet = $reader->load($file->getRealPath());
             $worksheet = $spreadsheet->getActiveSheet();
-            $headers = $worksheet->rangeToArray('A1:G1', null, true, false)[0] ?? [];
+            $last = self::COLUMNS[count(self::COLUMNS) - 1];
+            $headers = $worksheet->rangeToArray("A1:{$last}1", null, true, false)[0] ?? [];
             $headers = array_map(static function ($header): string {
                 $value = trim((string) $header);
 
@@ -298,7 +327,7 @@ class UserImportService
 
             $rows = [];
             for ($rowNumber = 2; $rowNumber <= $worksheet->getHighestDataRow(); $rowNumber++) {
-                $values = $worksheet->rangeToArray("A{$rowNumber}:G{$rowNumber}", null, true, false)[0] ?? [];
+                $values = $worksheet->rangeToArray("A{$rowNumber}:{$last}{$rowNumber}", null, true, false)[0] ?? [];
                 $values = array_pad($values, count(self::HEADERS), null);
 
                 if (count(array_filter($values, static fn ($value): bool => trim((string) $value) !== '')) === 0) {
@@ -320,6 +349,12 @@ class UserImportService
 
             throw new InvalidArgumentException('The uploaded file could not be read. Check that it is a valid CSV, XLS, or XLSX file.');
         }
+    }
+
+    /** The spreadsheet columns read (the read filter, an anonymous class, asks for them). */
+    public static function readColumns(): array
+    {
+        return self::COLUMNS;
     }
 
     private function formatError(array $row, string $email, array $messages): array

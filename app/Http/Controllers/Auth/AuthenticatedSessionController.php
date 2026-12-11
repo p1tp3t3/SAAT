@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -28,21 +27,23 @@ class AuthenticatedSessionController extends Controller
     /**
      * Handle an incoming authentication request.
      */
-    public function store(LoginRequest $request): RedirectResponse|JsonResponse
+    public function store(LoginRequest $request): Response
     {
         $request->authenticate();
 
         $request->session()->regenerate();
 
-        // the sign-in page (AuthService.login): shows "Signed in" first, then goes where this says
-        if ($request->expectsJson()) {
-            return response()->json([
-                'message' => 'Signed in successfully. Welcome back, '.$request->user()->name.'!',
-                'redirect' => $request->session()->pull('url.intended', route('dashboard')),
-            ]);
-        }
+        // the sign-in page (an Inertia form) shows the "Signed in" message first, then opens where signedIn says
+        return $this->create()->with('signedIn', self::signedIn($request));
+    }
 
-        return redirect()->intended(route('dashboard', absolute: false));
+    /** After a sign-in: the message to show, and where to go next (the page asked for, or the dashboard). */
+    public static function signedIn(Request $request): array
+    {
+        return [
+            'message' => 'Signed in successfully. Welcome back, '.$request->user()->name.'!',
+            'redirect' => $request->session()->pull('url.intended', route('dashboard', absolute: false)),
+        ];
     }
 
     /**

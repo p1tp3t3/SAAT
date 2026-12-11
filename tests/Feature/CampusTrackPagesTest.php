@@ -2,6 +2,7 @@
 
 use App\Events\AttendanceEvent;
 use App\Events\NotificationEvent;
+use App\Jobs\ProcessQRAttendanceJob;
 use App\Jobs\UpdateStudentEnrollmentJob;
 use App\Models\Activity;
 use App\Models\ActivityLog as LogEntry;
@@ -28,6 +29,7 @@ use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -1636,7 +1638,7 @@ it('turns user accounts on and off with a switch, and hides the signed-in admin 
     // on again: signs in
     $this->actingAs($this->admin)->patchJson(route('admin.users.active', $this->participant), ['active' => true])->assertOk()->assertJson(['activate' => true]);
     auth()->logout();
-    $this->post(route('login'), ['email' => $this->participant->email, 'password' => 'Password123!'])->assertRedirect();
+    $this->post(route('login'), ['email' => $this->participant->email, 'password' => 'Password123!'])->assertSessionHasNoErrors();
     $this->assertAuthenticatedAs($this->participant);
 
     // not one's own account, not by non-administrators, and the value must be a yes / no
@@ -1906,4 +1908,78 @@ it('lists the days the cards of a student count', function () {
     $this->actingAs($this->organizer)->get(route('students.profile', $this->participant))
         ->assertInertia(fn (Assert $page) => $page->where('analytics.stats.eligible', 2)->where('analytics.stats.attended', 1)->where('analytics.stats.missed', 1)
             ->where('analytics.days', fn ($days) => collect($days)->pluck('status', 'activity')->all() === ['Talk 2' => 'absent', 'Talk 3' => 'late']));
+});
+
+it('works out the rolling average of each program and each year level over their last activities', function () {
+    $head = User::where('email', 'programhead@campustrack.test')->firstOrFail();
+    $bshm = Program::where('abbreviation', 'BSHM')->firstOrFail();
+    $student = User::factory()->participant()->named('Hotel', 'Student')->create();
+    $student->setProgram($bshm->id);
+
+    // six seminars, a day apart: attended the three oldest, missed the three newest
+    foreach (range(6, 1) as $daysAgo) {
+        $seminar = makeActivity([
+            'title' => "Seminar {$daysAgo}",
+            'organizer_id' => $this->organizer->id,
+            'start_date' => now()->subDays($daysAgo),
+            'end_date' => now()->subDays($daysAgo)->addHours(2),
+            'status' => 'completed',
+            'qr_code' => "hm-seminar-{$daysAgo}",
+            'program_scope' => 'specific',
+            'program_ids' => [$bshm->id],
+        ]);
+        if ($daysAgo > 3) {
+            Attendance::create(['activity_schedule_id' => $seminar->id, 'user_id' => $student->id, 'check_in_time' => now()->subDays($daysAgo), 'status' => 'present']);
+        }
+    }
+
+    // the window is the last 5: 100, 100, 0, 0, 0
+    $level = $student->fresh()->currentEnrollment?->year_level;
+    $this->actingAs($head)->get(route('program-head.analytics'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('ProgramHead/Analytics', false)
+            ->has('programRolling', 1)
+            ->where('programRolling.0.label', 'BSHM')
+            ->where('programRolling.0.activities_analyzed', 5)
+            ->where('programRolling.0.rolling_attendance', 40)
+            ->where('programRolling.0.trend', 'declining')
+            ->where('programRolling.0.below_threshold', true)
+            ->has('yearLevelRolling', $level ? 1 : 0)
+            ->when($level, fn (Assert $page) => $page->where('yearLevelRolling.0.label', Enrollment::YEAR_LEVELS[$level])
+                ->where('yearLevelRolling.0.rolling_attendance', 40)));
+});
+
+it('queues each QR attendance as its own job, saved at the time of the scan, and ignores a double scan', function () {
+    Storage::fake('local');
+    Queue::fake();
+    $url = route('activities.attendance.scan', $this->activity);
+    $scan = ['source' => 'qr', 'qr_code' => 'abc123', ...atCampus(), 'agreed' => '1'];
+
+    $this->actingAs($this->participant)->post($url, [...$scan, 'face_photo' => UploadedFile::fake()->image('face.jpg')], ['Accept' => 'application/json'])
+        ->assertOk()->assertJson(['success' => true, 'mode' => 'time-in', 'status' => 'late']);
+    // queued, not saved yet
+    Queue::assertPushed(ProcessQRAttendanceJob::class, 1);
+    expect(Attendance::where('user_id', $this->participant->id)->exists())->toBeFalse();
+
+    // the same student again before the job ran: not queued twice
+    $this->actingAs($this->participant)->post($url, [...$scan, 'face_photo' => UploadedFile::fake()->image('face.jpg')], ['Accept' => 'application/json'])
+        ->assertStatus(409)->assertJson(['message' => 'Your attendance is already being recorded.']);
+    Queue::assertPushed(ProcessQRAttendanceJob::class, 1);
+
+    // the job saves it at the time of the scan, even when it runs later
+    $job = Queue::pushed(ProcessQRAttendanceJob::class)->first();
+    $this->travel(10)->minutes();
+    $job->handle();
+    $attendance = Attendance::where('user_id', $this->participant->id)->sole();
+    expect($attendance->check_in_time->toIso8601String())->toBe($job->scan['scanned_at'])
+        ->and($attendance->status)->toBe('late')
+        ->and($attendance->face_photo)->not->toBeNull()
+        ->and(Storage::disk('local')->exists(ActivityFiles::logs($this->activity).'/'.$attendance->face_photo))->toBeTrue();
+
+    // a copy of it that got queued anyway changes nothing, and its photo is not kept
+    $copy = new ProcessQRAttendanceJob([...$job->scan, 'face_photo' => 'copy.jpg']);
+    Storage::disk('local')->put(ActivityFiles::logs($this->activity).'/copy.jpg', 'x');
+    $copy->handle();
+    expect(Attendance::where('user_id', $this->participant->id)->count())->toBe(1)
+        ->and(Storage::disk('local')->exists(ActivityFiles::logs($this->activity).'/copy.jpg'))->toBeFalse();
 });

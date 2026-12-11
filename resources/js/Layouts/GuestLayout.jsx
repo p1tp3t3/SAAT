@@ -1,5 +1,5 @@
 import BrandLogo from '@/Components/Others/BrandLogo';
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
@@ -9,16 +9,23 @@ import Paper from '@mui/material/Paper';
  * The page sets its title with <PageMeta />.
  */
 export default function GuestLayout({ children }) {
+    // signed in (account setup, confirm password, verify email): no way back to the landing page
+    const signedIn = Boolean(usePage().props.auth?.user);
+
     return (
-        <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', position: 'relative', overflow: 'hidden' }}>
-            <Paper square elevation={1} component="nav" sx={{ borderBottom: 1, borderColor: 'divider' }}>
+        // clip, not hidden: hidden would stop the header from sticking
+        <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', position: 'relative', overflow: 'clip' }}>
+            {/* stays at the top while the page scrolls */}
+            <Paper square elevation={1} component="nav" sx={{ position: 'sticky', top: 0, zIndex: 'appBar', borderBottom: 1, borderColor: 'divider' }}>
                 <Box sx={{ mx: 'auto', maxWidth: 1280, px: { xs: 2, sm: 3, lg: 4 }, height: 64, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <Box component={Link} href="/" sx={{ color: 'inherit', textDecoration: 'none' }}>
                         <BrandLogo size={32} compact />
                     </Box>
-                    <Button component={Link} href="/" color="inherit" size="small" sx={{ color: 'text.secondary' }}>
-                        Back to Home
-                    </Button>
+                    {!signedIn && (
+                        <Button component={Link} href="/" color="inherit" size="small" sx={{ color: 'text.secondary' }}>
+                            Back to Home
+                        </Button>
+                    )}
                 </Box>
             </Paper>
 

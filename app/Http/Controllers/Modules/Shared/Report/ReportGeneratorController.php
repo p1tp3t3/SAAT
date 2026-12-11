@@ -104,7 +104,7 @@ class ReportGeneratorController extends Controller
                 ? ['reports.users', $system->users($from, $to, $filter->role, $programId, $filter->year_level)]
                 : ['reports.logs', $system->logs($from, $to, $filter->role, $programId, $filter->year_level)];
 
-            $pdf = PdfReport::make($view, [...$common, ...$data], 'landscape');
+            $pdf = PdfReport::make($view, [...$common, ...$data]);
             $name = ($filter->type === 'logs' ? 'activity_logs' : $filter->type).'_report_'.now()->format('Y-m-d_H-i-s').'.pdf';
 
             return $request->boolean('download') ? $pdf->download($name) : $pdf->stream($name);
@@ -128,8 +128,8 @@ class ReportGeneratorController extends Controller
             'analytics' => ['reports.analytics', $this->analyticsData($user, $from, $to, $programId, $analyses)],
         };
 
-        // the attendance records are a list (upright pages); the others are wide tables
-        $pdf = PdfReport::make($view, [...$common, ...$data], $filter->type === 'attendance' ? 'portrait' : 'landscape');
+        // every report is on upright (portrait) A4 pages
+        $pdf = PdfReport::make($view, [...$common, ...$data]);
         $name = $filter->type.'_report_'.now()->format('Y-m-d_H-i-s').'.pdf';
 
         return $request->boolean('download') ? $pdf->download($name) : $pdf->stream($name);

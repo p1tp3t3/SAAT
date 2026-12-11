@@ -21,6 +21,7 @@ class UpdateImportRowRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->merge([
+            'id_number' => trim((string) $this->input('id_number')),
             'first_name' => trim((string) $this->input('first_name')),
             'middle_name' => trim((string) $this->input('middle_name')),
             'last_name' => trim((string) $this->input('last_name')),
@@ -33,6 +34,7 @@ class UpdateImportRowRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'id_number' => ['required', 'string', 'max:64'],
             'first_name' => ['required', 'string', 'max:100'],
             'middle_name' => ['nullable', 'string', 'max:100'],
             'last_name' => ['required', 'string', 'max:100'],
@@ -46,6 +48,7 @@ class UpdateImportRowRequest extends FormRequest
     public function attributes(): array
     {
         return [
+            'id_number' => 'ID number',
             'first_name' => 'first name',
             'middle_name' => 'middle name',
             'last_name' => 'last name',

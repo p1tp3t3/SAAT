@@ -21,7 +21,7 @@ class UserAccountGenerationJob implements ShouldQueue
     public int $tries = 1;
 
     /**
-     * @param  array  $row  a previewed spreadsheet row (row, first_name, middle_name, last_name, suffix, email, program_id, year_level)
+     * @param  array  $row  a previewed spreadsheet row (row, id_number, first_name, middle_name, last_name, suffix, email, program_id, year_level)
      */
     public function __construct(
         public array $row,

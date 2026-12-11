@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\BlockDuringMaintenance;
 use App\Http\Middleware\EnsureAccountIsActive;
+use App\Http\Middleware\EnsureAccountIsSetUp;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\LogUserActivity;
@@ -22,6 +23,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             // a deactivated account is signed out
             EnsureAccountIsActive::class,
+            // a new account's first sign-in: its profile and its own password first (the account setup page)
+            EnsureAccountIsSetUp::class,
             // maintenance mode: everyone but the administrators goes to the maintenance page
             BlockDuringMaintenance::class,
             // every change people make goes in the activity log

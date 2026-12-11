@@ -94,20 +94,19 @@ it('keeps session management for administrators, and no longer takes sign-out re
     expect(Route::has('session-requests.store'))->toBeFalse();
 });
 
-it('signs in as JSON for the sign-in page: a success message and where to go, or the conflict message', function () {
-    $this->postJson(route('login'), ['email' => 'admin@campustrack.test', 'password' => 'Password123!'])
+it('signs in through the sign-in page (an Inertia form): the success message, then the dashboard, or the conflict message', function () {
+    $this->post(route('login.store'), ['email' => 'admin@campustrack.test', 'password' => 'Password123!'])
         ->assertOk()
-        ->assertJson(['message' => 'Signed in successfully. Welcome back, '.$this->admin->name.'!', 'redirect' => route('dashboard')]);
+        ->assertInertia(fn (Assert $page) => $page->component('Auth/Login')
+            ->where('signedIn.message', 'Signed in successfully. Welcome back, '.$this->admin->name.'!')
+            ->where('signedIn.redirect', route('dashboard', absolute: false)));
     $this->assertAuthenticatedAs($this->admin);
     auth()->logout();
 
-    $this->postJson(route('login'), ['email' => 'admin@campustrack.test', 'password' => 'wrong-password'])
-        ->assertUnprocessable()->assertJsonValidationErrors('email');
+    $this->post(route('login.store'), ['email' => 'admin@campustrack.test', 'password' => 'wrong-password'])->assertSessionHasErrors('email');
 
     ($this->signInElsewhere)($this->participant);
-    $this->postJson(route('login'), ['email' => 'participant@campustrack.test', 'password' => 'Password123!'])
-        ->assertUnprocessable()
-        ->assertJsonPath('errors.email.0', UserSessions::CONFLICT_MESSAGE)
-        ->assertJsonMissingPath('session_conflict');
+    $this->post(route('login.store'), ['email' => 'participant@campustrack.test', 'password' => 'Password123!'])
+        ->assertSessionHasErrors(['email' => UserSessions::CONFLICT_MESSAGE]);
     $this->assertGuest();
 });

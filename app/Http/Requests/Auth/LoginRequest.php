@@ -10,7 +10,6 @@ use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -137,16 +136,8 @@ class LoginRequest extends FormRequest
         $wait = $seconds >= 60 ? ceil($seconds / 60).' minute'.(ceil($seconds / 60) == 1 ? '' : 's') : $seconds.' second'.($seconds === 1 ? '' : 's');
         $message = "Too many failed sign-in attempts. Please try again in {$wait}.";
 
-        // the sign-in page (JSON) gets the wait in seconds too, to keep the button disabled until then
-        if ($this->expectsJson()) {
-            throw new HttpResponseException(response()->json([
-                'message' => $message,
-                'errors' => ['email' => [$message]],
-                'retry_after' => $seconds,
-            ], 429, ['Retry-After' => $seconds]));
-        }
-
-        throw ValidationException::withMessages(['email' => $message]);
+        // retry_after: the wait in seconds, so the sign-in page keeps its button disabled until then
+        throw ValidationException::withMessages(['email' => $message, 'retry_after' => (string) $seconds]);
     }
 
     /**

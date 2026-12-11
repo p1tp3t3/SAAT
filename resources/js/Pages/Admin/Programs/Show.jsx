@@ -1,3 +1,4 @@
+import AnalyticsOverview from '@/Components/Analytics/AnalyticsOverview';
 import BackButton from '@/Components/Buttons/BackButton';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import RowActions from '@/Components/Buttons/RowActions';
@@ -7,13 +8,13 @@ import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
 import { ProgramFormModal } from '@/Components/Modals/ProgramModals';
 import ContentCard from '@/Components/Others/ContentCard';
 import Icon from '@/Components/Others/Icon';
+import { UserAvatar } from '@/Components/Others/UserMenu';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
 import StatusChip from '@/Components/Others/StatusChip';
 import Alert from '@mui/material/Alert';
-import Avatar from '@mui/material/Avatar';
+import Paper from '@mui/material/Paper';
 import Box from '@mui/material/Box';
-import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
@@ -23,9 +24,9 @@ import { useState } from 'react';
 
 /**
  * A program: its details, how many students it has (by year level in the current semester), its program heads, its
- * students and the activities open to it. Administrators can edit it here; activity organizers only view it.
+ * students, the activities open to it and the analytics of its attendance. Administrators can edit it here; activity organizers only view it.
  */
-export default function Show({ program, stats, yearLevels, programHead = null, students, activities, canManage = false }) {
+export default function Show({ program, stats, yearLevels, programHead = null, students, activities, analytics, canManage = false }) {
     const [editing, setEditing] = useState(false);
     const [tab, setTab] = useState('overview');
 
@@ -62,68 +63,44 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                 <Tab value="overview" label="Overview" />
                 <Tab value="students" label={`Students (${stats.students})`} />
                 <Tab value="activities" label={`Activities (${stats.activities})`} />
+                <Tab value="analytics" label="Analytics" />
             </Tabs>
 
             {tab === 'overview' && (
                 <>
-                    {/* its program head (one per program), with every program they handle */}
-                    <ContentCard title="Program Head" sx={{ mb: 3 }}>
+                    {/* its program head (one per program): opens their profile */}
+                    <Paper
+                        {...(programHead?.profile_url ? { component: Link, href: programHead.profile_url, title: 'View profile' } : {})}
+                        sx={{
+                            mb: 3,
+                            px: 3,
+                            py: 2,
+                            boxShadow: 3,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 2,
+                            color: 'inherit',
+                            textDecoration: 'none',
+                            ...(programHead?.profile_url && { '&:hover': { bgcolor: 'action.hover' }, '&:hover .head-name': { color: 'primary.main' } }),
+                        }}
+                    >
                         {programHead ? (
-                            <Box sx={{ display: 'flex', alignItems: { xs: 'flex-start', sm: 'center' }, gap: 2, flexDirection: { xs: 'column', sm: 'row' } }}>
-                                <Box
-                                    {...(programHead.profile_url ? { component: Link, href: programHead.profile_url, title: 'View profile' } : {})}
-                                    sx={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 1.5,
-                                        minWidth: 0,
-                                        flex: 1,
-                                        color: 'inherit',
-                                        textDecoration: 'none',
-                                        borderRadius: '5px',
-                                        ...(programHead.profile_url && { m: -1, p: 1, '&:hover': { bgcolor: 'action.hover' }, '&:hover .head-name': { color: 'primary.main' } }),
-                                    }}
-                                >
-                                    <Avatar sx={{ width: 44, height: 44, bgcolor: 'primary.main', fontSize: '0.9375rem', fontWeight: 700 }}>
-                                        {programHead.name
-                                            .split(' ')
-                                            .filter(Boolean)
-                                            .slice(0, 2)
-                                            .map((part) => part[0])
-                                            .join('')
-                                            .toUpperCase()}
-                                    </Avatar>
-                                    <Box sx={{ minWidth: 0 }}>
-                                        <Typography className="head-name" sx={{ fontWeight: 600 }} noWrap>
-                                            {programHead.name}
-                                        </Typography>
-                                        <Typography variant="body2" sx={{ color: 'text.secondary' }} noWrap>
-                                            {programHead.email}
-                                        </Typography>
-                                    </Box>
-                                </Box>
-                                <Box sx={{ minWidth: 0 }}>
-                                    <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 0.5 }}>
-                                        Programs handled ({programHead.programs.length})
+                            <>
+                                <UserAvatar user={programHead} size={40} />
+                                <Box sx={{ minWidth: 0, flex: 1 }}>
+                                    <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>
+                                        Program Head
                                     </Typography>
-                                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                                        {programHead.programs.map((headed) => (
-                                            <Chip
-                                                key={headed.id}
-                                                size="small"
-                                                label={headed.abbreviation}
-                                                title={headed.program_name}
-                                                color={headed.id === program.id ? 'primary' : 'default'}
-                                                variant={headed.id === program.id ? 'filled' : 'outlined'}
-                                            />
-                                        ))}
-                                    </Box>
+                                    <Typography className="head-name" sx={{ fontWeight: 600 }} noWrap>
+                                        {programHead.name}
+                                    </Typography>
                                 </Box>
-                            </Box>
+                                {programHead.profile_url && <Icon name="chevronRight" className="h-5 w-5" />}
+                            </>
                         ) : (
                             <Typography sx={{ color: 'text.secondary' }}>No program head is assigned to this program.</Typography>
                         )}
-                    </ContentCard>
+                    </Paper>
 
                     <Box sx={{ mb: 3, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' } }}>
                         <StatCard label="Students" value={stats.students} icon="users" description="Students (participants) in this program." onClick={() => setTab('students')} />
@@ -211,6 +188,10 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                     searchPlaceholder="Search activities..."
                     empty="No activities are open to this program."
                 />
+            )}
+
+            {tab === 'analytics' && (
+                <AnalyticsOverview {...analytics} showPrograms={false} studentHref={(student) => route('students.profile', { user: student.id, tab: 'analytics' })} />
             )}
 
             {canManage && <ProgramFormModal show={editing} program={program} onClose={() => setEditing(false)} />}

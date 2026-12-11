@@ -23,6 +23,7 @@ export function useChartTheme() {
 
     return {
         primary: theme.palette.primary.main,
+        error: theme.palette.error.main,
         surface: theme.palette.background.paper,
         track: theme.palette.action.hover,
         // the rest of a whole (e.g. absent next to attended): a quiet gray, not a second hue

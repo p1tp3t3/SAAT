@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\AccountSetupController;
 use App\Http\Controllers\Auth\AdminLoginController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ConfirmablePasswordController;
@@ -42,6 +43,10 @@ Route::middleware('guest')->group(function () {
 });
 
 Route::middleware('auth')->group(function () {
+    // the first sign-in: check the profile and choose a password of their own (EnsureAccountIsSetUp)
+    Route::get('account/setup', [AccountSetupController::class, 'show'])->name('account.setup');
+    Route::put('account/setup', [AccountSetupController::class, 'update'])->name('account.setup.update');
+
     Route::get('verify-email', EmailVerificationPromptController::class)
         ->name('verification.notice');
 

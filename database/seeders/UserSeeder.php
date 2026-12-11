@@ -45,6 +45,9 @@ class UserSeeder extends Seeder
                     'password' => 'Password123!',
                     'activate' => true,
                     'email_verified_at' => now(),
+                    // the demo accounts set up their account on their first sign-in (the tests use them as set up)
+                    'already_updated_profile' => app()->environment('testing'),
+                    'already_updated_password' => app()->environment('testing'),
                 ],
             );
 

@@ -32,6 +32,8 @@ class User extends Authenticatable
         'password',
         'activate',
         'color',
+        'already_updated_profile',
+        'already_updated_password',
     ];
 
     /** The colour of each staff role (a staff account's own colour starts as its role's: User::suggestedColor). */
@@ -68,6 +70,8 @@ class User extends Authenticatable
     {
         return [
             'activate' => 'boolean',
+            'already_updated_profile' => 'boolean',
+            'already_updated_password' => 'boolean',
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
@@ -340,6 +344,19 @@ class User extends Authenticatable
     public function headedProgramIds(): array
     {
         return $this->headedPrograms->pluck('id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    /**
+     * Whether the account still has to check its profile or choose its own password (the first sign-in's setup).
+     * The administrator and the activity organizer never do (system accounts, without a student or staff profile).
+     */
+    public function needsAccountSetup(): bool
+    {
+        if ($this->hasRole(['Administrator', 'Activity Organizer'])) {
+            return false;
+        }
+
+        return ! $this->already_updated_profile || ! $this->already_updated_password;
     }
 
     /**

@@ -38,7 +38,16 @@ class UserFactory extends Factory
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
+            // made-up accounts are set up; needsSetup() makes one that has to do the first sign-in setup
+            'already_updated_profile' => true,
+            'already_updated_password' => true,
         ];
+    }
+
+    /** A new account: on its first sign-in it must check its profile and choose its own password. */
+    public function needsSetup(): static
+    {
+        return $this->state(['already_updated_profile' => false, 'already_updated_password' => false]);
     }
 
     /** Profiles are made before the afterCreating callbacks (roles, program) run. */

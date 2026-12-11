@@ -7,6 +7,7 @@ use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Enrollment;
 use App\Models\User;
+use App\Services\RollingAverage\Stages\DetectTrend;
 use App\Support\Present;
 use App\Support\TermFilter;
 use Illuminate\Http\Request;
@@ -236,6 +237,9 @@ class ProgramAttendanceService
                 ->map(fn (Collection $group, string $program) => ['label' => $program, ...$rates($group)])
                 ->sortBy('label')
                 ->values(),
+            // the rolling average of each program and of each year level, as a group
+            'programRolling' => $this->programRollingAverages($students, $activities),
+            'yearLevelRolling' => $this->yearLevelRollingAverages($students, $activities),
             'needsAttention' => $studentStats
                 ->filter(fn (array $item) => $item['attendance_rate'] !== null)
                 ->sortBy('attendance_rate')
@@ -263,6 +267,59 @@ class ProgramAttendanceService
 
         return $this->studentStats($students, $activities)
             ->map(fn (array $item) => [...$item, 'analysis' => $analyses[$item['user']->id]])
+            ->values();
+    }
+
+    /** The rolling average of each program (groupRollingAverages), by abbreviation. */
+    public function programRollingAverages(Collection $students, Collection $activities): Collection
+    {
+        return $this->groupRollingAverages($students->groupBy(fn (User $student) => $student->program?->abbreviation ?? 'No program')->sortKeys(), $activities);
+    }
+
+    /** The rolling average of each year level (groupRollingAverages): the students' current year level, 1st to 4th. */
+    public function yearLevelRollingAverages(Collection $students, Collection $activities): Collection
+    {
+        $groups = collect(Enrollment::YEAR_LEVELS)
+            ->mapWithKeys(fn (string $label, int $level) => [$label => $students->filter(fn (User $student) => $student->currentEnrollment?->year_level === $level)->values()])
+            ->filter(fn (Collection $group) => $group->isNotEmpty());
+
+        return $this->groupRollingAverages($groups, $activities);
+    }
+
+    /**
+     * The rolling average of each group of students (label => students): the group's attendance rate at each of its
+     * last `window` activities that have taken place (an activity counts for a group when some of its students were
+     * expected), averaged: (x1 + x2 + ... + xn) / n. The trend and the alert follow the same rules as a student's
+     * (config/attendance_analysis.php).
+     */
+    private function groupRollingAverages(Collection $groups, Collection $activities): Collection
+    {
+        $window = max(1, (int) config('attendance_analysis.rolling_window', 5));
+        $threshold = (float) config('attendance_analysis.alert_threshold', 75);
+        $minimum = (int) config('attendance_analysis.alert_min_activities', 3);
+
+        return $groups
+            ->map(function (Collection $group, string $label) use ($activities, $window, $threshold, $minimum) {
+                // activities come newest first: the latest `window`, then oldest first for the trend
+                $rates = $this->activityStats($activities, $group)
+                    ->filter(fn (array $item) => $item['attendance_rate'] !== null)
+                    ->take($window)
+                    ->reverse()
+                    ->pluck('attendance_rate')
+                    ->values();
+                $average = $rates->isNotEmpty() ? round($rates->avg(), 2) : null;
+
+                return [
+                    'label' => $label,
+                    'students' => $group->count(),
+                    'activities_analyzed' => $rates->count(),
+                    'rolling_window' => $window,
+                    'rolling_attendance' => $average,
+                    'trend' => DetectTrend::of($rates->map(fn (float $rate) => $rate / 100)),
+                    'threshold' => $threshold,
+                    'below_threshold' => $rates->count() >= $minimum && $average !== null && $average < $threshold,
+                ];
+            })
             ->values();
     }
 

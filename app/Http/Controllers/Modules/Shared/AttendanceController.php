@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers\Modules\Shared;
 
-use App\Events\AttendanceEvent;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Shared\ScanAttendanceRequest;
 use App\Http\Resources\Modules\Shared\AttendanceLogResource;
 use App\Http\Resources\Modules\Shared\ParticipantCardResource;
+use App\Jobs\ProcessQRAttendanceJob;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\User;
@@ -14,6 +14,7 @@ use App\Services\GeofenceService;
 use App\Support\ActivityFiles;
 use App\Support\Present;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
@@ -260,88 +261,62 @@ class AttendanceController extends Controller
             }
         }
 
-        $attendance ??= new Attendance(['activity_schedule_id' => $activity->id, 'user_id' => $userId, 'attendance_date' => $attendanceDate, 'session' => $day->session]);
-
-        if ($mode === 'time-in') {
-            $attendance->fill([
-                'check_in_time' => $now,
-                // on time before the day's start, late from it
-                'status' => Attendance::timeInStatus($day, $now),
-                'remarks' => 'Time In recorded.',
-                'latitude' => $request->input('latitude'),
-                'longitude' => $request->input('longitude'),
-                'accuracy' => $request->input('accuracy'),
-                'distance_from_event' => $geofenceResult ? $this->geofenceService->distanceInMeters(
-                    (float) $day->latitude,
-                    (float) $day->longitude,
-                    (float) $request->input('latitude'),
-                    (float) $request->input('longitude')
-                ) : null,
-                'marked_at' => $now,
-            ]);
-
-            if ($facePhotoPath) {
-                $attendance->face_photo = basename($facePhotoPath);
-            }
-            if ($agreed) {
-                $attendance->agreed_at = $now;
-            }
-        } else {
-            $attendance->fill([
-                'check_out_time' => $now,
-                // a late Time In stays late
-                'status' => $attendance->attended() ? $attendance->status : 'present',
-                'remarks' => $dayLabel ? 'Time out recorded after the day ended.' : 'Time out recorded after the activity ended.',
-            ]);
-
-            if ($facePhotoPath) {
-                $attendance->face_photo_out = basename($facePhotoPath);
-            }
-            if ($agreed) {
-                $attendance->agreed_out_at = $now;
-            }
-        }
-
-        try {
-            $attendance->save();
-        } catch (\Throwable $exception) {
+        // the same student's scan for this day already sent (a double scan): only the first one is queued
+        $scanKey = "attendance-scan:{$activity->id}:{$userId}:{$day->slot()}:{$mode}";
+        if (! Cache::add($scanKey, true, now()->addMinutes(2))) {
             if ($facePhotoPath) {
                 Storage::disk('local')->delete($facePhotoPath);
             }
 
-            throw $exception;
+            return response()->json(['message' => 'Your attendance is already being recorded.'], 409);
         }
 
-        $attendance->load('user:id,email');
+        $status = $mode === 'time-in' ? Attendance::timeInStatus($day, $now) : ($attendance->attended() ? $attendance->status : 'present');
+        $remarks = $mode === 'time-in'
+            ? 'Time In recorded.'
+            : ($dayLabel ? 'Time out recorded after the day ended.' : 'Time out recorded after the activity ended.');
 
-        // the activity's attendance log and kiosk refresh at once; a broadcast server that is down never
-        // stops the check-in (the pages still refresh on their own)
-        try {
-            AttendanceEvent::dispatch($activity, $attendance, $mode);
-        } catch (\Throwable $exception) {
-            report($exception);
-        }
-        // no bell notification for each Time In / Time Out: with many students at once it would be a notification
-        // for every staff member per scan (the activity's attendance log already shows them live)
+        // many students scan at once: each scan is saved by its own queued job (ProcessQRAttendanceJob), at the time of the scan
+        ProcessQRAttendanceJob::dispatch([
+            'activity_schedule_id' => $activity->id,
+            'user_id' => $userId,
+            'attendance_date' => $attendanceDate,
+            'session' => $day->session,
+            'mode' => $mode,
+            'scanned_at' => $now->toIso8601String(),
+            'status' => $status,
+            'remarks' => $remarks,
+            'latitude' => $mode === 'time-in' ? $request->input('latitude') : null,
+            'longitude' => $mode === 'time-in' ? $request->input('longitude') : null,
+            'accuracy' => $mode === 'time-in' ? $request->input('accuracy') : null,
+            'distance_from_event' => $mode === 'time-in' && $geofenceResult ? $this->geofenceService->distanceInMeters(
+                (float) $day->latitude,
+                (float) $day->longitude,
+                (float) $request->input('latitude'),
+                (float) $request->input('longitude')
+            ) : null,
+            'face_photo' => $facePhotoPath ? basename($facePhotoPath) : null,
+            'agreed' => $agreed,
+        ]);
 
         $response = [
             'success' => true,
             'mode' => $mode,
-            'status' => $attendance->status,
-            'remark' => $attendance->remarks,
-            'participant' => ParticipantCardResource::card($attendance->user),
+            'status' => $status,
+            'remark' => $remarks,
+            'participant' => ParticipantCardResource::card($attendanceUser),
             'day' => $dayLabel,
         ];
 
         if ($mode === 'time-in') {
             $response['message'] = ($dayLabel ? "{$dayLabel}: " : '').'Attendance recorded successfully.';
-            $response['attendance_time'] = Present::date($attendance->check_in_time, 'g:i A');
+            $response['attendance_time'] = Present::date($now, 'g:i A');
         } else {
-            $minutes = (int) $attendance->check_in_time->diffInMinutes($attendance->check_out_time);
+            $minutes = (int) $attendance->check_in_time->diffInMinutes($now);
             $response['message'] = ($dayLabel ? "{$dayLabel}: " : '').'Time out recorded successfully.';
-            $response['attendance_time'] = Present::date($attendance->check_out_time, 'g:i A');
+            $response['attendance_time'] = Present::date($now, 'g:i A');
             $response['time_in'] = Present::date($attendance->check_in_time, 'g:i A');
-            $response['time_out'] = Present::date($attendance->check_out_time, 'g:i A');
+            $response['time_out'] = Present::date($now, 'g:i A');
             $response['duration'] = intdiv($minutes, 60).'h '.($minutes % 60).'m';
         }
 

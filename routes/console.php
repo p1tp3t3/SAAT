@@ -91,6 +91,15 @@ $addReportFilterRole = function ($command): void {
         });
         $command->info('The attendances now record when the student confirmed they are at the activity.');
     }
+    // the first sign-in's account setup (profile checked, own password chosen); the accounts already in use have done it
+    if (Schema::hasTable('users') && ! Schema::hasColumn('users', 'already_updated_profile')) {
+        Schema::table('users', function ($table) {
+            $table->boolean('already_updated_profile')->default(false)->after('color');
+            $table->boolean('already_updated_password')->default(false)->after('already_updated_profile');
+        });
+        DB::table('users')->update(['already_updated_profile' => true, 'already_updated_password' => true]);
+        $command->info('The accounts now set up their profile and password on their first sign-in (the existing accounts count as set up).');
+    }
     // (check-in always verifies the location)
     if (Schema::hasTable('attendances') && Schema::hasColumn('attendances', 'verification_method')) {
         Schema::table('attendances', fn ($table) => $table->dropColumn('verification_method'));

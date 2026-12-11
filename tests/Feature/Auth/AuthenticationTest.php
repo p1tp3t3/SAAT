@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use Inertia\Testing\AssertableInertia as Assert;
 
 test('login screen can be rendered', function () {
     $response = $this->get('/login');
@@ -16,8 +17,9 @@ test('users can authenticate using the login screen', function () {
         'password' => 'password',
     ]);
 
+    // the sign-in page shows the "Signed in" message first, then opens the dashboard
     $this->assertAuthenticated();
-    $response->assertRedirect(route('dashboard', absolute: false));
+    $response->assertOk()->assertInertia(fn (Assert $page) => $page->component('Auth/Login')->where('signedIn.redirect', route('dashboard', absolute: false)));
 });
 
 test('users can not authenticate with invalid password', function () {

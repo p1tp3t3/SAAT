@@ -80,11 +80,6 @@ it('logs sign-ins, failed sign-ins and refused (deactivated) accounts', function
     expect(ActivityLog::where('user_id', $this->admin->id)->where('category', '!=', 'auth')->count())->toBe(0);
     auth()->logout();
 
-    // the same through the sign-in form's API call (JSON)
-    $this->postJson(route('login.store'), ['email' => 'admin@campustrack.test', 'password' => 'Password123!'])->assertOk();
-    expect(ActivityLog::where('user_id', $this->admin->id)->where('category', '!=', 'auth')->count())->toBe(0);
-    auth()->logout();
-
     $this->organizer->forceFill(['activate' => false])->save();
     $this->post(route('login'), ['email' => 'organizer@campustrack.test', 'password' => 'Password123!'])->assertSessionHasErrors('email');
     $this->assertGuest();
@@ -124,20 +119,22 @@ it('notifies the administrator only when failed sign-ins reach the limit', funct
 });
 
 it('locks sign-in: an account for 5 minutes after 5 wrong passwords, a device after 20, and floods at 10 a minute', function () {
-    $try = fn (string $email, string $password = 'wrong-password') => $this->postJson(route('login.store'), ['email' => $email, 'password' => $password]);
+    // the sign-in page is an Inertia form: a refused sign-in goes back with its errors
+    $try = fn (string $email, string $password = 'wrong-password') => $this->post(route('login.store'), ['email' => $email, 'password' => $password]);
 
     // 5 wrong passwords, then the account is locked (even the right password), for 5 minutes
     foreach (range(1, LoginRequest::MAX_ATTEMPTS) as $attempt) {
-        $try('organizer@campustrack.test')->assertStatus(422);
+        $try('organizer@campustrack.test')->assertSessionHasErrors('email');
     }
     $try('organizer@campustrack.test', 'Password123!')
-        ->assertStatus(429)
-        ->assertJsonPath('errors.email.0', 'Too many failed sign-in attempts. Please try again in 5 minutes.')
-        ->assertJson(fn ($json) => $json->where('retry_after', fn ($seconds) => $seconds > 240 && $seconds <= 300)->etc());
+        ->assertSessionHasErrors(['email' => 'Too many failed sign-in attempts. Please try again in 5 minutes.'])
+        ->assertSessionHasErrors('retry_after');
+    expect((int) session('errors')->first('retry_after'))->toBeGreaterThan(240)->toBeLessThanOrEqual(300);
+    $this->assertGuest();
     $this->travel(2)->minutes();
-    $try('organizer@campustrack.test', 'Password123!')->assertStatus(429);
+    $try('organizer@campustrack.test', 'Password123!')->assertSessionHasErrors('retry_after');
     $this->travel(4)->minutes();
-    $try('organizer@campustrack.test', 'Password123!')->assertOk();
+    $try('organizer@campustrack.test', 'Password123!')->assertSessionHasNoErrors()->assertOk();
     auth()->logout();
 
     // a device trying many accounts: 20 wrong sign-ins with any email lock it (15 minutes; the 5 above count too),
@@ -146,20 +143,21 @@ it('locks sign-in: an account for 5 minutes after 5 wrong passwords, a device af
         if ($attempt % 8 === 0) {
             $this->travel(61)->seconds();
         }
-        $try("nobody{$attempt}@example.com")->assertStatus(422);
+        $try("nobody{$attempt}@example.com")->assertSessionHasErrors('email');
     }
     $this->travel(61)->seconds();
-    $try('admin@campustrack.test', 'Password123!')->assertStatus(429)
-        ->assertJsonPath('errors.email.0', fn ($message) => str_starts_with($message, 'Too many failed sign-in attempts. Please try again in') && str_ends_with($message, 'minutes.'));
+    $try('admin@campustrack.test', 'Password123!')->assertSessionHasErrors('retry_after');
+    expect(session('errors')->first('email'))->toStartWith('Too many failed sign-in attempts. Please try again in')->toEndWith('minutes.');
+    $this->assertGuest();
 });
 
 it('limits sign-in requests to 10 a minute per device', function () {
     foreach (range(1, 10) as $attempt) {
-        $this->postJson(route('login.store'), ['email' => "someone{$attempt}@example.com", 'password' => 'x'])->assertStatus(422);
+        $this->post(route('login.store'), ['email' => "someone{$attempt}@example.com", 'password' => 'x'])->assertSessionHasErrors('email');
     }
-    $this->postJson(route('login.store'), ['email' => 'someone11@example.com', 'password' => 'x'])
-        ->assertStatus(429)
-        ->assertJson(fn ($json) => $json->has('retry_after')->etc());
+    $this->post(route('login.store'), ['email' => 'someone11@example.com', 'password' => 'x'])
+        ->assertStatus(302)
+        ->assertSessionHas('error', fn ($message) => str_starts_with($message, 'Too many requests.'));
 });
 
 it('backs up the database for administrators: made, listed, downloaded and deleted', function () {
@@ -233,7 +231,10 @@ it('shows a program to administrators and activity organizers, and lets only adm
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('Admin/Programs/Show', false)
             ->where('program.abbreviation', 'BSIT')->where('canManage', true)
-            ->has('stats')->has('yearLevels', 5)->has('students')->has('activities')->has('programHead'));
+            ->has('stats')->has('yearLevels', 5)->has('students')->has('activities')->has('programHead')
+            // its Analytics tab: this program only
+            ->has('analytics.summary')->has('analytics.analyses')->has('analytics.yearLevelRolling')
+            ->where('analytics.programRolling', fn ($groups) => collect($groups)->pluck('label')->every(fn ($label) => $label === 'BSIT')));
 
     // activity organizers: the list and the view, without the changes
     $this->actingAs($this->organizer)->get(route('admin.programs.index'))

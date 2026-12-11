@@ -14,23 +14,23 @@ import { accepted, checkForm, required } from '@/utils/validation';
 
 /** What the file must look like (matches UserImportService's checks). */
 const GUIDELINES = [
-    'Use the CSV template (see the sample below). The first row must be exactly: Firstname, Middlename, Lastname, Suffix, email, Program, Year Level (seven columns, first sheet only).',
+    'Use the CSV template (see the sample below). The first row must be exactly: ID Number, Firstname, Middlename, Lastname, Suffix, email, Program, Year Level (eight columns, first sheet only).',
     'Put one user per row. Empty rows are ignored.',
-    'Every row needs a first name, a last name, a valid email address, the program (its abbreviation, e.g. BSIT) and the year level (1, 2, 3 or 4).',
+    "Every row needs the student's ID number (e.g. 2026-00101), a first name, a last name, a valid email address, the program (its abbreviation, e.g. BSIT) and the year level (1, 2, 3 or 4).",
     'Middle name and suffix (e.g. Jr., Sr., III) are optional: leave the cell blank when there is none.',
-    'Each email must be unique: emails repeated in the file or already registered are flagged and not imported.',
+    'Each ID number and email must be unique: ones repeated in the file or already registered are flagged and not imported.',
     "Each user is added as a Participant to their own row's program and year level, enrolled in the current semester.",
-    'New accounts start with a default password, shown on the review screen.',
+    'New accounts start with a default password, shown on the review screen. On their first sign-in, users add their photo and contact number and choose their own password.',
     'Files may be CSV, XLSX or XLS, up to 5 MB.',
     'You review every row before any account is created; the accounts are then created in the background, with a progress bar.',
 ];
 
 /** Sample rows, the same as the downloadable template. */
-const SAMPLE_COLUMNS = ['Firstname', 'Middlename', 'Lastname', 'Suffix', 'email', 'Program', 'Year Level'];
+const SAMPLE_COLUMNS = ['ID Number', 'Firstname', 'Middlename', 'Lastname', 'Suffix', 'email', 'Program', 'Year Level'];
 const SAMPLE_ROWS = [
-    ['Juan', 'Santos', 'Dela Cruz', 'Jr.', 'juan.delacruz@example.com', 'BSIT', '1'],
-    ['Maria', 'Lopez', 'Santos', '', 'maria.santos@example.com', 'BSHM', '2'],
-    ['Pedro', '', 'Reyes', 'III', 'pedro.reyes@example.com', 'BEED', '3'],
+    ['2026-00101', 'Juan', 'Santos', 'Dela Cruz', 'Jr.', 'juan.delacruz@example.com', 'BSIT', '1'],
+    ['2025-00102', 'Maria', 'Lopez', 'Santos', '', 'maria.santos@example.com', 'BSHM', '2'],
+    ['2024-00103', 'Pedro', '', 'Reyes', 'III', 'pedro.reyes@example.com', 'BEED', '3'],
 ];
 
 /**
@@ -83,7 +83,7 @@ export default function ImportUsersModal({ show, onClose, programs }) {
                             file={form.data.import_file}
                             onChange={(file) => form.setData('import_file', file)}
                             error={form.errors.import_file}
-                            helperText="Columns: Firstname, Middlename, Lastname, Suffix, email, Program, Year Level (middle name and suffix may be blank). Maximum 5 MB."
+                            helperText="Columns: ID Number, Firstname, Middlename, Lastname, Suffix, email, Program, Year Level (middle name and suffix may be blank). Maximum 5 MB."
                         />
                         <Box>
                             <Checkbox
