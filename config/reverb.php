@@ -33,8 +33,15 @@ return [
             'port' => env('REVERB_SERVER_PORT', 8080),
             'path' => env('REVERB_SERVER_PATH', ''),
             'hostname' => env('REVERB_HOST'),
+            // Reverb serving wss itself (production on HTTPS without a web server in front): the certificate
+            // and its private key (paths). Behind a web server (nginx, Apache) that has the certificate, leave them empty.
             'options' => [
-                'tls' => [],
+                'tls' => env('REVERB_TLS_CERT') ? [
+                    'local_cert' => env('REVERB_TLS_CERT'),
+                    'local_pk' => env('REVERB_TLS_KEY'),
+                    // browsers have no certificate of their own to check
+                    'verify_peer' => false,
+                ] : [],
             ],
             'max_request_size' => env('REVERB_MAX_REQUEST_SIZE', 10_000),
             'scaling' => [
