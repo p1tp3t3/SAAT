@@ -19,6 +19,9 @@ const reverbScheme = import.meta.env.VITE_REVERB_SCHEME || window.location.proto
 const reverbTls = reverbScheme === 'https' || window.location.protocol === 'https:';
 const reverbPort = Number(import.meta.env.VITE_REVERB_PORT) || (reverbTls ? 443 : 8080);
 
+
+console.info(`[SAAT live] ${reverbTls ? 'wss' : 'ws'}://${import.meta.env.VITE_REVERB_HOST || window.location.hostname}:${reverbPort}${import.meta.env.VITE_WS_PATH || '/ws'}`);
+
 configureEcho({
     broadcaster: 'reverb',
     key: import.meta.env.VITE_REVERB_APP_KEY,
@@ -29,6 +32,7 @@ configureEcho({
     enabledTransports: reverbTls ? ['wss'] : ['ws'],
     wsPath: import.meta.env.VITE_WS_PATH || '/ws',
 });
+
 
 // Console checks of the live updates (the browser's console, F12): where it connects, each change of the connection
 // (connecting -> connected, or unavailable / failed with the reason), and saatLive() for the state at any time.
