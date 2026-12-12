@@ -15,6 +15,11 @@ class AccountSetupRequest extends FormRequest
 {
     public function rules(): array
     {
+        // after a password reset (the profile was set up before): only the new password
+        if ($this->user()->needsPasswordChangeOnly()) {
+            return ['password' => ['required', 'confirmed', Password::defaults()]];
+        }
+
         return [
             // digits only, e.g. 09171234567
             'contact_number' => ['required', 'string', 'regex:/^[0-9]{7,15}$/'],
@@ -29,7 +34,7 @@ class AccountSetupRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
-                if (! $this->user()->profile?->avatar) {
+                if (! $this->user()->needsPasswordChangeOnly() && ! $this->user()->profile?->avatar) {
                     $validator->errors()->add('photo', 'Add a profile picture.');
                 }
                 if (! $validator->errors()->has('password') && Hash::check((string) $this->input('password'), $this->user()->password)) {

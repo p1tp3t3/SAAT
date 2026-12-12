@@ -35,15 +35,6 @@ export default class MaintenanceService extends Service {
         return null;
     }
 
-    /** The live connection (Reverb) is up. */
-    isLive() {
-        try {
-            return echoIsConfigured() && echo().connector?.pusher?.connection?.state === 'connected';
-        } catch {
-            return false;
-        }
-    }
-
     /** The state right now (App\Support\Maintenance::props), from the server. */
     status() {
         return this.fetch('maintenance.status');

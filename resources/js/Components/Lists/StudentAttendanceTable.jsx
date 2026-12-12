@@ -1,5 +1,5 @@
 import RowActions from '@/Components/Buttons/RowActions';
-import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
+import DataTable, { StackedCell, idNumberColumn } from '@/Components/Lists/DataTable';
 import { UserAvatar } from '@/Components/Others/UserMenu';
 import { pct } from '@/utils/format';
 import Box from '@mui/material/Box';
@@ -13,6 +13,7 @@ export default function StudentAttendanceTable({ list, label = 'Student', empty,
         <DataTable
             filter={filter}
             columns={[
+                idNumberColumn(),
                 {
                     key: 'name',
                     label,

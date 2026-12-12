@@ -2,7 +2,7 @@ import PageMeta from '@/Components/Others/PageMeta';
 import FormBusy, { useFormBusy } from '@/Components/Forms/FormBusy';
 import Checkbox from '@/Components/Inputs/Checkbox';
 import { useNotice } from '@/Providers/NoticeProvider';
-import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 import Button from '@mui/material/Button';
 import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
@@ -11,7 +11,6 @@ import { keyframes } from '@mui/material/styles';
 import ButtonBase from '@mui/material/ButtonBase';
 import InputBase from '@mui/material/InputBase';
 import { ArrowRight, Eye, EyeOff, Lock, LogIn, Mail } from 'lucide-react';
-import MuiLink from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 
@@ -119,7 +118,7 @@ function LineField({ id, label, placeholder, error, icon: FieldIcon, end, value,
  * The sign-in page; adminKey: the administrators' own (/admin/login/{key}), where only they sign in.
  * signedIn: after a successful sign-in, { message, redirect }: the message shows first, then the page opens.
  */
-export default function Login({ status, canResetPassword, adminKey = null, signedIn = null }) {
+export default function Login({ status, adminKey = null, signedIn = null }) {
     const { data, setData, errors, post, processing, reset } = useForm({
         email: '',
         password: '',
@@ -183,9 +182,9 @@ export default function Login({ status, canResetPassword, adminKey = null, signe
                     <Stack spacing={{ xs: 2.5, md: 3.5 }}>
                         <LineField
                             id="email"
-                            type="email"
-                            label="School Email"
-                            placeholder="Enter your school email"
+                            type="text"
+                            label="Email or ID Number"
+                            placeholder="Enter your school email or ID number"
                             icon={Mail}
                             value={data.email}
                             autoFocus
@@ -227,8 +226,8 @@ export default function Login({ status, canResetPassword, adminKey = null, signe
                             }
                         />
 
-                        {/* remember me and the reset link on one line */}
-                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, mt: '12px !important' }}>
+                        {/* no "forgot password": the administrators keep the accounts (Users > Edit > Reset password) */}
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mt: '12px !important' }}>
                             <Checkbox
                                 id="remember_me"
                                 name="remember"
@@ -236,16 +235,6 @@ export default function Login({ status, canResetPassword, adminKey = null, signe
                                 checked={data.remember}
                                 onChange={(event) => setData('remember', event.target.checked)}
                             />
-                            {canResetPassword && (
-                                <MuiLink
-                                    component={Link}
-                                    href={route('password.request')}
-                                    underline="always"
-                                    sx={{ fontSize: '0.8125rem', fontWeight: 500, color: NAVY, textUnderlineOffset: 3 }}
-                                >
-                                    Forgot password?
-                                </MuiLink>
-                            )}
                         </Box>
 
                         <Button

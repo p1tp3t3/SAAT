@@ -247,6 +247,7 @@ class ProgramAttendanceService
                 ->map(fn (array $item) => [
                     'id' => $item['user']->id,
                     'name' => $item['user']->name,
+                    'id_number' => $item['user']->id_number,
                     'program' => $item['user']->program?->abbreviation,
                     'year_level' => Enrollment::yearLevelLabel($item['user']->currentEnrollment?->year_level),
                     'attendance_rate' => $item['attendance_rate'],

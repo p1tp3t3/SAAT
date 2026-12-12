@@ -14,7 +14,8 @@ use Inertia\Response;
 /**
  * The first sign-in's account setup (EnsureAccountIsSetUp sends new accounts here): the user adds their profile
  * picture and contact number, chooses their own password and confirms the information, then goes to their dashboard.
- * Their name is set by the administrator.
+ * Their name is set by the administrator. After an administrator reset the password of an account already set up,
+ * only a new password is asked (passwordOnly).
  */
 class AccountSetupController extends Controller
 {
@@ -29,6 +30,7 @@ class AccountSetupController extends Controller
 
         return Inertia::render('Auth/AccountSetup', [
             'profile' => MyProfileResource::one($user),
+            'passwordOnly' => $user->needsPasswordChangeOnly(),
         ]);
     }
 
@@ -36,6 +38,12 @@ class AccountSetupController extends Controller
     {
         $user = $request->user();
         $validated = $request->validated();
+
+        if ($user->needsPasswordChangeOnly()) {
+            $user->update(['password' => $validated['password'], 'already_updated_password' => true]);
+
+            return redirect()->route('dashboard')->with('success', 'Your password is changed.');
+        }
 
         DB::transaction(function () use ($user, $validated) {
             $user->profile()->updateOrCreate(['user_id' => $user->id], ['contact_number' => $validated['contact_number']]);

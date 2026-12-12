@@ -1,6 +1,6 @@
 import StatCard from '@/Components/Cards/StatCard';
 import ReportFilterBar from '@/Components/Forms/ReportFilterBar';
-import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
+import DataTable, { idNumberColumn, StackedCell } from '@/Components/Lists/DataTable';
 import ValueList from '@/Components/Lists/ValueList';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
@@ -95,6 +95,7 @@ export default function Users({ totals, byRole, byProgram, newAccounts, accounts
                 }
                 sx={{ mt: 4 }}
                 columns={[
+                    idNumberColumn(),
                     { key: 'name', label: 'Account', render: (user) => <StackedCell primary={user.name} secondary={user.email} /> },
                     {
                         key: 'role',

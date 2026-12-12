@@ -1,4 +1,4 @@
-import DataTable from '@/Components/Lists/DataTable';
+import DataTable, { idNumberColumn } from '@/Components/Lists/DataTable';
 import StatusChip from '@/Components/Others/StatusChip';
 
 /**
@@ -11,6 +11,7 @@ export default function ActivityAttendanceTable({ list }) {
             rows={list}
             empty="No attendance data available."
             columns={[
+                idNumberColumn(),
                 { key: 'participant', label: 'Participant', cellSx: { fontWeight: 500 } },
                 { key: 'program', label: 'Program' },
                 { key: 'time_in', label: 'Time In' },

@@ -27,6 +27,7 @@ class RollingAverageResource extends Resource
         return [
             'user_id' => $analysis['user']->id,
             'participant_name' => $analysis['participant_name'],
+            'id_number' => $analysis['user']->id_number,
             'program' => $analysis['program']?->abbreviation,
             ...collect($analysis)->except(['user', 'program', 'participant_name', 'window', 'last_activity_at'])->all(),
         ];

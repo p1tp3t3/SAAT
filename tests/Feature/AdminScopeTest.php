@@ -7,6 +7,7 @@ use App\Models\Program;
 use App\Models\User;
 use App\Services\BackupService;
 use Database\Seeders\DatabaseSeeder;
+use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
@@ -294,4 +295,66 @@ it('does not log the live updates connecting (the browser does it on every page)
     $count = DB::table('activity_logs')->count();
     $this->actingAs($this->admin)->post('/broadcasting/auth', ['channel_name' => 'private-test', 'socket_id' => '1.1'])->assertSuccessful();
     expect(DB::table('activity_logs')->count())->toBe($count);
+});
+
+it('lets administrators change their own email and password on Account Settings', function () {
+    $this->actingAs($this->admin)->get(route('admin.account.show'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('Admin/Account/Show')->where('account', ['email' => 'admin@campustrack.test']));
+
+    // the email: a valid one not taken by another account
+    $this->from(route('admin.account.show'))->put(route('admin.account.update'), ['email' => 'organizer@campustrack.test'])->assertSessionHasErrors('email');
+    $this->from(route('admin.account.show'))->put(route('admin.account.update'), ['email' => 'head.admin@campustrack.test'])
+        ->assertRedirect(route('admin.account.show'))
+        ->assertSessionHas('success', 'Your email is saved.');
+    expect($this->admin->fresh()->email)->toBe('head.admin@campustrack.test');
+
+    // the password: the current one first, then a new one (twice)
+    $change = fn (array $data) => $this->from(route('admin.account.show'))->put(route('admin.account.password'), $data);
+    $change(['current_password' => 'wrong', 'password' => 'NewPassword123!', 'password_confirmation' => 'NewPassword123!'])
+        ->assertSessionHasErrors(['current_password' => 'The current password is not correct.']);
+    $change(['current_password' => 'Password123!', 'password' => 'Password123!', 'password_confirmation' => 'Password123!'])
+        ->assertSessionHasErrors(['password' => 'Choose a new password, not the current one.']);
+    $change(['current_password' => 'Password123!', 'password' => 'NewPassword123!', 'password_confirmation' => 'Different123!'])->assertSessionHasErrors('password');
+    $change(['current_password' => 'Password123!', 'password' => 'NewPassword123!', 'password_confirmation' => 'NewPassword123!'])
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('success', 'Your password is changed.');
+    expect(Hash::check('NewPassword123!', $this->admin->fresh()->password))->toBeTrue();
+    $this->assertAuthenticatedAs($this->admin);
+
+    // only administrators
+    $this->actingAs($this->organizer)->get(route('admin.account.show'))->assertForbidden();
+    $this->actingAs($this->organizer)->put(route('admin.account.update'), ['email' => 'x@campustrack.test'])->assertForbidden();
+});
+
+it('resets a password to "{ID number}-{last name}", and the user changes only the password at the next sign-in', function () {
+    $student = User::where('email', 'participant@campustrack.test')->first();
+    $student->forceFill(['already_updated_profile' => true, 'already_updated_password' => true])->save();
+    $student->profile->update(['last_name' => 'Dela Cruz']);
+    $expected = $student->id_number.'-delacruz';
+
+    $this->actingAs($this->admin)->from(route('admin.users.edit', $student))->post(route('admin.users.reset-password', $student))
+        ->assertRedirect(route('admin.users.edit', $student))
+        ->assertSessionHas('success', "The password of {$student->fresh()->name} is reset to {$expected}.");
+    expect(Hash::check($expected, $student->fresh()->password))->toBeTrue();
+    auth()->logout();
+
+    // the next sign-in: only a new password (no photo, contact number or terms)
+    $this->post(route('login.store'), ['email' => $student->email, 'password' => $expected])->assertSessionHasNoErrors();
+    $this->get(route('dashboard'))->assertRedirect(route('account.setup'));
+    $this->get(route('account.setup'))->assertInertia(fn (Assert $page) => $page->component('Auth/AccountSetup')->where('passwordOnly', true));
+    $this->put(route('account.setup.update'), ['password' => $expected, 'password_confirmation' => $expected])->assertSessionHasErrors('password');
+    $this->put(route('account.setup.update'), ['password' => 'MyOwnPass123!', 'password_confirmation' => 'MyOwnPass123!'])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('dashboard'));
+    expect($student->fresh()->needsAccountSetup())->toBeFalse();
+    $this->get(route('dashboard'))->assertOk();
+    auth()->logout();
+
+    // administrators and activity organizers: reset too, but never made to change it
+    $this->actingAs($this->admin)->post(route('admin.users.reset-password', $this->organizer))->assertSessionHas('success');
+    expect($this->organizer->fresh()->needsAccountSetup())->toBeFalse();
+    // not one's own (Account Settings), and administrators only
+    $this->actingAs($this->admin)->post(route('admin.users.reset-password', $this->admin))->assertForbidden();
+    $this->actingAs($this->organizer)->post(route('admin.users.reset-password', $student))->assertForbidden();
 });

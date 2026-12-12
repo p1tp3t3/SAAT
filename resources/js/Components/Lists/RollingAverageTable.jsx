@@ -1,4 +1,4 @@
-import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
+import DataTable, { StackedCell, idNumberColumn } from '@/Components/Lists/DataTable';
 import RollingAverage from '@/Components/Others/RollingAverage';
 import StatusChip from '@/Components/Others/StatusChip';
 import { ucfirst } from '@/utils/format';
@@ -18,6 +18,7 @@ export default function RollingAverageTable({ list, title, action, note, sx }) {
                 title={title}
                 action={action}
                 columns={[
+                    idNumberColumn(),
                     {
                         key: 'participant',
                         label: 'Participant',

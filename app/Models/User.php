@@ -87,6 +87,21 @@ class User extends Authenticatable
         return $this->hasOne(Profile::class);
     }
 
+    /**
+     * The password an administrator resets an account to: "{ID number}-{last name}", the last name in small letters
+     * without spaces (2026-10001-delacruz). The account changes it at its next sign-in (needsAccountSetup).
+     */
+    public function resetPassword(): string
+    {
+        return $this->id_number.'-'.Str::lower(preg_replace('/\s+/u', '', (string) $this->profile?->last_name));
+    }
+
+    /** Whether the account only has to choose a new password (its profile was set up before; its password was reset). */
+    public function needsPasswordChangeOnly(): bool
+    {
+        return $this->needsAccountSetup() && $this->already_updated_profile;
+    }
+
     /** The parts of a name. */
     public const NAME_PARTS = ['first_name', 'middle_name', 'last_name', 'suffix'];
 

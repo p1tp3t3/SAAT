@@ -24,17 +24,10 @@ export function isRunning(maintenance, now = Date.now()) {
     return Boolean(maintenance.active) || start === null || start <= now;
 }
 
-/**
- * How often the state is checked anyway: every minute while the live connection (Reverb) is up, in case an update was
- * missed; every 5 seconds while it is not (Reverb not running or not reachable from this device).
- */
-const CHECK_LIVE_MS = 60000;
-const CHECK_OFFLINE_MS = 5000;
-
 /*
  * One shared state for the whole page (the watcher, the header notice, Settings): one live subscription, however many
  * use it. It follows the server's shared prop on each page, every change over Reverb, and a re-check when the
- * connection comes back, when the tab is shown again, and every minute.
+ * connection comes back and when the tab is shown again (no timed checks).
  */
 const store = { current: null, listeners: new Set(), started: false };
 
@@ -63,15 +56,6 @@ function start() {
     window.addEventListener('focus', check);
     window.addEventListener('online', check);
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && check());
-    const loop = () =>
-        setTimeout(
-            () => {
-                check();
-                loop();
-            },
-            maintenanceService.isLive() ? CHECK_LIVE_MS : CHECK_OFFLINE_MS,
-        );
-    loop();
 }
 
 function subscribe(listener) {

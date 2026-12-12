@@ -51,9 +51,10 @@ function Section({ title, children }) {
  * A Program Head holds one or more programs (program_ids, a multi-select, always shown for that role);
  * everyone else has at most one (program_id). A participant with a program also has a year level
  * (saved as their enrollment in the current semester).
- * isEdit: the password may be left blank. showProgram: hide the single program select (keeps the current one).
+ * isEdit: no password field (an administrator resets a password instead: passwordAction, the edit page's Reset
+ * password button). showProgram: hide the single program select (keeps the current one).
  */
-export default function UserFields({ form, roles, programs = [], isEdit = false, showProgram = true, autoFocus = true, idNumber = null }) {
+export default function UserFields({ form, roles, programs = [], isEdit = false, showProgram = true, autoFocus = true, idNumber = null, passwordAction = null }) {
     // editing: the name and the ID number are shown but cannot be changed
     const locked = isEdit;
 
@@ -240,21 +241,24 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
                 )}
             </Section>
 
-            <Section title="Password">
-                <TextInput
-                    id="userPassword"
-                    label={isEdit ? 'New Password' : 'Password'}
-                    type="password"
-                    required={!isEdit}
-                    autoComplete="new-password"
-                    placeholder={isEdit ? 'Leave blank to keep the current password' : undefined}
-                    value={form.data.password}
-                    onChange={set('password')}
-                    error={form.errors.password}
-                    helperText={isEdit ? undefined : 'Minimum 8 characters, with an uppercase letter, a lowercase letter, a number and a special character.'}
-                    slotProps={{ inputLabel: { shrink: true } }}
-                />
-            </Section>
+            {isEdit ? (
+                passwordAction && <Section title="Password">{passwordAction}</Section>
+            ) : (
+                <Section title="Password">
+                    <TextInput
+                        id="userPassword"
+                        label="Password"
+                        type="password"
+                        required
+                        autoComplete="new-password"
+                        value={form.data.password}
+                        onChange={set('password')}
+                        error={form.errors.password}
+                        helperText="Minimum 8 characters, with an uppercase letter, a lowercase letter, a number and a special character."
+                        slotProps={{ inputLabel: { shrink: true } }}
+                    />
+                </Section>
+            )}
         </Stack>
     );
 }

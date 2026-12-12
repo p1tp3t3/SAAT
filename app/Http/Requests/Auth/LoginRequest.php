@@ -43,9 +43,23 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'email'],
+            // the email or the ID number (users.id_number)
+            'email' => ['required', 'string', 'max:255'],
             'password' => ['required', 'string'],
         ];
+    }
+
+    public function attributes(): array
+    {
+        return ['email' => 'email or ID number'];
+    }
+
+    /** The sign-in: an email (it has an @) or an ID number, and the password. */
+    public function credentials(): array
+    {
+        $login = trim((string) $this->input('email'));
+
+        return [str_contains($login, '@') ? 'email' : 'id_number' => $login, 'password' => (string) $this->input('password')];
     }
 
     /**
@@ -62,7 +76,7 @@ class LoginRequest extends FormRequest
         $guard = Auth::guard('web');
 
         // the password first (a wrong one fires the Failed event, which the activity log records)
-        if (! $guard->validate($this->only('email', 'password'))) {
+        if (! $guard->validate($this->credentials())) {
             RateLimiter::hit($this->throttleKey(), self::LOCK_SECONDS);
             RateLimiter::hit($this->ipThrottleKey(), self::IP_LOCK_SECONDS);
             event(new Failed('web', $guard->getLastAttempted(), $this->only('email')));

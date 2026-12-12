@@ -1,11 +1,12 @@
 import RowActions from '@/Components/Buttons/RowActions';
-import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
+import DataTable, { StackedCell, idNumberColumn } from '@/Components/Lists/DataTable';
 
 /** Participants' signed-in devices (session management). onSignOut(row) signs a participant out everywhere. */
 export default function SessionTable({ list, onSignOut }) {
     return (
         <DataTable
             columns={[
+                idNumberColumn((row) => row.user?.id_number),
                 {
                     key: 'user',
                     label: 'Participant',

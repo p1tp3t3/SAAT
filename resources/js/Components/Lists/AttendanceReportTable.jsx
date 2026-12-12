@@ -1,4 +1,4 @@
-import DataTable from '@/Components/Lists/DataTable';
+import DataTable, { idNumberColumn } from '@/Components/Lists/DataTable';
 import { PhotoThumb } from '@/Components/Modals/PhotoModal';
 import StatusChip from '@/Components/Others/StatusChip';
 import Typography from '@mui/material/Typography';
@@ -36,6 +36,7 @@ export default function AttendanceReportTable({ list, onPhoto, ...props }) {
             searchPlaceholder="Search attendance..."
             columns={[
                 { key: 'activity', label: 'Activity', cellSx: { fontWeight: 500 } },
+                idNumberColumn(),
                 { key: 'participant', label: 'Participant' },
                 { key: 'photo_in', label: 'Time In Photo', render: (row) => photoCell(row, 'in') },
                 { key: 'check_in', label: 'Time In' },

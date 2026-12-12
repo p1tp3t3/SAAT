@@ -149,10 +149,6 @@ class UserController extends Controller
             // the name and the ID number cannot be edited
             $user->update(['email' => $validated['email'], 'color' => $this->colorFor($validated, $user)]);
 
-            if (! empty($validated['password'])) {
-                $user->update(['password' => $validated['password']]);
-            }
-
             $user->syncRoles([$validated['role']]);
             $this->savePrograms($user, $validated);
         });
@@ -199,6 +195,20 @@ class UserController extends Controller
         }
 
         $user->unsetRelation('headedPrograms');
+    }
+
+    /**
+     * Resets another account's password to "{ID number}-{last name}" (User::resetPassword); a participant or a program
+     * head then has to choose a new one at their next sign-in (the account setup page, the password only).
+     */
+    public function resetPassword(Request $request, User $user): RedirectResponse
+    {
+        abort_if($user->is($request->user()), 403, 'Change your own password on Account Settings.');
+
+        $password = $user->resetPassword();
+        $user->forceFill(['password' => $password, 'already_updated_password' => false])->save();
+
+        return back()->with('success', "The password of {$user->name} is reset to {$password}.");
     }
 
     /**

@@ -1,5 +1,5 @@
 import RowActions from '@/Components/Buttons/RowActions';
-import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
+import DataTable, { StackedCell, idNumberColumn } from '@/Components/Lists/DataTable';
 import StatusChip from '@/Components/Others/StatusChip';
 import { UserAvatar } from '@/Components/Others/UserMenu';
 import { useNotice } from '@/Providers/NoticeProvider';
@@ -39,6 +39,7 @@ export default function UserTable({ list, currentUserId, onEdit, onDelete, title
             title={title}
             action={action}
             columns={[
+                idNumberColumn(),
                 {
                     key: 'name',
                     label: 'User',

@@ -56,6 +56,7 @@ class ProgramHeadController extends Controller
                 ->map(fn (array $item) => [
                     'id' => $item['user']->id,
                     'name' => $item['user']->name,
+                    'id_number' => $item['user']->id_number,
                     'program' => $item['user']->program?->abbreviation,
                     'attendance_rate' => $item['attendance_rate'],
                     'missed' => $item['missed'],

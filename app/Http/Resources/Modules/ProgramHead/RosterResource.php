@@ -27,6 +27,7 @@ class RosterResource extends Resource
         return [
             'id' => $user->id,
             'name' => $user->name,
+            'id_number' => $user->id_number,
             'email' => $user->email,
             'program' => $user->program?->abbreviation,
             'status' => $status,

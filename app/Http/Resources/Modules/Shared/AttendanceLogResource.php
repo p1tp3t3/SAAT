@@ -21,6 +21,7 @@ class AttendanceLogResource extends Resource
         return [
             'id' => $this->id,
             'name' => $this->user?->name ?? 'Unknown participant',
+            'id_number' => $this->user?->id_number,
             'email' => $this->user?->email ?? '—',
             'photo_url' => $this->face_photo
                 ? route('admin.activities.attendance.photo', [RouteKey::encode((int) $this->activity_schedule_id, 'activity'), $this->id])

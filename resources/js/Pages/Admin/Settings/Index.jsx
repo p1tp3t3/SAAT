@@ -282,7 +282,7 @@ function MailCard({ initial }) {
         <>
             <SettingsCard
                 title="Email (SMTP)"
-                description="The mail server the system sends its emails with (password resets, activity reminders)."
+                description="The mail server the system sends its emails with (activity reminders and other notices)."
                 chip={
                     <Chip
                         size="small"

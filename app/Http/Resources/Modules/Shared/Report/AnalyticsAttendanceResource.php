@@ -26,6 +26,7 @@ class AnalyticsAttendanceResource extends Resource
         return [
             'id' => $this->id,
             'participant' => $this->user?->name ?? 'Unknown',
+            'id_number' => $this->user?->id_number,
             'program' => $this->user?->program?->abbreviation ?? '—',
             'time_in' => Present::date($this->check_in_time, 'g:i A') ?? '—',
             'time_out' => Present::date($this->check_out_time, 'g:i A') ?? '—',

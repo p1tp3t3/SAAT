@@ -43,6 +43,8 @@ class ActivityLogSeeder extends Seeder
             [3, 'users', 'admin.users.update', 'Updated account :student'],
             [1, 'users', 'admin.users.active', 'Deactivated the account of :student'],
             [1, 'users', 'admin.users.assign-role', 'Changed the role of :student'],
+            [1, 'users', 'admin.users.reset-password', 'Reset the password of :student'],
+            [1, 'profile', 'admin.account.password', 'Changed their password'],
             [1, 'programs', 'admin.programs.update', 'Updated program :program'],
             [1, 'settings', 'admin.backups.store', 'Made a backup'],
             [1, 'settings', 'admin.settings.clear-cache', 'Cleared the cache'],
@@ -73,7 +75,6 @@ class ActivityLogSeeder extends Seeder
             [1, 'auth', 'login.locked', 'Sign-in locked for :email after 5 failed attempts'],
             [3, 'attendance', 'activities.attendance.scan', 'Recorded attendance at :activity'],
             [1, 'profile', 'profile.photo.update', 'Changed their profile picture'],
-            [1, 'auth', 'password.email', 'Asked for a password reset link'],
         ],
     ];
 

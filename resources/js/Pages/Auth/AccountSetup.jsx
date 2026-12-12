@@ -19,14 +19,14 @@ import { useState } from 'react';
 /**
  * The first sign-in (AccountSetupController): the user adds their profile picture and contact number, chooses their
  * own password and agrees to the Terms and Conditions (a modal) before using the system, all in one submit. Their name is set by the
- * administrator.
+ * administrator. passwordOnly: after an administrator reset the password of an account already set up, only a new
+ * password is asked.
  */
-export default function AccountSetup({ profile }) {
+export default function AccountSetup({ profile, passwordOnly = false }) {
     const { data, setData, put, processing, errors, reset } = useForm({
-        contact_number: profile.contact_number ?? '',
+        ...(passwordOnly ? {} : { contact_number: profile.contact_number ?? '', terms_accepted: false }),
         password: '',
         password_confirmation: '',
-        terms_accepted: false,
     });
     const [termsOpen, setTermsOpen] = useState(false);
 
@@ -41,22 +41,24 @@ export default function AccountSetup({ profile }) {
 
     return (
         <>
-            <PageMeta title="Set Up Your Account" />
+            <PageMeta title={passwordOnly ? 'Change Your Password' : 'Set Up Your Account'} />
 
             <Box sx={{ textAlign: 'center' }}>
                 <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                    Set up your account
+                    {passwordOnly ? 'Change your password' : 'Set up your account'}
                 </Typography>
                 <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
-                    Add your photo and contact number, then choose your own password.
+                    {passwordOnly
+                        ? 'Your password was reset by the administrator. Choose a new password of your own to continue.'
+                        : 'Add your photo and contact number, then choose your own password.'}
                 </Typography>
             </Box>
 
-            <FlashMessages keys={['error']} sx={{ mt: 2 }} />
+            <FlashMessages keys={['error']} />
 
             {/* who they are; the picture is saved as soon as it is chosen (camera button) */}
             <Box sx={{ my: 3, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
-                <ProfilePhoto name={profile.name} url={profile.avatar_url} size={96} />
+                {!passwordOnly && <ProfilePhoto name={profile.name} url={profile.avatar_url} size={96} />}
                 <Typography sx={{ mt: 1.5, fontWeight: 600 }}>{profile.name}</Typography>
                 {profile.id_number && (
                     <Typography variant="body2" sx={{ color: 'text.secondary' }}>
@@ -66,7 +68,7 @@ export default function AccountSetup({ profile }) {
                 <Typography variant="body2" sx={{ color: 'text.secondary', wordBreak: 'break-all' }}>
                     {profile.email}
                 </Typography>
-                {errors.photo ? (
+                {passwordOnly ? null : errors.photo ? (
                     <InputError message={errors.photo} className="mt-1" />
                 ) : (
                     !profile.avatar_url && (
@@ -81,46 +83,49 @@ export default function AccountSetup({ profile }) {
                 <FormBusy busy={processing}>
                     <Stack spacing={1.5}>
                         {/* digits only (the number keypad on phones) */}
-                        {field('contact_number', 'Contact number', {
-                            required: true,
-                            type: 'tel',
-                            placeholder: '09171234567',
-                            autoComplete: 'tel',
-                            onChange: (event) => setData('contact_number', event.target.value.replace(/\D/g, '').slice(0, 15)),
-                            slotProps: { htmlInput: { inputMode: 'numeric', pattern: '[0-9]*', maxLength: 15 } },
-                        })}
+                        {!passwordOnly &&
+                            field('contact_number', 'Contact number', {
+                                required: true,
+                                type: 'tel',
+                                placeholder: '09171234567',
+                                autoComplete: 'tel',
+                                onChange: (event) => setData('contact_number', event.target.value.replace(/\D/g, '').slice(0, 15)),
+                                slotProps: { htmlInput: { inputMode: 'numeric', pattern: '[0-9]*', maxLength: 15 } },
+                            })}
                         {field('password', 'New password', { required: true, autoComplete: 'new-password' }, PasswordInput)}
                         {field('password_confirmation', 'Confirm new password', { required: true, autoComplete: 'new-password' }, PasswordInput)}
 
-                        <Box>
-                            <Checkbox
-                                label={
-                                    <>
-                                        I agree to the{' '}
-                                        <Link
-                                            component="button"
-                                            type="button"
-                                            underline="hover"
-                                            sx={{ fontSize: 'inherit', verticalAlign: 'baseline' }}
-                                            onClick={(event) => {
-                                                // open the terms without ticking the box
-                                                event.preventDefault();
-                                                setTermsOpen(true);
-                                            }}
-                                        >
-                                            Terms and Conditions
-                                        </Link>
-                                        .
-                                    </>
-                                }
-                                checked={data.terms_accepted}
-                                onChange={(event) => setData('terms_accepted', event.target.checked)}
-                            />
-                            <InputError message={errors.terms_accepted} />
-                        </Box>
+                        {!passwordOnly && (
+                            <Box>
+                                <Checkbox
+                                    label={
+                                        <>
+                                            I agree to the{' '}
+                                            <Link
+                                                component="button"
+                                                type="button"
+                                                underline="hover"
+                                                sx={{ fontSize: 'inherit', verticalAlign: 'baseline' }}
+                                                onClick={(event) => {
+                                                    // open the terms without ticking the box
+                                                    event.preventDefault();
+                                                    setTermsOpen(true);
+                                                }}
+                                            >
+                                                Terms and Conditions
+                                            </Link>
+                                            .
+                                        </>
+                                    }
+                                    checked={data.terms_accepted}
+                                    onChange={(event) => setData('terms_accepted', event.target.checked)}
+                                />
+                                <InputError message={errors.terms_accepted} />
+                            </Box>
+                        )}
 
-                        <PrimaryButton type="submit" fullWidth loading={processing} disabled={!data.terms_accepted}>
-                            Save and continue
+                        <PrimaryButton type="submit" fullWidth loading={processing} disabled={!passwordOnly && !data.terms_accepted}>
+                            {passwordOnly ? 'Change password' : 'Save and continue'}
                         </PrimaryButton>
                         <Typography variant="body2" sx={{ textAlign: 'center', color: 'text.secondary' }}>
                             Not you?{' '}

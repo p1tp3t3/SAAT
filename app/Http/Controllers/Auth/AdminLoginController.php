@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Support\AdminLogin;
 use App\Support\Maintenance;
-use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -23,7 +22,6 @@ class AdminLoginController extends Controller
         $this->ensureOpen($password);
 
         return Inertia::render('Auth/Login', [
-            'canResetPassword' => Route::has('password.request'),
             'status' => session('status'),
             'adminKey' => $password,
         ]);

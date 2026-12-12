@@ -6,6 +6,7 @@ import SecondaryButton from '@/Components/Buttons/SecondaryButton';
 import UserFields, { fullName, nameData, userRules } from '@/Components/Forms/UserFields';
 import ContentCard from '@/Components/Others/ContentCard';
 import PageHeader from '@/Components/Others/PageHeader';
+import ResetPasswordButton from '@/Components/Buttons/ResetPasswordButton';
 import { useForm } from '@inertiajs/react';
 import Stack from '@mui/material/Stack';
 import { checkForm } from '@/utils/validation';
@@ -58,7 +59,14 @@ export default function Form({ user, roles, programs }) {
 
             <ContentCard maxWidth={672} component="form" onSubmit={submit} noValidate busy={form.processing}>
                 <Stack spacing={3}>
-                    <UserFields form={form} roles={roles} programs={programs} isEdit={isEdit} idNumber={user?.id_number} />
+                    <UserFields
+                        form={form}
+                        roles={roles}
+                        programs={programs}
+                        isEdit={isEdit}
+                        idNumber={user?.id_number}
+                        passwordAction={isEdit && <ResetPasswordButton user={user} disabled={form.processing} />}
+                    />
                     <Stack direction="row" spacing={2}>
                         <PrimaryButton type="submit" size="large" loading={form.processing} loadingText={isEdit ? 'Updating...' : 'Creating...'}>
                             {isEdit ? 'Update User' : 'Create User'}

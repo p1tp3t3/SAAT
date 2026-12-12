@@ -1,5 +1,6 @@
 import { confirmCreate, confirmUpdate, useConfirm } from '@/Providers/ConfirmProvider';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
+import ResetPasswordButton from '@/Components/Buttons/ResetPasswordButton';
 import UserFields, { fullName, nameData, userRules } from '@/Components/Forms/UserFields';
 import ConfirmDialog from '@/Components/Modals/ConfirmDialog';
 import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
@@ -64,7 +65,15 @@ export function UserFormModal({ show, onClose, user = null, roles, programs = []
             <ModalForm onSubmit={submit} noValidate busy={form.processing}>
                 <ModalBody>
                     <Stack spacing={2.5} sx={{ pt: 1 }}>
-                        <UserFields form={form} roles={roles} programs={programs} isEdit={isEdit} showProgram={showProgram} idNumber={user?.id_number} />
+                        <UserFields
+                            form={form}
+                            roles={roles}
+                            programs={programs}
+                            isEdit={isEdit}
+                            showProgram={showProgram}
+                            idNumber={user?.id_number}
+                            passwordAction={isEdit && <ResetPasswordButton user={user} disabled={form.processing} />}
+                        />
                     </Stack>
                 </ModalBody>
 

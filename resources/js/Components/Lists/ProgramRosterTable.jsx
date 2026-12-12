@@ -1,4 +1,4 @@
-import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
+import DataTable, { StackedCell, idNumberColumn } from '@/Components/Lists/DataTable';
 import StatusChip from '@/Components/Others/StatusChip';
 
 /** Program Head: an activity's students of their programs (present / absent / waiting) with their times; with several days, for the day shown. */
@@ -9,6 +9,7 @@ export default function ProgramRosterTable({ list, ...props }) {
         <DataTable
             title="Students"
             columns={[
+                idNumberColumn(),
                 { key: 'name', label: 'Student', render: (student) => <StackedCell primary={student.name} secondary={student.email} /> },
                 { key: 'program', label: 'Program', render: (student) => student.program ?? '—' },
                 ...(severalDays ? [{ key: 'day', label: 'Day', render: (student) => student.day ?? '—' }] : []),

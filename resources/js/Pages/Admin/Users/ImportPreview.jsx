@@ -1,13 +1,13 @@
 import BackButton from '@/Components/Buttons/BackButton';
 import PageMeta from '@/Components/Others/PageMeta';
 import { useConfirm } from '@/Providers/ConfirmProvider';
+import { useNotice } from '@/Providers/NoticeProvider';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
 import MetricTile from '@/Components/Cards/MetricTile';
 import ImportPreviewTable from '@/Components/Lists/ImportPreviewTable';
 import PageHeader from '@/Components/Others/PageHeader';
 import { router, usePage } from '@inertiajs/react';
-import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Paper from '@mui/material/Paper';
 import ToggleButton from '@mui/material/ToggleButton';
@@ -27,6 +27,17 @@ const filters = [
  */
 export default function ImportPreview({ token, fileName, programs, yearLevels, rows, counts, defaultPassword, expiresInMinutes }) {
     const { errors, flash } = usePage().props;
+    const notify = useNotice();
+
+    // the server's answer as a toast: a saved row, or why the import could not start
+    useEffect(() => {
+        if (errors?.rows) {
+            notify(errors.rows, 'error');
+        } else if (flash?.success) {
+            notify(`${flash.success} Statuses were checked again.`, 'success');
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [flash, errors?.rows]);
     const [selected, setSelected] = useState(() => new Set(rows.filter((row) => row.status === 'ready').map((row) => row.row)));
     const [filter, setFilter] = useState('all');
     const [busy, setBusy] = useState(false);
@@ -128,12 +139,6 @@ export default function ImportPreview({ token, fileName, programs, yearLevels, r
                 <MetricTile label="Invalid" value={counts.invalid} color="error" />
             </Box>
 
-            {errors.rows && (
-                <Alert severity="error" sx={{ mb: 2 }}>
-                    {errors.rows}
-                </Alert>
-            )}
-
             <Box sx={{ mb: 1.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }}>
                 <ToggleButtonGroup size="small" exclusive value={filter} onChange={(event, value) => value && setFilter(value)} aria-label="Show rows">
                     {filters.map(([value, label]) => (
@@ -151,12 +156,6 @@ export default function ImportPreview({ token, fileName, programs, yearLevels, r
                     {selected.size} of {counts.ready} ready users selected. Edit a duplicate or invalid row to fix it; otherwise it is not imported.
                 </Typography>
             </Box>
-
-            {flash.success && (
-                <Alert severity="success" sx={{ mb: 1.5 }}>
-                    {flash.success} Statuses were checked again.
-                </Alert>
-            )}
 
             <ImportPreviewTable
                 token={token}

@@ -41,3 +41,13 @@ test('users can logout', function () {
     $this->assertGuest();
     $response->assertRedirect('/');
 });
+
+test('users can sign in with their ID number instead of their email', function () {
+    $user = User::factory()->create(['id_number' => '2026-55555']);
+
+    $this->post('/login', ['email' => '2026-55555', 'password' => 'wrong-password'])->assertSessionHasErrors('email');
+    $this->assertGuest();
+
+    $this->post('/login', ['email' => ' 2026-55555 ', 'password' => 'password'])->assertSessionHasNoErrors();
+    $this->assertAuthenticatedAs($user);
+});

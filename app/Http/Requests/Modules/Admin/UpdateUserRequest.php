@@ -6,7 +6,6 @@ use App\Http\Requests\Concerns\ThrottlesRequest;
 use App\Models\Enrollment;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
 
 class UpdateUserRequest extends FormRequest
 {
@@ -24,8 +23,7 @@ class UpdateUserRequest extends FormRequest
             // the name and the ID number are set when the account is created and cannot be edited (not taken here)
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($this->route('user')?->id)],
             'role' => ['required', 'exists:roles,name'],
-            // Left blank, the current password is kept.
-            'password' => ['nullable', Password::defaults()],
+            // no password here: an administrator resets it instead (UserController::resetPassword)
             'program_id' => ['nullable', 'exists:program,id'],
             // a staff account's colour (its activities on the calendar); empty: its role's colour
             'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],

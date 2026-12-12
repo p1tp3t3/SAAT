@@ -1,5 +1,5 @@
 import RowActions from '@/Components/Buttons/RowActions';
-import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
+import DataTable, { StackedCell, idNumberColumn } from '@/Components/Lists/DataTable';
 import RollingAverage from '@/Components/Others/RollingAverage';
 
 /** The students with the lowest attendance. studentHref(student) links to a student's analytics. */
@@ -8,6 +8,7 @@ export default function LowestAttendanceTable({ list, studentHref, ...props }) {
         <DataTable
             title="Lowest Attendance"
             columns={[
+                idNumberColumn(),
                 {
                     key: 'name',
                     label: 'Student',

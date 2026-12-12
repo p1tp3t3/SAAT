@@ -1,4 +1,4 @@
-import DataTable from '@/Components/Lists/DataTable';
+import DataTable, { idNumberColumn } from '@/Components/Lists/DataTable';
 import StatusChip from '@/Components/Others/StatusChip';
 import Link from '@mui/material/Link';
 
@@ -11,6 +11,7 @@ export default function AttendanceLogTable({ list, geofenceEnabled, renderPhoto,
         <DataTable
             bare
             columns={[
+                idNumberColumn(),
                 { key: 'name', label: 'Name', cellSx: { fontWeight: 500 } },
                 { key: 'photo_in', label: 'Time In Photo', render: (row) => renderPhoto(row, 'in') },
                 { key: 'photo_out', label: 'Time Out Photo', render: (row) => renderPhoto(row, 'out') },

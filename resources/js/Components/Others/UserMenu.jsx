@@ -103,6 +103,14 @@ export default function UserMenu({ user, variant = 'icon' }) {
                         Profile
                     </MenuItem>
                 )}
+                {user.is_admin && (
+                    <MenuItem component={Link} href={route('admin.account.show')} onClick={close} sx={{ fontSize: '0.875rem' }}>
+                        <ListItemIcon>
+                            <Icon name="cog" className="h-4 w-4" />
+                        </ListItemIcon>
+                        Account Settings
+                    </MenuItem>
+                )}
                 <MenuItem
                     onClick={() => {
                         close();

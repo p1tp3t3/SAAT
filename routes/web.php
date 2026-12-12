@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\MaintenanceController;
 use App\Http\Controllers\Modules\ActivityOrganizer\ActivityOrganizerController;
+use App\Http\Controllers\Modules\Admin\AccountController;
 use App\Http\Controllers\Modules\Admin\ActivityLogController;
 use App\Http\Controllers\Modules\Admin\BackupController;
 use App\Http\Controllers\Modules\Admin\EnrollmentController;
@@ -225,6 +226,8 @@ Route::middleware(['auth', 'verified'])->prefix('admin')->name('admin.')->group(
         Route::resource('users', UserController::class);
         Route::prefix('users/{user}')->name('users.')->group(function () {
             Route::post('assign-role', [UserController::class, 'assignRole'])->name('assign-role');
+            // the password back to "{ID number}-{last name}", to be changed at the next sign-in
+            Route::post('reset-password', [UserController::class, 'resetPassword'])->name('reset-password');
             Route::patch('active', [UserController::class, 'setActive'])->name('active');
             // a student's enrollment history (program + year level per semester)
             Route::post('enrollments', [EnrollmentController::class, 'store'])->name('enrollments.store');
@@ -242,6 +245,13 @@ Route::middleware(['auth', 'verified'])->prefix('admin')->name('admin.')->group(
             Route::post('/', [BackupController::class, 'store'])->name('store');
             Route::get('{backup}', [BackupController::class, 'download'])->where('backup', '[A-Za-z0-9._-]+')->name('download');
             Route::delete('{backup}', [BackupController::class, 'destroy'])->where('backup', '[A-Za-z0-9._-]+')->name('destroy');
+        });
+
+        // Account Settings: their own account (the picture: profile.photo.*)
+        Route::prefix('account')->name('account.')->group(function () {
+            Route::get('/', [AccountController::class, 'show'])->name('show');
+            Route::put('/', [AccountController::class, 'update'])->name('update');
+            Route::put('password', [AccountController::class, 'password'])->name('password');
         });
 
         Route::prefix('settings')->name('settings.')->group(function () {

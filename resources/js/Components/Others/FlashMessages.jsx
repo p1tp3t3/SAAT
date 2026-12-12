@@ -1,31 +1,27 @@
+import { useNotice } from '@/Providers/NoticeProvider';
 import { usePage } from '@inertiajs/react';
-import Alert from '@mui/material/Alert';
-import Stack from '@mui/material/Stack';
+import { useEffect } from 'react';
 
 /**
- * Success / error / info banners from the session flash (and a general error, if any).
- * `keys` limits which ones are shown.
+ * The server's message after an action (the session flash: success / error / info, and a general error, if any),
+ * shown as a toast (top right) once per response. `keys` limits which ones are shown. It draws nothing on the page.
  */
-export default function FlashMessages({ keys = ['success', 'error', 'info'], sx = { mb: 3 } }) {
+export default function FlashMessages({ keys = ['success', 'error', 'info'] }) {
     const { flash = {}, errors = {} } = usePage().props;
-    const severity = { success: 'success', error: 'error', info: 'info' };
-    const messages = keys.filter((key) => flash[key]).map((key) => [severity[key], flash[key]]);
+    const notify = useNotice();
 
-    if (errors.general) {
-        messages.push(['error', errors.general]);
-    }
+    useEffect(() => {
+        // an error first (one toast at a time), then a success, then a notice
+        const order = ['error', 'success', 'info'].filter((key) => keys.includes(key));
+        const key = order.find((name) => flash?.[name]);
+        if (errors.general) {
+            notify(errors.general, 'error');
+        } else if (key) {
+            notify(flash[key], key);
+        }
+        // the flash is a new object on each response: each message shows once
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [flash, errors.general]);
 
-    if (messages.length === 0) {
-        return null;
-    }
-
-    return (
-        <Stack spacing={1.5} sx={sx}>
-            {messages.map(([type, text]) => (
-                <Alert key={type + text} severity={type} variant="outlined" sx={{ bgcolor: 'background.paper' }}>
-                    {text}
-                </Alert>
-            ))}
-        </Stack>
-    );
+    return null;
 }

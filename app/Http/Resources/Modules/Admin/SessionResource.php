@@ -30,6 +30,7 @@ class SessionResource extends Resource
             'user' => [
                 'id' => $this->user->id,
                 'name' => $this->user->name,
+                'id_number' => $this->user->id_number,
                 'email' => $this->user->email,
                 'program' => $this->user->userProgram?->program?->abbreviation,
             ],
