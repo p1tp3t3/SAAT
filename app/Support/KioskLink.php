@@ -32,6 +32,12 @@ class KioskLink
         return self::of('kiosk.feed', $kiosk);
     }
 
+    /** Where it sends its location. */
+    public static function locationUrl(Kiosk $kiosk): string
+    {
+        return self::of('kiosk.location', $kiosk);
+    }
+
     /**
      * Where it sends the attendance of students who enter their ID number on it. The activity's, with the kiosk as a detail: what a
      * kiosk kept while offline is still accepted after it was disconnected or deleted.

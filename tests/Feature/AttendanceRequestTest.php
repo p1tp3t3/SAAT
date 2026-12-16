@@ -4,6 +4,7 @@ use App\Events\KioskScanEvent;
 use App\Models\ActivityLog;
 use App\Models\Attendance;
 use App\Models\AttendanceRequest;
+use App\Models\Kiosk;
 use App\Models\Program;
 use App\Models\User;
 use App\Support\KioskLink;
@@ -160,16 +161,15 @@ it('runs each kiosk on one device until an organizer disconnects it', function (
     // its own device, also long after (it was offline)
     $this->travel(2)->hours();
     $this->withCookie($cookie, $token);
-    $this->get($url)->assertInertia(fn (Assert $page) => $page->component('Shared/Attendance/Kiosk', false)->where('kiosk', 'Kiosk '.$this->kiosk->kiosk_number));
+    $this->get($url)->assertInertia(fn (Assert $page) => $page->component('Shared/Attendance/Kiosk', false)->where('kiosk', 'Kiosk '.$this->kiosk->kiosk_code));
     $this->getJson(KioskLink::feedUrl($this->kiosk))->assertOk();
 
     // a second kiosk, then the first one disconnected: its device stops, and another one can start it
     $this->actingAs($this->organizer);
     $this->postJson(route('admin.activities.kiosks.store', $this->activity))->assertCreated()
         ->assertJsonPath('kiosk.name', fn (string $name) => preg_match('/^Kiosk K-[2-9A-HJ-NP-Z]{6}$/', $name) === 1 && $name !== $this->kiosk->name);
-    $this->getJson(route('admin.activities.kiosks.index', $this->activity))->assertJsonPath('kiosks.0.status', 'active')->assertJsonPath('kiosks.1.status', 'free');
-    $code = $this->kiosk->fresh()->codeFor($this->activity->days()->first());
-    $this->getJson(route('admin.activities.kiosks.index', $this->activity))->assertJsonPath('kiosks.0.qr_code', $code)->assertJsonPath('slot', $this->activity->placeDay()->slot());
+    $this->getJson(route('admin.activities.kiosks.index', $this->activity))->assertJsonPath('kiosks.0.status', 'free')->assertJsonPath('kiosks.1.status', 'active')->assertJsonPath('kiosks.0.added_ago', fn (string $ago) => str_ends_with($ago, 'ago'));
+    $this->getJson(route('admin.activities.kiosks.index', $this->activity))->assertJsonMissingPath('kiosks.1.qr_code')->assertJsonPath('slot', $this->activity->placeDay()->slot());
     $this->postJson(route('admin.activities.kiosks.disconnect', [$this->activity, $this->kiosk]))->assertOk();
     $this->getJson(KioskLink::feedUrl($this->kiosk))->assertStatus(409);
     $this->get($url)->assertInertia(fn (Assert $page) => $page->component('Shared/Attendance/KioskStart', false)->where('closed', false)->where('inUse', false));
@@ -197,13 +197,13 @@ it('gives each kiosk its own QR code, and records which one was scanned at Time 
     expect(Attendance::sole())->kiosk_id->toBe($this->kiosk->id)->kiosk_out_id->toBe($second->id);
     // it has attendance: kept
     $this->actingAs($this->organizer)->deleteJson(route('admin.activities.kiosks.destroy', [$this->activity, $second]))->assertStatus(422);
-    $this->getJson(route('admin.activities.attendance.updates', $this->activity))->assertJsonPath('attendances.0.kiosk', $this->kiosk->kiosk_number)->assertJsonPath('attendances.0.kiosk_out', $second->kiosk_number);
-    expect(Attendance::sole()->kioskLabel())->toBe("In: {$this->kiosk->kiosk_number} · Out: {$second->kiosk_number}");
+    $this->getJson(route('admin.activities.attendance.updates', $this->activity))->assertJsonPath('attendances.0.kiosk', $this->kiosk->kiosk_code)->assertJsonPath('attendances.0.kiosk_out', $second->kiosk_code);
+    expect(Attendance::sole()->kioskLabel())->toBe("In: {$this->kiosk->kiosk_code} · Out: {$second->kiosk_code}");
 
     // in the reports, the student's records and the PDFs
-    $this->get(route('admin.reports.attendance'))->assertOk()->assertInertia(fn (Assert $page) => $page->where('attendances', fn ($rows) => collect($rows['data'] ?? $rows)->contains(fn ($row) => $row['kiosk'] === $this->kiosk->kiosk_number && $row['kiosk_out'] === $second->kiosk_number)));
-    $this->get(route('admin.activities.analytics', $this->activity))->assertInertia(fn (Assert $page) => $page->where('attendances.0.kiosk_out', $second->kiosk_number));
-    $this->get(route('students.profile', $this->participant))->assertInertia(fn (Assert $page) => $page->where('attendanceLog.0.kiosk', $this->kiosk->kiosk_number));
+    $this->get(route('admin.reports.attendance'))->assertOk()->assertInertia(fn (Assert $page) => $page->where('attendances', fn ($rows) => collect($rows['data'] ?? $rows)->contains(fn ($row) => $row['kiosk'] === $this->kiosk->kiosk_code && $row['kiosk_out'] === $second->kiosk_code)));
+    $this->get(route('admin.activities.analytics', $this->activity))->assertInertia(fn (Assert $page) => $page->where('attendances.0.kiosk_out', $second->kiosk_code));
+    $this->get(route('students.profile', $this->participant))->assertInertia(fn (Assert $page) => $page->where('attendanceLog.0.kiosk', $this->kiosk->kiosk_code));
     $this->get(route('reports.activity.pdf', $this->activity))->assertOk();
 });
 
@@ -258,4 +258,35 @@ it('lets a program head run the kiosks of their own activities, and only those',
     $this->postJson(route('admin.activities.kiosks.disconnect', [$this->activity, $this->kiosk]))->assertOk();
     $this->deleteJson(route('admin.activities.kiosks.destroy', [$this->activity, $this->kiosk]))->assertOk();
     expect($this->activity->kiosks()->count())->toBe(1);
+});
+
+it('keeps where a running kiosk is, for the organizers and the students it is open to', function () {
+    $url = KioskLink::locationUrl($this->kiosk);
+    $place = ['latitude' => 6.9215, 'longitude' => 122.0791, 'accuracy' => 12.5];
+    $staff = route('admin.activities.kiosks.index', $this->activity);
+    $student = route('participant.activities.kiosks', $this->activity);
+
+    // each kiosk of an activity has its own pin color
+    expect($this->kiosk->color)->toBe(Kiosk::COLORS[0])->and($this->activity->kiosks()->create()->color)->toBe(Kiosk::COLORS[1]);
+    $this->activity->kiosks()->reorder('id', 'desc')->first()->delete();
+
+    // only the device it runs on, by the signed link
+    $this->postJson(route('kiosk.location', [$this->activity, $this->kiosk]), $place)->assertForbidden();
+    $this->postJson($url, $place)->assertStatus(409);
+    $this->withCredentials()->withCookie($this->kiosk->cookieName(), $this->kiosk->start());
+    $this->postJson($url, ['latitude' => 100, 'longitude' => 1])->assertStatus(422);
+    $this->postJson($url, $place)->assertOk();
+
+    $this->actingAs($this->organizer)->getJson($staff)->assertJsonPath('kiosks.0.location.lat', 6.9215)->assertJsonPath('kiosks.0.location.accuracy', 12.5);
+    // the students: its code and place only
+    $this->actingAs($this->participant)->getJson($student)->assertOk()->assertJsonCount(1, 'kiosks')
+        ->assertJsonPath('kiosks.0.color', Kiosk::COLORS[0])
+        ->assertJsonPath('kiosks.0.code', $this->kiosk->kiosk_code)->assertJsonPath('kiosks.0.location.lng', 122.0791)
+        ->assertJsonMissingPath('kiosks.0.url')->assertJsonMissingPath('kiosks.0.qr_code');
+
+    // one that is not running is not on their map; disconnected, its place is gone
+    $this->kiosk->fresh()->update(['last_seen_at' => now()->subMinutes(10)]);
+    $this->getJson($student)->assertJsonCount(0, 'kiosks');
+    $this->kiosk->fresh()->disconnect();
+    $this->actingAs($this->organizer)->getJson($staff)->assertJsonPath('kiosks.0.location', null);
 });

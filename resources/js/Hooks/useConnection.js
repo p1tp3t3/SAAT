@@ -1,50 +1,26 @@
-import { useEffect, useState } from 'react';
-
-const EVERY = 5000;
+import { useCallback, useEffect, useState } from 'react';
 
 /**
- * The connection, live: 'online', 'offline' (the device has no network) or 'unreachable' (it has one, but the server does not
- * answer). The network is the browser's own signal; the server is asked every 5 seconds (Laravel's /up).
+ * The connection, live: 'online', 'offline' (the device has no network: the browser's own signal) or 'unreachable' (it has one, but
+ * the server does not answer). Nothing is sent to find out: the page tells how its own requests went, with answered(error or nothing).
+ * Returns { connection, answered }.
  */
 export default function useConnection() {
-    const [connection, setConnection] = useState(() => (navigator.onLine ? 'online' : 'offline'));
+    const [network, setNetwork] = useState(() => navigator.onLine);
+    const [reachable, setReachable] = useState(true);
 
     useEffect(() => {
-        let stopped = false;
-        let checking = false;
-
-        const check = async () => {
-            if (!navigator.onLine) {
-                setConnection('offline');
-                return;
-            }
-            if (checking) {
-                return;
-            }
-            checking = true;
-            let reachable = false;
-            try {
-                reachable = (await fetch('/up', { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(EVERY) })).ok;
-            } catch {
-                // no answer
-            }
-            checking = false;
-            if (!stopped) {
-                setConnection(!navigator.onLine ? 'offline' : reachable ? 'online' : 'unreachable');
-            }
-        };
-
-        check();
-        const timer = setInterval(check, EVERY);
-        window.addEventListener('online', check);
-        window.addEventListener('offline', check);
+        const update = () => setNetwork(navigator.onLine);
+        window.addEventListener('online', update);
+        window.addEventListener('offline', update);
         return () => {
-            stopped = true;
-            clearInterval(timer);
-            window.removeEventListener('online', check);
-            window.removeEventListener('offline', check);
+            window.removeEventListener('online', update);
+            window.removeEventListener('offline', update);
         };
     }, []);
 
-    return connection;
+    // (a refusal, e.g. 409, is an answer too)
+    const answered = useCallback((error) => setReachable(!error || (Boolean(error.status) && error.status < 500)), []);
+
+    return { connection: !network ? 'offline' : reachable ? 'online' : 'unreachable', answered };
 }

@@ -1,3 +1,4 @@
+import ActionButton from '@/Components/Buttons/ActionButton';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import RowActions from '@/Components/Buttons/RowActions';
 import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
@@ -10,7 +11,6 @@ import StatusChip from '@/Components/Others/StatusChip';
 import { backupService } from '@/Services/Backup/BackupService';
 import { router } from '@inertiajs/react';
 import Alert from '@mui/material/Alert';
-import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import { useState } from 'react';
 
@@ -85,9 +85,9 @@ export default function Index({ backups }) {
                 subtitle="Back up the database and the uploaded files"
                 action={
                     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                        <Button variant="outlined" onClick={() => create(false)} disabled={Boolean(creating)} startIcon={<Icon name="document" className="h-4 w-4" />}>
+                        <ActionButton onClick={() => create(false)} disabled={Boolean(creating)} icon={<Icon name="document" className="h-4 w-4" />}>
                             {creating === 'database' ? 'Backing up...' : 'Database Only'}
-                        </Button>
+                        </ActionButton>
                         <PrimaryButton
                             onClick={() => create(true)}
                             loading={creating === 'all'}

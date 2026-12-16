@@ -18,8 +18,6 @@ import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import { useState } from 'react';
 
-const buttonSx = { px: 2.5, py: 1, fontSize: '0.875rem' };
-
 export default function Index({ users, roles, programs, filters = {}, schoolYears, selectedSchoolYear, selectedSemester }) {
     const { flash, errors, auth } = usePage().props;
     // null = closed, { user: null } = create, { user } = edit
@@ -40,17 +38,15 @@ export default function Index({ users, roles, programs, filters = {}, schoolYear
                 subtitle="Manage system users and roles"
                 action={
                     <>
-                        {/* the main action solid, the others tinted (as on the other pages' headers) */}
+                        {/* the main action solid, the others outlined (as on the other pages' headers) */}
                         <ActionButton
-                            color="secondary"
                             icon={<Icon name="refresh" className="h-4 w-4" />}
                             onClick={() => setBulkOpen(true)}
                             title="Change students' program and year level from a file (e.g. for a new semester)"
-                            sx={buttonSx}
                         >
                             Update Year Levels
                         </ActionButton>
-                        <ActionButton color="success" icon={<Icon name="upload" className="h-4 w-4" />} onClick={() => setImportOpen(true)} sx={buttonSx}>
+                        <ActionButton icon={<Icon name="upload" className="h-4 w-4" />} onClick={() => setImportOpen(true)}>
                             Import Users
                         </ActionButton>
                         <PrimaryButton startIcon={<Icon name="userAdd" className="h-5 w-5" />} onClick={() => setUserModal({ user: null })}>

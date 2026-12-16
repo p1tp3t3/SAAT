@@ -1,3 +1,4 @@
+import BackButton from '@/Components/Buttons/BackButton';
 import RichText from '@/Components/Others/RichText';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
@@ -10,9 +11,8 @@ import CheckInPayload from '@/Payloads/Attendance/CheckInPayload';
 import LocationFailedDialog from '@/Components/Modals/LocationFailedDialog';
 import Icon from '@/Components/Others/Icon';
 import StatusChip from '@/Components/Others/StatusChip';
-import { Link, usePage } from '@inertiajs/react';
+import { usePage } from '@inertiajs/react';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { attendanceService } from '@/Services/Attendance/AttendanceService';
@@ -323,9 +323,7 @@ export default function Activity({ activity, maxGpsAccuracy }) {
                 action={
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                         <StatusChip status={activity.status} />
-                        <Button component={Link} href={route('participant.activities.index')} size="small" startIcon={<Icon name="arrowLeft" className="h-4 w-4" />}>
-                            Back
-                        </Button>
+                        <BackButton href={route('participant.activities.index')} />
                     </Stack>
                 }
             />

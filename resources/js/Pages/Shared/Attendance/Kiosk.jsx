@@ -6,6 +6,7 @@ import PhotoModal, { PhotoThumb } from '@/Components/Modals/PhotoModal';
 import QrCode, { attendanceQrValue } from '@/Components/Others/QrCode';
 import StatusChip from '@/Components/Others/StatusChip';
 import useConnection from '@/Hooks/useConnection';
+import useKioskLocation from '@/Hooks/useKioskLocation';
 import { attendanceService } from '@/Services/Attendance/AttendanceService';
 import { currentDayIndex } from '@/utils/schedule';
 import { playBeep } from '@/utils/sound';
@@ -55,8 +56,9 @@ const initials = (name = '') =>
  * applies now, with buttons for the others (e.g. the morning's Time Out while the afternoon checks in). Students scan the code with their phones as usual;
  * one without internet enters their ID number here instead (KioskIdCard), also while the kiosk itself is offline.
  */
-export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, channel }) {
-    const connection = useConnection();
+export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl, channel }) {
+    const { connection, answered } = useConnection();
+    const located = useKioskLocation(locationUrl, connection);
     const clock = useManilaClock();
     const [now, setNow] = useState(() => new Date());
     const [rows, setRows] = useState([]);
@@ -101,6 +103,7 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, channel }) 
         const refresh = async () => {
             try {
                 const data = await attendanceService.fetchKioskFeed(feedUrl);
+                answered();
                 const list = (data.attendances ?? []).filter((row) => row.date === localDate());
                 setRows(list);
                 setCodes(data.codes ?? null);
@@ -115,6 +118,7 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, channel }) 
                     latestTimer = setTimeout(() => setLatest(null), 4000);
                 }
             } catch (error) {
+                answered(error);
                 // disconnected by an organizer: back to its start page (otherwise the QR code stays usable without the feed)
                 if (error.status === 409) {
                     router.reload();
@@ -127,12 +131,15 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, channel }) 
         // its own public channel: works without signing in
         const stopListening = channel ? attendanceService.onKioskAttendance(channel, refresh) : null;
         const interval = setInterval(refresh, stopListening ? 30000 : 3000);
+        // the network is back
+        window.addEventListener('online', refresh);
         return () => {
             clearInterval(interval);
+            window.removeEventListener('online', refresh);
             clearTimeout(latestTimer);
             stopListening?.();
         };
-    }, [activity.id, feedUrl, channel]);
+    }, [activity.id, feedUrl, channel, answered]);
 
     // today's code stays after its time has ended: that is when students Time Out
     const closed = activity.archived || activity.status === 'cancelled' || day?.status === 'cancelled' || (activity.status === 'completed' && !day);
@@ -164,6 +171,8 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, channel }) 
                         {day && !closed && <Chip label={timeInClosed ? 'Time In closed' : scanLabel} color={timeInClosed ? 'default' : 'primary'} sx={{ fontWeight: 700 }} />}
                         <StatusChip status={activity.status} />
                         <StatusChip status={connection} {...CONNECTION[connection]} />
+                        {/* not on the maps: the browser has to be allowed to share its location */}
+                        {!located && <StatusChip label="Location off" tone="warning" />}
                     </Stack>
                     <Typography sx={{ fontWeight: 700, fontSize: { xs: '1rem', md: '1.25rem' }, fontVariantNumeric: 'tabular-nums' }}>{clock}</Typography>
                     <FullscreenToggle />

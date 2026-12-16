@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 const POLL = 5000;
 
 /**
- * An activity's kiosks, live (staff): their status, and their QR codes, which change after each student who submits.
- * Returns { kiosks: null until loaded, over: its activity is over, slot: the day the codes are for, refresh }.
+ * An activity's kiosks, live (staff): their status and where they are.
+ * Returns { kiosks: null until loaded, over: its activity is over, slot: the day they are for, refresh }.
  */
 export default function useKiosks(activityId) {
     const [state, setState] = useState({ kiosks: null, over: false, slot: null });

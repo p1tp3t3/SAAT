@@ -17,7 +17,7 @@ export default function KioskStart({ kiosk, activity, closed, inUse, startUrl })
     const events = { onStart: () => setBusy(true), onFinish: () => setBusy(false) };
 
     // the kiosk was disconnected while this device still had attendance saved: that is sent from here too
-    useKioskAttendance({ connection: useConnection() });
+    useKioskAttendance({ connection: useConnection().connection });
 
     return (
         <LightTheme>
@@ -47,7 +47,9 @@ export default function KioskStart({ kiosk, activity, closed, inUse, startUrl })
                         </>
                     ) : (
                         <>
-                            <Typography variant="body2">Once started, it only works on this device.</Typography>
+                            <Typography variant="body2">
+                                Once started, it only works on this device. Allow its location, so organizers and students can find it on the map.
+                            </Typography>
                             <PrimaryButton loading={busy} onClick={() => router.post(startUrl, {}, events)}>
                                 Start Kiosk
                             </PrimaryButton>

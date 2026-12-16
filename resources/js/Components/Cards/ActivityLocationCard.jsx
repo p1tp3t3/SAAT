@@ -1,6 +1,8 @@
 import DirectionsButton from '@/Components/Buttons/DirectionsButton';
 import Icon from '@/Components/Others/Icon';
+import StandbyKiosks from '@/Components/Others/StandbyKiosks';
 import StatusChip from '@/Components/Others/StatusChip';
+import useStandbyKiosks from '@/Hooks/useStandbyKiosks';
 import { distanceInMeters, formatDistance, geofenceStatus } from '@/utils/geo';
 import { Link } from '@inertiajs/react';
 import Box from '@mui/material/Box';
@@ -34,6 +36,8 @@ export default function ActivityLocationCard({ activities, maxGpsAccuracy = 100,
     const watchId = useRef(null);
 
     const activity = sites.find((item) => item.id === selectedId) ?? sites[0];
+
+    const kiosks = useStandbyKiosks(activity?.id);
 
     const stopWatch = useCallback(() => {
         if (watchId.current !== null && navigator.geolocation) {
@@ -131,6 +135,7 @@ export default function ActivityLocationCard({ activities, maxGpsAccuracy = 100,
                         me={me}
                         siteLabel={activity?.location || activity?.title}
                         sitePhoto={activity?.venue_photo_url}
+                        kiosks={kiosks}
                         className="h-[260px] md:h-[320px]"
                     />
                 </Suspense>
@@ -146,6 +151,7 @@ export default function ActivityLocationCard({ activities, maxGpsAccuracy = 100,
                         <Typography variant="body2" sx={{ color: error ? 'error.main' : 'text.secondary', mt: 0.25 }}>
                             {detail}
                         </Typography>
+                        <StandbyKiosks kiosks={kiosks} />
                     </Box>
                     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                         {site && <DirectionsButton origin={me} destination={site} />}

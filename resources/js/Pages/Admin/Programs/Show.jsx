@@ -1,6 +1,6 @@
 import AnalyticsOverview from '@/Components/Analytics/AnalyticsOverview';
+import ActionButton from '@/Components/Buttons/ActionButton';
 import BackButton from '@/Components/Buttons/BackButton';
-import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import RowActions from '@/Components/Buttons/RowActions';
 import DetailGrid from '@/Components/Cards/DetailGrid';
 import StatCard from '@/Components/Cards/StatCard';
@@ -40,9 +40,9 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                     <Stack direction="row" spacing={1.5}>
                         <BackButton href={route('admin.programs.index', program.archived ? { view: 'archived' } : {})} />
                         {canManage && !program.archived && (
-                            <PrimaryButton startIcon={<Icon name="pencil" className="h-4 w-4" />} onClick={() => setEditing(true)}>
+                            <ActionButton icon={<Icon name="pencil" className="h-4 w-4" />} onClick={() => setEditing(true)}>
                                 Edit Program
-                            </PrimaryButton>
+                            </ActionButton>
                         )}
                     </Stack>
                 }

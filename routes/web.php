@@ -49,6 +49,7 @@ Route::middleware('signed')->prefix('kiosk/{activity}')->name('kiosk.')->group(f
         Route::get('/', [KioskController::class, 'show'])->name('show');
         Route::post('/', [KioskController::class, 'start'])->name('start');
         Route::get('feed', [KioskController::class, 'feed'])->middleware('throttle:live-feeds')->name('feed');
+        Route::post('location', [KioskController::class, 'locate'])->name('location');
     });
     Route::get('photos/{attendance}/{type?}', [KioskController::class, 'photo'])->whereIn('type', ['in', 'out'])->name('photo');
     // a student without internet on their phone: their ID number and photo, for an organizer to approve
@@ -72,6 +73,8 @@ Route::middleware(['auth', 'role:Participant'])->group(function () {
         Route::get('history', [ParticipantController::class, 'history'])->name('history');
         Route::get('activities', [ParticipantController::class, 'activities'])->name('activities.index');
         Route::get('activities/{activity}', [ParticipantController::class, 'show'])->name('activities.show');
+        // the kiosks on standby, for the map (API)
+        Route::get('activities/{activity}/kiosks', [ParticipantController::class, 'kiosks'])->middleware('throttle:live-feeds')->name('activities.kiosks');
     });
 });
 

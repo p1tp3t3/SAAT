@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Modules\Shared;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Shared\KioskAttendanceRequest;
+use App\Http\Requests\Modules\Shared\KioskLocationRequest;
 use App\Http\Resources\Modules\Shared\ActivityResource;
 use App\Http\Resources\Modules\Shared\AttendanceLogResource;
 use App\Models\ActivityDay;
@@ -57,6 +58,7 @@ class KioskController extends Controller
             'kiosk' => $kiosk->name,
             'feedUrl' => KioskLink::feedUrl($kiosk),
             'submitUrl' => KioskLink::submitUrl($kiosk),
+            'locationUrl' => KioskLink::locationUrl($kiosk),
             // its public broadcast channel (a secret name): the feed refreshes as soon as someone checks in
             'channel' => KioskLink::channel($activity),
         ]);
@@ -118,6 +120,21 @@ class KioskController extends Controller
                 'time_out_photo_url' => $row['time_out_photo_url'] ? KioskLink::photoUrl($activity, $attendances[$index], 'out') : null,
             ])->values(),
         ]);
+    }
+
+    /** Where its device is now, for the organizers' and the students' maps. 409: it no longer runs on this device. */
+    public function locate(KioskLocationRequest $request, ActivitySchedule $activity, Kiosk $kiosk): JsonResponse
+    {
+        $this->belongs($activity, $kiosk);
+        if (! $kiosk->runsOn($request->cookie($kiosk->cookieName()))) {
+            return response()->json(['message' => "{$kiosk->name} was disconnected from this device."], 409);
+        }
+        // (once the activity is over it stays where it was)
+        if (! $activity->kiosksClosed()) {
+            $kiosk->update([...$request->safe(['latitude', 'longitude']), 'accuracy' => $request->validated('accuracy'), 'located_at' => now()]);
+        }
+
+        return response()->json(['success' => true]);
     }
 
     /**

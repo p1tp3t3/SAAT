@@ -1,8 +1,7 @@
-import ActionButton from '@/Components/Buttons/ActionButton';
+import RowActions from '@/Components/Buttons/RowActions';
 import DataTable, { StackedCell, idNumberColumn } from '@/Components/Lists/DataTable';
 import { PhotoThumb } from '@/Components/Modals/PhotoModal';
 import StatusChip from '@/Components/Others/StatusChip';
-import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 
 const STATUS = {
@@ -19,7 +18,9 @@ export default function AttendanceRequestTable({ list, filter, empty, busy, onPh
                 { key: 'photo', label: 'Photo', sortable: false, render: (row) => <PhotoThumb url={row.photo_url} alt={`Photo of ${row.name}`} onOpen={() => onPhoto(row)} /> },
                 idNumberColumn(),
                 { key: 'name', label: 'Student', render: (row) => <StackedCell primary={row.name} secondary={row.program} /> },
-                { key: 'activity', label: 'Activity', render: (row) => <StackedCell primary={row.activity} secondary={[row.day, row.kiosk].filter(Boolean).join(' · ')} /> },
+                { key: 'activity', label: 'Activity', render: (row) => <StackedCell primary={row.activity} secondary={row.day} /> },
+                // one request is one Time In or Time Out: a single kiosk
+                { key: 'kiosk', label: 'Kiosk Code', render: (row) => row.kiosk ?? '—', cellSx: { whiteSpace: 'nowrap' } },
                 {
                     key: 'submitted_order',
                     label: 'Submitted',
@@ -46,14 +47,12 @@ export default function AttendanceRequestTable({ list, filter, empty, busy, onPh
                     label: 'Actions',
                     render: (row) =>
                         row.status === 'pending' ? (
-                            <Stack direction="row" spacing={1}>
-                                <ActionButton color="success" loading={busy === row.id} disabled={Boolean(busy)} onClick={() => onApprove(row)}>
-                                    Approve
-                                </ActionButton>
-                                <ActionButton color="error" disabled={Boolean(busy)} onClick={() => onReject(row)}>
-                                    Reject
-                                </ActionButton>
-                            </Stack>
+                            <RowActions
+                                actions={[
+                                    { label: 'Approve', icon: 'check', disabled: Boolean(busy), onClick: () => onApprove(row) },
+                                    { label: 'Reject', icon: 'x', danger: true, disabled: Boolean(busy), onClick: () => onReject(row) },
+                                ]}
+                            />
                         ) : (
                             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                                 {row.reviewed_by ? `By ${row.reviewed_by}` : '—'}

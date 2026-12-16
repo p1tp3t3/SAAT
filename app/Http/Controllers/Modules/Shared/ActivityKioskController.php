@@ -9,7 +9,7 @@ use App\Models\Kiosk;
 use Illuminate\Http\JsonResponse;
 
 /**
- * An activity's kiosks, for the staff who can see it (the Kiosks dialog of the activity page): adding one, disconnecting
+ * An activity's kiosks, for the staff who can see it (the Kiosks tab of the activity page): adding one, disconnecting
  * its device (so another one can start it) and deleting one. Once the
  * activity is over (ActivitySchedule::kiosksClosed) they are only shown, with its status. The kiosk's own screen: KioskController.
  */
@@ -24,7 +24,8 @@ class ActivityKioskController extends Controller
         $this->authorizeActivityView($activity);
 
         return response()->json([
-            'kiosks' => KioskResource::many($activity->kiosks()->get()->each->setRelation('activity', $activity)),
+            // the newest first
+            'kiosks' => KioskResource::many($activity->kiosks()->reorder('id', 'desc')->get()->each->setRelation('activity', $activity)),
             'closed' => $activity->kiosksClosed(),
             // the day (time slot) their QR codes are for: the one that applies now, else the first
             'slot' => $activity->placeDay()?->slot(),

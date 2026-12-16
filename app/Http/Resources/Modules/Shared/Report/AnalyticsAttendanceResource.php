@@ -31,8 +31,8 @@ class AnalyticsAttendanceResource extends Resource
             'time_in' => Present::date($this->check_in_time, 'g:i A') ?? '—',
             'time_out' => Present::date($this->check_out_time, 'g:i A') ?? '—',
             'status' => ucfirst($this->status ?? 'N/A'),
-            'kiosk' => $this->kiosk?->kiosk_number,
-            'kiosk_out' => $this->kioskOut?->kiosk_number,
+            'kiosk' => $this->kiosk?->kiosk_code,
+            'kiosk_out' => $this->kioskOut?->kiosk_code,
             'distance' => $this->distance_from_event === null ? '—' : number_format($this->distance_from_event, 1).' m',
             ...($this->withActivity ? [
                 'activity_id' => $this->activity_schedule_id,

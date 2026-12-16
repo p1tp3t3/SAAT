@@ -1,20 +1,11 @@
+import ActionButton from '@/Components/Buttons/ActionButton';
 import Icon from '@/Components/Others/Icon';
-import Button from '@mui/material/Button';
 
 /** "Generate Report": the record's PDF report, opened in a new tab (where it can be printed or downloaded). */
-export default function GenerateReportButton({ href, label = 'Generate Report', sx }) {
+export default function GenerateReportButton({ href, label = 'Generate Report' }) {
     return (
-        <Button
-            variant="contained"
-            size="small"
-            component="a"
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            startIcon={<Icon name="document" className="h-4 w-4" />}
-            sx={sx}
-        >
+        <ActionButton component="a" href={href} target="_blank" rel="noopener noreferrer" icon={<Icon name="document" className="h-4 w-4" />}>
             {label}
-        </Button>
+        </ActionButton>
     );
 }

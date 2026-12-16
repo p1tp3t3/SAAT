@@ -1,9 +1,9 @@
 import { StackedCell } from '@/Components/Lists/DataTable';
 
-/** The "Kiosk No." column of attendance tables: the kiosk numbers of the Time In and the Time Out (row.kiosk, row.kiosk_out). */
+/** The "Kiosk Code" column of attendance tables: the kiosk codes of the Time In and the Time Out (row.kiosk, row.kiosk_out). */
 const kioskColumn = {
     key: 'kiosk',
-    label: 'Kiosk No.',
+    label: 'Kiosk Code',
     sortValue: (row) => row.kiosk ?? row.kiosk_out ?? '',
     render: (row) => {
         const [first, second] = [row.kiosk && `In: ${row.kiosk}`, row.kiosk_out && `Out: ${row.kiosk_out}`].filter(Boolean);

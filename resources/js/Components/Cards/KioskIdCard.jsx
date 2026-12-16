@@ -3,6 +3,7 @@ import TextInput from '@/Components/Inputs/TextInput';
 import FaceCaptureModal from '@/Components/Modals/FaceCaptureModal';
 import useKioskAttendance from '@/Hooks/useKioskAttendance';
 import { useNotice } from '@/Providers/NoticeProvider';
+import { loadFaceCheck } from '@/utils/faceCheck';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
@@ -26,6 +27,11 @@ export default function KioskIdCard({ activity, day, shown, opensNext, scanLabel
 
     const waiting = saved.filter((entry) => !entry.refused);
     const refused = saved.filter((entry) => entry.refused);
+
+    // loaded with the page, so the photo check also works when the connection is lost later
+    useEffect(() => {
+        loadFaceCheck().catch(() => {});
+    }, []);
 
     const done = useRef(onDone);
     useEffect(() => {

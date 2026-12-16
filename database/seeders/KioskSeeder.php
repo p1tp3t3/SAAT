@@ -22,7 +22,8 @@ use Illuminate\Support\Str;
  *
  *   php artisan db:seed --class=KioskSeeder
  *
- * Skipped when the test activities already have kiosks.
+ * Each kiosk has its own pin color (Kiosk::newColor) and, at the activities that started, the place it stood at, for the maps. When the
+ * test activities already have kiosks, only the places that are missing are added.
  */
 class KioskSeeder extends Seeder
 {
@@ -46,8 +47,14 @@ class KioskSeeder extends Seeder
             ->orderByStart('desc')
             ->get();
 
-        if ($activities->isEmpty() || Kiosk::whereIn('activity_schedule_id', $activities->pluck('id'))->exists()) {
-            $this->command?->warn('KioskSeeder: there are no test activities, or they already have kiosks: skipped.');
+        if ($activities->isEmpty()) {
+            $this->command?->warn('KioskSeeder: there are no test activities: skipped.');
+
+            return;
+        }
+        if (Kiosk::whereIn('activity_schedule_id', $activities->pluck('id'))->exists()) {
+            $placed = DB::transaction(fn () => $activities->sum(fn (ActivitySchedule $activity) => $this->placeKiosks($activity)));
+            $this->command?->info("KioskSeeder: the test activities already have kiosks; {$placed} got their place on the map.");
 
             return;
         }
@@ -71,10 +78,32 @@ class KioskSeeder extends Seeder
             'created_at' => $activity->created_at,
         ]), range(1, self::KIOSKS));
 
+        $this->placeKiosks($activity);
         foreach ($kiosks as $index => $kiosk) {
             $activity->attendances()->whereRaw('id % 4 in ('.($index === 0 ? '0, 1' : '2').')')->update(['kiosk_id' => $kiosk->id]);
             $activity->attendances()->whereNotNull('check_out_time')->whereRaw('id % 5 in ('.($index === 0 ? '0, 1' : '2, 3').')')->update(['kiosk_out_id' => $kiosk->id]);
         }
+    }
+
+    /** Where its kiosks stood, once a day of it is over: on both sides of the venue's pin. Returns how many had no place yet. */
+    private function placeKiosks(ActivitySchedule $activity): int
+    {
+        $place = $activity->endedDays()->last();
+        if ($place?->latitude === null) {
+            return 0;
+        }
+
+        return $activity->kiosks()->get()->filter(function (Kiosk $kiosk, int $index) use ($place) {
+            $side = $index % 2 === 0 ? 1 : -1;
+            $away = 1 + intdiv($index, 2);
+
+            return $kiosk->latitude === null && $kiosk->update([
+                'latitude' => $place->latitude + $side * $away * 0.0002,
+                'longitude' => $place->longitude + $side * $away * 0.00025,
+                'accuracy' => 12,
+                'located_at' => $place->ends_at,
+            ]);
+        })->count();
     }
 
     private function addRequests(ActivitySchedule $activity, Collection $students): void

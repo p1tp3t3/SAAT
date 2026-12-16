@@ -1,3 +1,4 @@
+import ActionButton from '@/Components/Buttons/ActionButton';
 import NotificationList, { applyDeleted, NotificationEmpty } from '@/Components/Lists/NotificationList';
 import BottomNav from '@/Components/Others/BottomNav';
 import Icon from '@/Components/Others/Icon';
@@ -9,7 +10,6 @@ import { notificationService } from '@/Services/Notification/NotificationService
 import useNotificationSeen from '@/Hooks/useNotificationSeen';
 import { usePage } from '@inertiajs/react';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Tab from '@mui/material/Tab';
@@ -63,19 +63,12 @@ export default function Index({ items, pageLimit }) {
                 subtitle={`${unread ? `${unread} unread · ` : ''}Your latest ${pageLimit} notifications`}
                 action={
                     <Stack direction="row" spacing={1}>
-                        <Button variant="outlined" size="small" onClick={markAllRead} disabled={!unread} startIcon={<Icon name="check" className="h-4 w-4" />}>
+                        <ActionButton onClick={markAllRead} disabled={!unread} icon={<Icon name="check" className="h-4 w-4" />}>
                             Mark all as read
-                        </Button>
-                        <Button
-                            variant="outlined"
-                            color="error"
-                            size="small"
-                            onClick={deleteAll}
-                            disabled={!items.length || deleting}
-                            startIcon={<Icon name="trash" className="h-4 w-4" />}
-                        >
+                        </ActionButton>
+                        <ActionButton onClick={deleteAll} disabled={!items.length || deleting} icon={<Icon name="trash" className="h-4 w-4" />}>
                             Delete all
-                        </Button>
+                        </ActionButton>
                     </Stack>
                 }
             />

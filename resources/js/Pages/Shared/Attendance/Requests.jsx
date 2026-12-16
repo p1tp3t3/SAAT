@@ -3,6 +3,7 @@ import PhotoModal from '@/Components/Modals/PhotoModal';
 import RejectRequestModal from '@/Components/Modals/RejectRequestModal';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
+import { useConfirm } from '@/Providers/ConfirmProvider';
 import { useNotice } from '@/Providers/NoticeProvider';
 import { attendanceService } from '@/Services/Attendance/AttendanceService';
 import { router, usePoll } from '@inertiajs/react';
@@ -15,6 +16,7 @@ const STATUSES = ['pending', 'approved', 'rejected'];
 /** Attendance sent at the kiosk by ID number (students without internet): the organizer approves it, or rejects it with a reason. */
 export default function Requests({ requests }) {
     const notify = useNotice();
+    const confirm = useConfirm();
     const [status, setStatus] = useState('pending');
     const [photo, setPhoto] = useState(null);
     const [rejecting, setRejecting] = useState(null);
@@ -26,6 +28,14 @@ export default function Requests({ requests }) {
     const reload = () => router.reload({ only: ['requests'] });
 
     const approve = async (row) => {
+        const message = (
+            <>
+                The {row.mode} of <strong>{row.name}</strong> for <strong>{row.activity}</strong> ({row.submitted_at}) will be recorded as attendance. This cannot be undone.
+            </>
+        );
+        if (!(await confirm({ title: 'Approve request?', message, confirmLabel: 'Approve' }))) {
+            return;
+        }
         setApproving(row.id);
         try {
             notify((await attendanceService.approveRequest(row.id)).message);

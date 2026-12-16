@@ -4,7 +4,8 @@ import RichText from '@/Components/Others/RichText';
 import PageMeta from '@/Components/Others/PageMeta';
 import ActionButton from '@/Components/Buttons/ActionButton';
 import GeofenceCard from '@/Components/Cards/GeofenceCard';
-import QrCodeCard from '@/Components/Cards/QrCodeCard';
+import KiosksCard from '@/Components/Cards/KiosksCard';
+import useKiosks from '@/Hooks/useKiosks';
 import ActivityScheduleTable from '@/Components/Lists/ActivityScheduleTable';
 import AttendanceLogTable from '@/Components/Lists/AttendanceLogTable';
 import { ActivityEditModal, DeleteScheduleModal } from '@/Components/Modals/ActivityModals';
@@ -14,6 +15,7 @@ import ContentCard from '@/Components/Others/ContentCard';
 import FlashMessages from '@/Components/Others/FlashMessages';
 import Icon from '@/Components/Others/Icon';
 import Notice from '@/Components/Others/Notice';
+import { KioskPin } from '@/Components/Others/StandbyKiosks';
 import PageHeader from '@/Components/Others/PageHeader';
 import StatusChip from '@/Components/Others/StatusChip';
 import { targetLabel } from '@/utils/format';
@@ -22,7 +24,6 @@ import { usePage } from '@inertiajs/react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
-import Stack from '@mui/material/Stack';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
@@ -31,6 +32,7 @@ import { useEffect, useRef, useState } from 'react';
 
 export default function Show({ activity, attendanceLogs, programs, scheduleActivities }) {
     const { errors, auth } = usePage().props;
+    const kiosks = useKiosks(activity.id);
     const [editOpen, setEditOpen] = useState(() => Object.keys(errors).length > 0);
     const [deleting, setDeleting] = useState(null);
     const [photo, setPhoto] = useState(null);
@@ -50,6 +52,19 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
     const multiDay = days.length > 1;
     const [selectedDay, setSelectedDay] = useState(() => days[Math.max(0, currentDayIndex(days))]?.slot ?? null);
     const dayRows = multiDay ? rows.filter((row) => row.slot === selectedDay) : rows;
+
+    // the log's kiosk tabs: all, each kiosk (its Time Ins and Time Outs), and the records not taken at one
+    const [selectedKiosk, setSelectedKiosk] = useState('all');
+    const atKiosk = (code) => dayRows.filter((row) => row.kiosk === code || row.kiosk_out === code);
+    const withoutKiosk = dayRows.filter((row) => !row.kiosk && !row.kiosk_out);
+    const kioskTabs = kiosks.kiosks?.length
+        ? [
+              { value: 'all', label: 'All', rows: dayRows },
+              ...kiosks.kiosks.map((kiosk) => ({ value: kiosk.code, label: kiosk.code, color: kiosk.color, rows: atKiosk(kiosk.code) })),
+              ...(withoutKiosk.length ? [{ value: 'none', label: 'No kiosk', rows: withoutKiosk }] : []),
+          ]
+        : [];
+    const kioskTab = kioskTabs.find((item) => item.value === selectedKiosk) ?? kioskTabs[0];
 
     useEffect(() => {
         setRows(attendanceLogs ?? []);
@@ -150,21 +165,22 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                     <>
                         {activity.can_manage && !activity.archived && (
                             <>
-                                <ActionButton color="secondary" onClick={() => setEditOpen(true)} sx={{ px: 2.5, py: 1, fontSize: '0.875rem' }}>
+                                <ActionButton icon={<Icon name="pencil" className="h-4 w-4" />} onClick={() => setEditOpen(true)}>
                                     Edit
                                 </ActionButton>
                                 {/* one with attendance records is kept (its activity can be archived) */}
                                 {!activity.has_attendance && (
-                                    <ActionButton
-                                        color="error"
-                                        icon={<Icon name="trash" className="h-4 w-4" />}
-                                        onClick={() => setDeleting(activity)}
-                                        sx={{ px: 2.5, py: 1, fontSize: '0.875rem' }}
-                                    >
+                                    <ActionButton icon={<Icon name="trash" className="h-4 w-4" />} onClick={() => setDeleting(activity)}>
                                         Delete
                                     </ActionButton>
                                 )}
                             </>
+                        )}
+                        {/* analytics are the activity organizer's / program head's who run it, not the administrator's */}
+                        {!auth.user.is_admin && (
+                            <ActionButton icon={<Icon name="chart" className="h-4 w-4" />} href={route('admin.activities.analytics', activity.id)}>
+                                Analytics
+                            </ActionButton>
                         )}
                         {/* the activity's report, as a PDF (activity organizers and program heads) */}
                         {(auth.user.is_organizer || auth.user.is_program_head) && <GenerateReportButton href={route('reports.activity.pdf', activity.id)} />}
@@ -182,24 +198,22 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
 
             <FlashMessages keys={['success']} />
 
-            <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label="Activity sections" sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}>
+            <Tabs
+                value={tab}
+                onChange={(_, value) => setTab(value)}
+                variant="scrollable"
+                scrollButtons="auto"
+                aria-label="Activity sections"
+                sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}
+            >
                 <Tab value="overview" label="Overview" sx={{ textTransform: 'none', fontWeight: 600 }} />
+                <Tab value="kiosks" label={kiosks.kiosks?.length ? `Kiosks (${kiosks.kiosks.length})` : 'Kiosks'} sx={{ textTransform: 'none', fontWeight: 600 }} />
+                <Tab value="map" label="Map" sx={{ textTransform: 'none', fontWeight: 600 }} />
                 {seesAttendance && <Tab value="attendance" label={`Attendance Log (${count ?? 0})`} sx={{ textTransform: 'none', fontWeight: 600 }} />}
             </Tabs>
 
-            {/* Overview — left: what the activity is; right: what staff do with it (QR code, location) */}
-            <Box
-                hidden={tab !== 'overview'}
-                sx={{
-                    mb: 3,
-                    '&[hidden]': { display: 'none' },
-                    display: 'grid',
-                    gap: 3,
-                    alignItems: 'start',
-                    gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 2fr) minmax(0, 1fr)' },
-                }}
-            >
-                <ContentCard title="Details" subtitle={activity.countdown ?? undefined}>
+            {tab === 'overview' && (
+                <ContentCard subtitle={activity.countdown ?? undefined}>
                     <Box
                         component="dl"
                         sx={{
@@ -245,16 +259,16 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                         </>
                     )}
                 </ContentCard>
+            )}
 
-                <Stack spacing={3}>
-                    <QrCodeCard activity={activity} />
-                    <GeofenceCard activity={activity} />
-                </Stack>
-            </Box>
+            {tab === 'kiosks' && <KiosksCard activity={activity} live={kiosks} />}
+
+            {/* the check-in area, and where the kiosks are */}
+            {tab === 'map' && <GeofenceCard activity={activity} live={kiosks} />}
 
             {/* Attendance Log tab (kept mounted, so the live log keeps updating while the other tab is open) */}
             {seesAttendance && (
-                <ContentCard title="Attendance Time Log" padding={false} hidden={tab !== 'attendance'} sx={{ '&[hidden]': { display: 'none' } }}>
+                <ContentCard padding={false} hidden={tab !== 'attendance'} sx={{ '&[hidden]': { display: 'none' } }}>
                     <Box sx={{ px: 1, pb: 1 }}>
                         {multiDay && (
                             <Tabs
@@ -287,13 +301,40 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                                 })}
                             </Tabs>
                         )}
+                        {kioskTab && (
+                            <Tabs
+                                value={kioskTab.value}
+                                onChange={(_, value) => setSelectedKiosk(value)}
+                                variant="scrollable"
+                                scrollButtons="auto"
+                                aria-label="Attendance by kiosk"
+                                sx={{ px: 1, mb: 1, borderBottom: 1, borderColor: 'divider' }}
+                            >
+                                {kioskTabs.map((item) => (
+                                    <Tab
+                                        key={item.value}
+                                        value={item.value}
+                                        icon={item.color ? <KioskPin color={item.color} /> : undefined}
+                                        iconPosition="start"
+                                        label={`${item.label} (${item.rows.length})`}
+                                        sx={{ textTransform: 'none', fontWeight: 600, minHeight: 48 }}
+                                    />
+                                ))}
+                            </Tabs>
+                        )}
                         <AttendanceLogTable
-                            key={selectedDay ?? 'all'}
-                            list={dayRows}
+                            key={`${selectedDay ?? 'all'}-${kioskTab?.value ?? 'all'}`}
+                            list={kioskTab?.rows ?? dayRows}
                             geofenceEnabled={activity.geofence_enabled}
                             renderPhoto={photoCell}
                             onShowLocation={setLocated}
-                            empty={multiDay ? 'No attendance has been recorded for this day yet.' : undefined}
+                            empty={
+                                kioskTab && kioskTab.value !== 'all'
+                                    ? 'No attendance has been recorded at this kiosk yet.'
+                                    : multiDay
+                                      ? 'No attendance has been recorded for this day yet.'
+                                      : undefined
+                            }
                         />
                     </Box>
                 </ContentCard>

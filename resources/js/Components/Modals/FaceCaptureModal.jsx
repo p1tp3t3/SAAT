@@ -1,6 +1,7 @@
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import DialogShell, { ModalBody, ModalFooter, ModalHeader } from '@/Components/Modals/DialogShell';
 import Icon from '@/Components/Others/Icon';
+import { faceProblem, loadFaceCheck } from '@/utils/faceCheck';
 import Alert from '@mui/material/Alert';
 import AlertTitle from '@mui/material/AlertTitle';
 import Box from '@mui/material/Box';
@@ -14,13 +15,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const PORTRAIT = 3 / 4;
 const MAX_HEIGHT = 1280;
 
+/** The live check of the student's position: a small picture, this often; given up when it cannot load in time. */
+const CHECK_HEIGHT = 480;
+const CHECK_EVERY = 300;
+const LOAD_LIMIT = 15000;
+
 const HINTS = {
     capture: 'Hold the phone at arm’s length so your head and upper body fit the outline, with the venue behind you, then capture.',
     review: 'Check that your upper body and the venue are both clearly visible, then tick the confirmation below to submit your attendance.',
 };
 
 /** The centre of the video cut to a portrait, mirrored like the preview the student saw. */
-function grabPortrait(video) {
+function grabPortrait(video, maxHeight = MAX_HEIGHT) {
     let sw = video.videoWidth;
     let sh = video.videoHeight;
     if (sw / sh > PORTRAIT) {
@@ -28,7 +34,7 @@ function grabPortrait(video) {
     } else {
         sh = sw / PORTRAIT;
     }
-    const scale = Math.min(1, MAX_HEIGHT / sh);
+    const scale = Math.min(1, maxHeight / sh);
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(sw * scale);
     canvas.height = Math.round(sh * scale);
@@ -58,8 +64,8 @@ function stamp(canvas, label) {
     context.fillText(text, margin + padding, canvas.height - margin - padding - fontSize / 2, width - padding * 2);
 }
 
-/** The half-body outline (head and shoulders) shown over the camera. */
-function HalfBodyGuide() {
+/** The half-body outline (head and shoulders) shown over the camera; green when the student is in the right position. */
+function HalfBodyGuide({ ready }) {
     return (
         <Box
             component="svg"
@@ -68,7 +74,7 @@ function HalfBodyGuide() {
             aria-hidden
             sx={{ pointerEvents: 'none', position: 'absolute', inset: 0, width: '100%', height: '100%' }}
         >
-            <g fill="none" stroke="rgba(255,255,255,0.85)" strokeWidth="3" strokeDasharray="10 8">
+            <g fill="none" stroke={ready ? '#4ade80' : 'rgba(255,255,255,0.85)'} strokeWidth="3" strokeDasharray="10 8">
                 <ellipse cx="150" cy="150" rx="58" ry="72" />
                 <path d="M40 400 C 40 300, 90 255, 150 255 C 210 255, 260 300, 260 400" />
             </g>
@@ -79,6 +85,8 @@ function HalfBodyGuide() {
 /**
  * The attendance photo: the student's half-body picture from the front camera, stamped with the activity and
  * the time. Once captured, the student ticks that they are at the activity before they can submit.
+ * The photo can only be taken when one face is in the outline, looking at the camera (faceCheck). A device that cannot load
+ * that check takes the photo without it.
  * onConfirm(blob) must return a promise; reject it with an Error to show the message and allow a retry.
  * label: the activity's name for the stamp; location: its venue (named in the disclaimer); onCancel() closes without submitting.
  * title and captureHint: other words for the heading and the instruction (the kiosk).
@@ -92,6 +100,10 @@ export default function FaceCaptureModal({ show, label = '', location = '', titl
     const [submitting, setSubmitting] = useState(false);
     const [agreed, setAgreed] = useState(false);
     const [message, setMessage] = useState(captureHint);
+    // the live check: loading | problem (with what to fix) | ready | off (this device cannot check)
+    const [position, setPosition] = useState({ state: 'loading' });
+    const [capturing, setCapturing] = useState(false);
+    const canCapture = cameraReady && !capturing && ['ready', 'off'].includes(position.state);
 
     // The dialog mounts its content a moment after it opens: attach the stream whenever the <video> appears.
     const attachVideo = useCallback((node) => {
@@ -162,7 +174,41 @@ export default function FaceCaptureModal({ show, label = '', location = '', titl
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [show]);
 
-    const capture = () => {
+    useEffect(() => {
+        if (!cameraReady) {
+            return undefined;
+        }
+        let stopped = false;
+        let timer = null;
+        const set = (next) => !stopped && setPosition((old) => (old.state === next.state && old.problem === next.problem ? old : next));
+
+        const check = async () => {
+            const video = videoRef.current;
+            if (video?.videoWidth > 100) {
+                const problem = await faceProblem(grabPortrait(video, CHECK_HEIGHT));
+                set(problem ? { state: 'problem', problem } : { state: 'ready' });
+            }
+            if (!stopped) {
+                timer = setTimeout(run, CHECK_EVERY);
+            }
+        };
+        const run = () => check().catch(() => set({ state: 'off' }));
+
+        set({ state: 'loading' });
+        const limit = setTimeout(() => set({ state: 'off' }), LOAD_LIMIT);
+        loadFaceCheck()
+            .then(() => !stopped && run())
+            .catch(() => set({ state: 'off' }))
+            .finally(() => clearTimeout(limit));
+
+        return () => {
+            stopped = true;
+            clearTimeout(timer);
+            clearTimeout(limit);
+        };
+    }, [cameraReady]);
+
+    const capture = async () => {
         const video = videoRef.current;
         // (Chrome says 2 x 2 until the camera's first picture arrives: that would be an empty photo)
         if (!(video?.videoWidth > 100) || !(video?.videoHeight > 100)) {
@@ -171,6 +217,20 @@ export default function FaceCaptureModal({ show, label = '', location = '', titl
         }
 
         const canvas = grabPortrait(video);
+        // the photo itself, not only the live picture: the student may have moved
+        if (position.state !== 'off') {
+            setCapturing(true);
+            const problem = await faceProblem(canvas).catch(() => null);
+            setCapturing(false);
+            // (closed in the meantime)
+            if (!streamRef.current) {
+                return;
+            }
+            if (problem) {
+                setMessage(`The photo was not taken. ${problem}`);
+                return;
+            }
+        }
         stamp(canvas, label);
         canvas.toBlob(
             (blob) => {
@@ -229,7 +289,28 @@ export default function FaceCaptureModal({ show, label = '', location = '', titl
                         // shown like a mirror (the photo is taken the same way)
                         sx={{ display: previewUrl ? 'none' : 'block', width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }}
                     />
-                    {!previewUrl && <HalfBodyGuide />}
+                    {!previewUrl && <HalfBodyGuide ready={position.state === 'ready'} />}
+                    {!previewUrl && cameraReady && position.state !== 'off' && (
+                        <Typography
+                            role="status"
+                            sx={{
+                                position: 'absolute',
+                                top: 12,
+                                left: 12,
+                                right: 12,
+                                px: 1.5,
+                                py: 0.75,
+                                borderRadius: '5px',
+                                textAlign: 'center',
+                                fontSize: 14,
+                                fontWeight: 600,
+                                color: 'white',
+                                bgcolor: position.state === 'ready' ? 'rgba(21,128,61,0.9)' : 'rgba(15,23,42,0.8)',
+                            }}
+                        >
+                            {{ loading: 'Getting the camera check ready…', ready: 'Good. You can capture now.' }[position.state] ?? position.problem}
+                        </Typography>
+                    )}
                     {previewUrl && (
                         <Box component="img" src={previewUrl} alt="Your attendance photo" sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }} />
                     )}
@@ -280,7 +361,7 @@ export default function FaceCaptureModal({ show, label = '', location = '', titl
                         </PrimaryButton>
                     </>
                 ) : (
-                    <PrimaryButton disabled={!cameraReady} onClick={capture} startIcon={<Icon name="camera" className="h-4 w-4" />}>
+                    <PrimaryButton disabled={!canCapture} onClick={capture} startIcon={<Icon name="camera" className="h-4 w-4" />}>
                         Capture
                     </PrimaryButton>
                 )}

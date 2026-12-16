@@ -31,6 +31,6 @@ class KioskScanEvent implements ShouldBroadcastNow
 
     public function broadcastWith(): array
     {
-        return ['kiosk' => $this->kiosk->kiosk_number];
+        return ['kiosk' => $this->kiosk->kiosk_code];
     }
 }

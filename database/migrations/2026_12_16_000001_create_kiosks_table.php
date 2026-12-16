@@ -12,14 +12,21 @@ return new class extends Migration
         Schema::create('kiosks', function (Blueprint $table) {
             $table->id();
             $table->foreignId('activity_schedule_id')->constrained('activity_schedules')->cascadeOnDelete();
-            // K-7QX4MB: random, not counted up (Kiosk::newKioskNumber)
-            $table->string('kiosk_number', 24)->unique();
+            // K-7QX4MB: random, not counted up (Kiosk::newKioskCode)
+            $table->string('kiosk_code', 24)->unique();
+            // the color of its pin on the maps (#rrggbb), another one for each kiosk of an activity (Kiosk::newColor)
+            $table->string('color', 7);
             // its QR codes change after each student who submits with one: which ones it shows now, and whether they were used
             $table->unsignedInteger('qr_version')->default(0);
             $table->boolean('qr_used')->default(false);
             // the device it runs on (a hash of the token in its browser's cookie); null: none, so a device can start it
             $table->string('device_hash', 64)->nullable();
             $table->dateTime('last_seen_at')->nullable();
+            // where that device is, for the maps (null: not known, or it does not share it)
+            $table->decimal('latitude', 10, 7)->nullable();
+            $table->decimal('longitude', 10, 7)->nullable();
+            $table->decimal('accuracy', 10, 2)->nullable();
+            $table->dateTime('located_at')->nullable();
             $table->timestamps();
         });
 

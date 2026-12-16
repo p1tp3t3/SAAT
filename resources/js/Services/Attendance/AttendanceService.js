@@ -1,5 +1,6 @@
 import CheckInPayload from '@/Payloads/Attendance/CheckInPayload';
 import KioskAttendancePayload from '@/Payloads/Attendance/KioskAttendancePayload';
+import KioskLocationPayload from '@/Payloads/Attendance/KioskLocationPayload';
 import Service from '@/Services/Service';
 
 /**
@@ -75,7 +76,7 @@ export default class AttendanceService extends Service {
 
     /** The kiosk's live feed, from its signed link (the kiosk opens without signing in). */
     fetchKioskFeed(url) {
-        return this.request({ method: 'get', url });
+        return this.request({ method: 'get', url, timeout: 15000 });
     }
 
     /**
@@ -86,7 +87,17 @@ export default class AttendanceService extends Service {
         return this.request({ method: 'post', url, data: new KioskAttendancePayload(entry), timeout: 30000 });
     }
 
-    /** An activity's kiosks (staff): { kiosks: [{ id, name, status, qr_code, url }], closed: the activity is over, slot }; adding, disconnecting and deleting one. */
+    /** Where the kiosk's device is, to its signed link (useKioskLocation). */
+    sendKioskLocation(url, place) {
+        return this.request({ method: 'post', url, data: new KioskLocationPayload(place), timeout: 15000 });
+    }
+
+    /** An activity's kiosks running now, for a student's map: { kiosks: [{ id, code, status, location }] }. */
+    fetchStandbyKiosks(activityId) {
+        return this.fetch('participant.activities.kiosks', activityId);
+    }
+
+    /** An activity's kiosks (staff): { kiosks: [{ id, code, name, status, url, location }], closed: the activity is over, slot }; adding, disconnecting and deleting one. */
     fetchKiosks(activityId) {
         return this.fetch('admin.activities.kiosks.index', activityId);
     }

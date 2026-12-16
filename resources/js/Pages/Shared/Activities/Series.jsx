@@ -13,8 +13,6 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 
-const buttonSx = { px: 2.5, py: 1, fontSize: '0.875rem' };
-
 /**
  * A reusable activity (ActivitySeriesController): its schedules, each time it is held, the latest first. A new schedule is filled
  * in from the latest one; ?new=1 opens its form (&date=Y-m-d: on that date). Archived once it is no longer used.
@@ -49,7 +47,6 @@ export default function Series({ series, activities, programs, scheduleActivitie
                     <>
                         {series.can_manage && series.archived && (
                             <ActionButton
-                                color="primary"
                                 icon={<Icon name="restore" className="h-4 w-4" />}
                                 loading={restoring}
                                 loadingText="Restoring..."
@@ -58,7 +55,6 @@ export default function Series({ series, activities, programs, scheduleActivitie
                                     await restore(series.id);
                                     setRestoring(false);
                                 }}
-                                sx={buttonSx}
                             >
                                 Restore
                             </ActionButton>
@@ -68,26 +64,16 @@ export default function Series({ series, activities, programs, scheduleActivitie
                                 <PrimaryButton startIcon={<Icon name="plus" className="h-5 w-5" />} onClick={() => setModal({ activity: null })}>
                                     New Schedule
                                 </PrimaryButton>
-                                <ActionButton color="secondary" onClick={() => setRenaming(true)} sx={buttonSx}>
+                                <ActionButton icon={<Icon name="pencil" className="h-4 w-4" />} onClick={() => setRenaming(true)}>
                                     Edit
                                 </ActionButton>
                                 {/* one or the other: with attendance records it is archived, without it is deleted */}
                                 {series.attendances_count > 0 ? (
-                                    <ActionButton
-                                        color="info"
-                                        icon={<Icon name="archive" className="h-4 w-4" />}
-                                        onClick={() => setAction({ type: 'archive', series })}
-                                        sx={buttonSx}
-                                    >
+                                    <ActionButton icon={<Icon name="archive" className="h-4 w-4" />} onClick={() => setAction({ type: 'archive', series })}>
                                         Archive
                                     </ActionButton>
                                 ) : (
-                                    <ActionButton
-                                        color="error"
-                                        icon={<Icon name="trash" className="h-4 w-4" />}
-                                        onClick={() => setAction({ type: 'delete', series })}
-                                        sx={buttonSx}
-                                    >
+                                    <ActionButton icon={<Icon name="trash" className="h-4 w-4" />} onClick={() => setAction({ type: 'delete', series })}>
                                         Delete
                                     </ActionButton>
                                 )}
@@ -95,12 +81,7 @@ export default function Series({ series, activities, programs, scheduleActivitie
                         )}
                         {/* analytics are the activity organizer's / program head's who run it, not the administrator's */}
                         {series.can_manage && !auth.user.is_admin && (
-                            <ActionButton
-                                color="secondary"
-                                icon={<Icon name="chart" className="h-4 w-4" />}
-                                href={route('admin.activities.series.analytics', series.id)}
-                                sx={buttonSx}
-                            >
+                            <ActionButton icon={<Icon name="chart" className="h-4 w-4" />} href={route('admin.activities.series.analytics', series.id)}>
                                 Analytics
                             </ActionButton>
                         )}

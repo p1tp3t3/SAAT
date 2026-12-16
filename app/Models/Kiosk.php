@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * An attendance kiosk of an activity ("Kiosk K-7QX4MB", by its kiosk number), with its own link (App\Support\KioskLink) and its own QR code for each day, so
+ * An attendance kiosk of an activity ("Kiosk K-7QX4MB", by its kiosk code), with its own link (App\Support\KioskLink) and its own QR code for each day, so
  * an attendance says which kiosk it was taken at. It runs on one device: the one that started it keeps it, also while
  * it is offline, until an organizer disconnects it. Its QR code changes after each student who submits with it.
  */
@@ -25,30 +25,44 @@ class Kiosk extends Model
 
     private const SCANNED_MINUTES = 10;
 
-    private const NUMBER_CHARACTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    private const CODE_CHARACTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+    /** The colors of the pins (not the blue of the activity's own pin), in the order they are given. */
+    public const COLORS = ['#9333ea', '#ea580c', '#0d9488', '#db2777', '#ca8a04', '#7c2d12', '#16a34a', '#dc2626', '#4b5563', '#65a30d'];
 
     protected $attributes = ['qr_version' => 0, 'qr_used' => false];
 
-    protected $fillable = ['activity_schedule_id', 'qr_version', 'qr_used', 'device_hash', 'last_seen_at'];
+    protected $fillable = ['activity_schedule_id', 'qr_version', 'qr_used', 'device_hash', 'last_seen_at', 'latitude', 'longitude', 'accuracy', 'located_at'];
 
     protected $hidden = ['device_hash'];
 
-    protected $casts = ['qr_version' => 'integer', 'qr_used' => 'boolean', 'last_seen_at' => 'datetime'];
+    protected $casts = ['qr_version' => 'integer', 'qr_used' => 'boolean', 'last_seen_at' => 'datetime', 'latitude' => 'float', 'longitude' => 'float', 'accuracy' => 'float', 'located_at' => 'datetime'];
 
-    /** A new one gets its kiosk number. */
+    /** A new one gets its kiosk code and its color. */
     protected static function booted(): void
     {
-        static::creating(fn (self $kiosk) => $kiosk->kiosk_number ??= self::newKioskNumber());
+        static::creating(function (self $kiosk) {
+            $kiosk->kiosk_code ??= self::newKioskCode();
+            $kiosk->color ??= self::newColor($kiosk->activity_schedule_id);
+        });
     }
 
-    /** A new kiosk number: K- and 6 random letters and digits (no 0, O, 1 or I, which look alike), e.g. K-7QX4MB. It never changes afterwards. */
-    public static function newKioskNumber(): string
+    /** A new kiosk code: K- and 6 random letters and digits (no 0, O, 1 or I, which look alike), e.g. K-7QX4MB. It never changes afterwards. */
+    public static function newKioskCode(): string
     {
         do {
-            $number = 'K-'.implode('', array_map(fn () => self::NUMBER_CHARACTERS[random_int(0, strlen(self::NUMBER_CHARACTERS) - 1)], range(1, 6)));
-        } while (static::query()->where('kiosk_number', $number)->exists());
+            $code = 'K-'.implode('', array_map(fn () => self::CODE_CHARACTERS[random_int(0, strlen(self::CODE_CHARACTERS) - 1)], range(1, 6)));
+        } while (static::query()->where('kiosk_code', $code)->exists());
 
-        return $number;
+        return $code;
+    }
+
+    /** The color for a new kiosk of this activity: the first one its other kiosks use least. */
+    public static function newColor(int $activityId): string
+    {
+        $used = static::query()->where('activity_schedule_id', $activityId)->pluck('color')->countBy(fn (?string $color) => (string) $color);
+
+        return collect(self::COLORS)->sortBy(fn (string $color) => $used->get($color, 0))->first();
     }
 
     public function activity(): BelongsTo
@@ -58,7 +72,7 @@ class Kiosk extends Model
 
     protected function name(): Attribute
     {
-        return Attribute::get(fn () => "Kiosk {$this->kiosk_number}");
+        return Attribute::get(fn () => "Kiosk {$this->kiosk_code}");
     }
 
     /** Its QR code for a day now: made from the day's own code (a new one changes it too), and not possible to guess for another kiosk. */
@@ -128,7 +142,18 @@ class Kiosk extends Model
     /** Its device stops, and another one can start it. */
     public function disconnect(): void
     {
-        $this->update(['device_hash' => null, 'last_seen_at' => null]);
+        $this->update(['device_hash' => null, 'last_seen_at' => null, 'latitude' => null, 'longitude' => null, 'accuracy' => null, 'located_at' => null]);
+    }
+
+    /** Where its device is, for the maps: the last place it sent, or null when it has not sent one. */
+    public function location(): ?array
+    {
+        return $this->latitude === null || $this->longitude === null ? null : [
+            'lat' => $this->latitude,
+            'lng' => $this->longitude,
+            'accuracy' => $this->accuracy,
+            'updated' => $this->located_at?->diffForHumans(),
+        ];
     }
 
     /** "completed", "cancelled" or "archived" (its activity is over: kept as it is), "active" (running), "offline" (on a device that has not been heard from), "free" (no device). */

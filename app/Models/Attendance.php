@@ -132,13 +132,13 @@ class Attendance extends Model
         return $this->belongsTo(Kiosk::class, 'kiosk_out_id');
     }
 
-    /** The kiosks for a record: what every list, analytics and report loads (with / load), their kiosk numbers only. */
-    public const KIOSKS = ['kiosk:id,kiosk_number', 'kioskOut:id,kiosk_number'];
+    /** The kiosks for a record: what every list, analytics and report loads (with / load), their kiosk codes only. */
+    public const KIOSKS = ['kiosk:id,kiosk_code', 'kioskOut:id,kiosk_code'];
 
-    /** Where it was taken, for the reports: its kiosk number, "In: K-7QX4MB · Out: K-M3RT9A", or null when not at a kiosk. */
+    /** Where it was taken, for the reports: its kiosk code, "In: K-7QX4MB · Out: K-M3RT9A", or null when not at a kiosk. */
     public function kioskLabel(): ?string
     {
-        [$in, $out] = [$this->kiosk?->kiosk_number, $this->kioskOut?->kiosk_number];
+        [$in, $out] = [$this->kiosk?->kiosk_code, $this->kioskOut?->kiosk_code];
 
         return $in !== null && ($in === $out || ! $this->check_out_time)
             ? $in

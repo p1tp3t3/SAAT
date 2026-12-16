@@ -538,17 +538,66 @@ export function GeofencePicker({ latitude, longitude, radius, onChange, onRadius
     );
 }
 
-/** Read-only geofence preview, with a fullscreen button. */
-export function GeofencePreview({ latitude, longitude, radius, className = 'h-72' }) {
-    const center = [Number(latitude), Number(longitude)];
+const KIOSK_LABEL_SIDES = ['right', 'left', 'bottom', 'top'];
+
+/** A map pin in the kiosk's own color (kiosks.color), smaller than the activity's blue one; faded while the kiosk is not running. */
+const kioskIcon = (color, running) =>
+    L.divIcon({
+        className: '',
+        html: `<svg width="24" height="34" viewBox="0 0 24 34" style="display:block;opacity:${running ? 1 : 0.55};filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))"><path d="M12 1C5.9 1 1 5.9 1 12c0 8 11 21 11 21s11-13 11-21C23 5.9 18.1 1 12 1z" fill="${/^#[0-9a-f]{6}$/i.test(color ?? '') ? color : '#4b5563'}" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="12" r="4.2" fill="#fff"/></svg>`,
+        iconSize: [24, 34],
+        iconAnchor: [12, 33],
+    });
+
+/** The kiosks on a map: a pin in the kiosk's color, with its code. kiosks: [{ id, code, color, status, location }] */
+function KioskMarkers({ kiosks }) {
+    return kiosks.map((kiosk, index) => {
+        // kiosks next to each other: their codes on different sides
+        const side = KIOSK_LABEL_SIDES[index % KIOSK_LABEL_SIDES.length];
+        const offset = { right: [12, -20], left: [-12, -20], bottom: [0, 2], top: [0, -34] }[side];
+
+        return (
+            <Marker key={kiosk.id} position={[kiosk.location.lat, kiosk.location.lng]} icon={kioskIcon(kiosk.color, kiosk.status === 'active')}>
+                <MapTooltip key={side} permanent direction={side} offset={offset}>
+                    <strong>{kiosk.code}</strong>
+                </MapTooltip>
+            </Marker>
+        );
+    });
+}
+
+/** Zooms to the area with its kiosks when one appears or is gone. */
+function FitKiosks({ center, radius, kiosks }) {
+    const map = useMap();
+    const shown = kiosks.map((kiosk) => kiosk.id).join();
+
+    useEffect(() => {
+        if (shown) {
+            const bounds = L.latLng(center).toBounds(radius * 2);
+            kiosks.forEach((kiosk) => bounds.extend([kiosk.location.lat, kiosk.location.lng]));
+            map.fitBounds(bounds, { padding: [30, 30], maxZoom: 18 });
+        }
+        // not on every update of where they are
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [map, shown]);
+
+    return null;
+}
+
+/**
+ * Read-only geofence preview, with a fullscreen button; also with the activity's kiosks (KioskMarkers).
+ * focus: { lat, lng } to open close up at (a kiosk), instead of the whole area; the area itself may then be missing.
+ */
+export function GeofencePreview({ latitude, longitude, radius, kiosks = [], focus = null, className = 'h-72' }) {
+    const center = latitude === null || latitude === undefined ? null : [Number(latitude), Number(longitude)];
     const frameRef = useRef(null);
     const { fullscreen, fallback, portalTarget, toggle } = useMapFullscreen(frameRef);
 
     return (
         <FullscreenFrame frameRef={frameRef} fullscreen={fullscreen} fallback={fallback} portalTarget={portalTarget}>
             <MapContainer
-                center={center}
-                zoom={15}
+                center={focus ? [focus.lat, focus.lng] : center}
+                zoom={focus ? 18 : 15}
                 scrollWheelZoom={fullscreen}
                 className={`z-0 w-full rounded-[5px] border border-slate-300 bg-slate-50 dark:border-slate-600 dark:bg-slate-800/50 ${className}`}
             >
@@ -558,8 +607,14 @@ export function GeofencePreview({ latitude, longitude, radius, className = 'h-72
                 <MapControls>
                     <ControlButton title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} icon={fullscreen ? 'minimize' : 'maximize'} onClick={toggle} active={fullscreen} />
                 </MapControls>
-                <Marker position={center} />
-                <Circle center={center} radius={Number(radius) || 100} pathOptions={circleStyle} />
+                {center && (
+                    <>
+                        <Marker position={center} />
+                        <Circle center={center} radius={Number(radius) || 100} pathOptions={circleStyle} />
+                    </>
+                )}
+                <KioskMarkers kiosks={kiosks} />
+                {!focus && <FitKiosks center={center} radius={Number(radius) || 100} kiosks={kiosks} />}
             </MapContainer>
         </FullscreenFrame>
     );
@@ -592,9 +647,10 @@ function FitBoth({ site, me, fitKey }) {
 /**
  * Read-only map of an activity site (pin + geofence; with sitePhoto, tapping the pin shows the venue photo) and the participant's live position
  * (blue dot, accuracy circle and a dashed line to the site).
- * site: { lat, lng } or null (no activity site: only the participant is shown); me: { lat, lng, accuracy } or null while the location is unknown.
+ * site: { lat, lng } or null (no activity site: only the participant is shown); me: { lat, lng, accuracy } or null while the location is unknown;
+ * kiosks: the activity's kiosks to show (KioskMarkers).
  */
-export function LiveLocationMap({ site, radius, me, siteLabel = 'Activity site', sitePhoto = null, meLabel = 'You are here', className = 'h-72' }) {
+export function LiveLocationMap({ site, radius, me, siteLabel = 'Activity site', sitePhoto = null, meLabel = 'You are here', kiosks = [], className = 'h-72' }) {
     const frameRef = useRef(null);
     const [fitKey, setFitKey] = useState(0);
     const { fullscreen, fallback, portalTarget, toggle } = useMapFullscreen(frameRef);
@@ -633,6 +689,7 @@ export function LiveLocationMap({ site, radius, me, siteLabel = 'Activity site',
                         )}
                     </Marker>
                 )}
+                <KioskMarkers kiosks={kiosks} />
                 {me && (
                     <>
                         {site && (

@@ -4,13 +4,16 @@ namespace App\Http\Controllers\Modules\Participant;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Modules\Participant\ParticipantActivityResource;
+use App\Http\Resources\Modules\Participant\StandbyKioskResource;
 use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
+use App\Models\Kiosk;
 use App\Models\User;
 use App\Services\AttendanceAnalyticsService;
 use App\Support\AttendanceLog;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
@@ -147,6 +150,19 @@ class ParticipantController extends Controller
         return Inertia::render('Participant/Activity', [
             'activity' => ParticipantActivityResource::one($activity->narrowedTo($request->user())),
             'maxGpsAccuracy' => (float) config('geofence.max_accuracy_meters', 100),
+        ]);
+    }
+
+    /** The activity's kiosks on standby (running now) and where they are, for the student's map. */
+    public function kiosks(Request $request, ActivitySchedule $activity): JsonResponse
+    {
+        abort_unless($activity->isEligibleFor($request->user()) && ! $activity->isArchived(), 404);
+
+        return response()->json([
+            'kiosks' => StandbyKioskResource::many($activity->kiosks()->get()
+                ->each->setRelation('activity', $activity)
+                ->filter(fn (Kiosk $kiosk) => $kiosk->status() === 'active' && $kiosk->location())
+                ->values()),
         ]);
     }
 }

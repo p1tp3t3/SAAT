@@ -1,6 +1,6 @@
 import FormBusy from '@/Components/Forms/FormBusy';
 import { useConfirm } from '@/Providers/ConfirmProvider';
-import ActionButton from '@/Components/Buttons/ActionButton';
+import RowActions from '@/Components/Buttons/RowActions';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
 import Checkbox from '@/Components/Inputs/Checkbox';
@@ -252,14 +252,7 @@ export default function ImportPreviewTable({ token, programs = [], yearLevels = 
                                     </TableCell>
                                     <StatusCells row={row} />
                                     <TableCell>
-                                        <ActionButton
-                                            color="secondary"
-                                            icon={<Icon name="pencil" className="h-3.5 w-3.5" />}
-                                            onClick={() => onEdit(row.row)}
-                                            disabled={editingRow !== null}
-                                        >
-                                            Edit
-                                        </ActionButton>
+                                        <RowActions actions={[{ label: 'Edit', icon: 'pencil', disabled: editingRow !== null, onClick: () => onEdit(row.row) }]} />
                                     </TableCell>
                                 </TableRow>
                             );

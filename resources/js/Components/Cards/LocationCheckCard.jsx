@@ -1,7 +1,9 @@
 import DirectionsButton from '@/Components/Buttons/DirectionsButton';
 import SectionCard from '@/Components/Cards/SectionCard';
 import Icon from '@/Components/Others/Icon';
+import StandbyKiosks from '@/Components/Others/StandbyKiosks';
 import StatusChip from '@/Components/Others/StatusChip';
+import useStandbyKiosks from '@/Hooks/useStandbyKiosks';
 import Box from '@mui/material/Box';
 import { Link } from '@inertiajs/react';
 import Button from '@mui/material/Button';
@@ -20,6 +22,8 @@ const toneColor = { ok: 'success', warning: 'warning', error: 'error' };
  * live: { me, distance, accuracy, text, tone, error }; onRefresh re-reads the location.
  */
 export default function LocationCheckCard({ activity, geofenceEnabled, live, radius, onRefresh, open, onRetry, busy, buttonText, status }) {
+    const kiosks = useStandbyKiosks(geofenceEnabled && open ? activity.id : null);
+
     return (
         <SectionCard
             title="Check In"
@@ -44,6 +48,7 @@ export default function LocationCheckCard({ activity, geofenceEnabled, live, rad
                             me={live.me}
                             siteLabel={activity.location || activity.title}
                             sitePhoto={activity.venue_photo_url}
+                            kiosks={kiosks}
                             className="h-[240px] md:h-[280px]"
                         />
                     </Suspense>
@@ -54,6 +59,7 @@ export default function LocationCheckCard({ activity, geofenceEnabled, live, rad
                     <Typography variant="body2" sx={{ color: live.error ? 'error.main' : 'text.secondary', mt: 0.25 }}>
                         {live.error ?? (live.me ? `GPS accuracy ${live.accuracy} · Activity radius ${Math.round(radius)} m` : live.text)}
                     </Typography>
+                    <StandbyKiosks kiosks={kiosks} />
                 </>
             )}
 

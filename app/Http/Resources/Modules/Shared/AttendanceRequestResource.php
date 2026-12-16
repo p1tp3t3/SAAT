@@ -25,7 +25,7 @@ class AttendanceRequestResource extends Resource
             'program' => $this->user?->userProgram?->program?->abbreviation,
             'activity' => $this->activity?->title,
             'day' => ($day ? $this->activity->dayLabel($day) : null) ?? $this->attendance_date->format('M d, Y'),
-            'kiosk' => $this->kiosk?->kiosk_number,
+            'kiosk' => $this->kiosk?->kiosk_code,
             'mode' => $this->resource->modeLabel(),
             'submitted_at' => Present::date($this->submitted_at, 'M d, Y g:i A'),
             'submitted_order' => $this->submitted_at->timestamp,

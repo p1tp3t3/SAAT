@@ -47,8 +47,8 @@ class AttendanceLogResource extends Resource
             'longitude' => $this->longitude,
             'accuracy' => $this->accuracy,
             // the kiosks it was taken at (Time In / Time Out), or null
-            'kiosk' => $this->kiosk?->kiosk_number,
-            'kiosk_out' => $this->kioskOut?->kiosk_number,
+            'kiosk' => $this->kiosk?->kiosk_code,
+            'kiosk_out' => $this->kioskOut?->kiosk_code,
             'remarks' => $this->remarks ?? '—',
         ];
     }

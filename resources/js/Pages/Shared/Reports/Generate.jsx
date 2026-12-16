@@ -203,18 +203,12 @@ export default function Generate({
                                 label: 'Actions',
                                 sortable: false,
                                 render: (filter) => (
-                                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                                        <Button
-                                            size="small"
-                                            variant="contained"
-                                            onClick={() => generate(filter)}
-                                            startIcon={<Icon name="document" className="h-4 w-4" />}
-                                            sx={{ whiteSpace: 'nowrap' }}
-                                        >
-                                            Generate Report
-                                        </Button>
-                                        <RowActions actions={[{ label: 'Delete', icon: 'trash', danger: true, onClick: () => setDeleting(filter) }]} />
-                                    </Stack>
+                                    <RowActions
+                                        actions={[
+                                            { label: 'Generate Report', icon: 'document', onClick: () => generate(filter) },
+                                            { label: 'Delete', icon: 'trash', danger: true, onClick: () => setDeleting(filter) },
+                                        ]}
+                                    />
                                 ),
                             },
                         ]}

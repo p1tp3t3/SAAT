@@ -5,7 +5,7 @@ import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 
 /**
- * White (dark: gray) panel for page sections. Optional title row with an action on the right.
+ * White (dark: gray) panel for page sections. Optional title row (leave the title out when the tab it is in already says it) with an action on the right.
  * padding: false when the content (a table, a list) brings its own.
  * busy: while a form inside is saving, a progress bar runs along the top and its fields are disabled.
  */
@@ -13,7 +13,7 @@ export default function ContentCard({ title, subtitle, action, children, padding
     return (
         <Paper aria-busy={busy || undefined} sx={[{ position: 'relative', boxShadow: 3, overflow: 'hidden', maxWidth }, ...(Array.isArray(sx) ? sx : [sx])]} {...props}>
             {busy && <LinearProgress sx={{ position: 'absolute', insetInline: 0, top: 0, height: 3 }} />}
-            {(title || action) && (
+            {(title || subtitle || action) && (
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 3, pt: 2.5, pb: padding ? 0 : 2.5 }}>
                     <Box>
                         {title && (

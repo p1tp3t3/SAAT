@@ -105,17 +105,27 @@ $addReportFilterRole = function ($command): void {
         Schema::table('kiosks', fn ($table) => $table->dropColumn('is_open'));
         $command->info('The kiosks are open until their activity is over.');
     }
-    // each kiosk has a kiosk number
-    if (Schema::hasTable('kiosks') && ! Schema::hasColumn('kiosks', 'kiosk_number')) {
-        Schema::table('kiosks', fn ($table) => $table->string('kiosk_number', 24)->nullable()->after('activity_schedule_id'));
+    // the kiosk number is called the kiosk code
+    if (Schema::hasTable('kiosks') && Schema::hasColumn('kiosks', 'kiosk_number')) {
+        Schema::table('kiosks', fn ($table) => $table->renameColumn('kiosk_number', 'kiosk_code'));
+        if (Schema::hasIndex('kiosks', 'kiosks_kiosk_number_unique')) {
+            // (made again under its new name: an older MariaDB cannot rename an index)
+            Schema::table('kiosks', fn ($table) => $table->dropUnique('kiosks_kiosk_number_unique'));
+            Schema::table('kiosks', fn ($table) => $table->unique('kiosk_code'));
+        }
+        $command->info('The kiosk numbers are now called kiosk codes.');
+    }
+    // each kiosk has a kiosk code
+    if (Schema::hasTable('kiosks') && ! Schema::hasColumn('kiosks', 'kiosk_code')) {
+        Schema::table('kiosks', fn ($table) => $table->string('kiosk_code', 24)->nullable()->after('activity_schedule_id'));
     }
     // (also those of the first form, KSK-2026-1216-01, which counted up)
-    if (Schema::hasTable('kiosks') && ($kiosks = DB::table('kiosks')->whereNull('kiosk_number')->orWhere('kiosk_number', 'like', 'KSK-%')->pluck('id'))->isNotEmpty()) {
-        $kiosks->each(fn ($id) => DB::table('kiosks')->where('id', $id)->update(['kiosk_number' => Kiosk::newKioskNumber()]));
-        $command->info('Each kiosk now has a kiosk number (K-7QX4MB).');
+    if (Schema::hasTable('kiosks') && ($kiosks = DB::table('kiosks')->whereNull('kiosk_code')->orWhere('kiosk_code', 'like', 'KSK-%')->pluck('id'))->isNotEmpty()) {
+        $kiosks->each(fn ($id) => DB::table('kiosks')->where('id', $id)->update(['kiosk_code' => Kiosk::newKioskCode()]));
+        $command->info('Each kiosk now has a kiosk code (K-7QX4MB).');
     }
-    if (Schema::hasTable('kiosks') && ! Schema::hasIndex('kiosks', ['kiosk_number'], 'unique')) {
-        Schema::table('kiosks', fn ($table) => $table->string('kiosk_number', 24)->nullable(false)->unique()->change());
+    if (Schema::hasTable('kiosks') && ! Schema::hasIndex('kiosks', ['kiosk_code'], 'unique')) {
+        Schema::table('kiosks', fn ($table) => $table->string('kiosk_code', 24)->nullable(false)->unique()->change());
     }
     // (it names the kiosk: the count within the activity, "Kiosk 1", is gone)
     if (Schema::hasTable('kiosks') && Schema::hasColumn('kiosks', 'number')) {
@@ -123,7 +133,26 @@ $addReportFilterRole = function ($command): void {
         Schema::table('kiosks', fn ($table) => $table->index('activity_schedule_id'));
         Schema::table('kiosks', fn ($table) => $table->dropUnique(['activity_schedule_id', 'number']));
         Schema::table('kiosks', fn ($table) => $table->dropColumn('number'));
-        $command->info('The kiosks are now named by their kiosk number.');
+        $command->info('The kiosks are now named by their kiosk code.');
+    }
+    // the color of each kiosk's pin
+    if (Schema::hasTable('kiosks') && ! Schema::hasColumn('kiosks', 'color')) {
+        Schema::table('kiosks', fn ($table) => $table->string('color', 7)->nullable()->after('kiosk_code'));
+    }
+    if (Schema::hasTable('kiosks') && ($kiosks = DB::table('kiosks')->whereNull('color')->orderBy('id')->get(['id', 'activity_schedule_id']))->isNotEmpty()) {
+        $kiosks->each(fn ($kiosk) => DB::table('kiosks')->where('id', $kiosk->id)->update(['color' => Kiosk::newColor($kiosk->activity_schedule_id)]));
+        Schema::table('kiosks', fn ($table) => $table->string('color', 7)->nullable(false)->change());
+        $command->info('Each kiosk now has a color, for its pin on the maps.');
+    }
+    // where the kiosks are, for the maps
+    if (Schema::hasTable('kiosks') && ! Schema::hasColumn('kiosks', 'latitude')) {
+        Schema::table('kiosks', function ($table) {
+            $table->decimal('latitude', 10, 7)->nullable()->after('last_seen_at');
+            $table->decimal('longitude', 10, 7)->nullable()->after('latitude');
+            $table->decimal('accuracy', 10, 2)->nullable()->after('longitude');
+            $table->dateTime('located_at')->nullable()->after('accuracy');
+        });
+        $command->info('The kiosks now keep their location, for the maps.');
     }
     // the kiosk each Time In / Time Out was taken at
     if (Schema::hasTable('attendances') && ! Schema::hasColumn('attendances', 'kiosk_id')) {

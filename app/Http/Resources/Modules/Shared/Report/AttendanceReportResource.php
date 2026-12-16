@@ -28,8 +28,8 @@ class AttendanceReportResource extends Resource
             'has_photo_out' => (bool) $this->face_photo_out,
             'check_in' => Present::date($this->check_in_time, 'M d, Y H:i') ?? '—',
             'check_out' => Present::date($this->check_out_time, 'M d, Y H:i') ?? '—',
-            'kiosk' => $this->kiosk?->kiosk_number,
-            'kiosk_out' => $this->kioskOut?->kiosk_number,
+            'kiosk' => $this->kiosk?->kiosk_code,
+            'kiosk_out' => $this->kioskOut?->kiosk_code,
             'status' => $this->status ?? 'N/A',
         ];
     }
