@@ -110,8 +110,8 @@ it('stores plain QR codes and checks the code a QR scan carries', function () {
     $this->actingAs($participant)
         ->postJson(route('activities.attendance.scan', $activity), ['source' => 'qr', 'qr_code' => 'wrong-code', 'preflight' => 1, ...atCampus()])
         ->assertUnprocessable()
-        ->assertJson(['message' => 'The activity QR code is invalid.']);
+        ->assertJson(['message' => 'This QR code is no longer valid. Scan the QR code shown at the venue now.']);
 
     $response = $this->actingAs($participant)->postJson(route('activities.attendance.scan', $activity), ['source' => 'qr', 'qr_code' => $code, 'preflight' => 1, ...atCampus()]);
-    expect($response->json('message'))->not->toBe('The activity QR code is invalid.');
+    expect($response->json('message'))->not->toBe('This QR code is no longer valid. Scan the QR code shown at the venue now.');
 });

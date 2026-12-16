@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Events\NotificationEvent;
 use App\Http\Resources\Modules\Shared\NotificationResource;
 use App\Models\ActivityDay;
+use App\Models\ActivitySchedule;
 use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Support\Collection;
@@ -16,6 +17,7 @@ use Illuminate\Support\Collection;
  * - a Time In / Time Out: to the administrators, whoever created the activity, the program heads of the student's
  *   program, and the student
  * - a sign-in locked after too many failed attempts: to the administrators
+ * - attendance sent at the kiosk by ID number: to the organizers who approve or reject it
  * - maintenance mode turned on, scheduled or turned off: to every account but the administrators
  * - an activity day starting within UPCOMING_HOURS (command notifications:upcoming, every 15 minutes): to the
  *   administrators, its organizer, the program heads of its programs and the students it is open to
@@ -65,6 +67,19 @@ class Notifications
         $admins = self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Administrator'))->get();
 
         self::send($admins, 'security', 'Sign-in locked: too many failed attempts', $description, route('admin.activity-logs.index', ['category' => 'auth']));
+    }
+
+    /**
+     * Attendance sent at the kiosk by ID number is waiting: to the activity organizers and the program head whose activity it is.
+     * Only for the first one waiting at an activity (many students can send theirs at once).
+     */
+    public static function attendanceRequested(ActivitySchedule $activity): void
+    {
+        $reviewers = self::active()->where(fn ($query) => $query
+            ->whereHas('roles', fn ($roles) => $roles->where('name', 'Activity Organizer'))
+            ->orWhere(fn ($own) => $own->whereKey($activity->organizer_id)->whereHas('roles', fn ($roles) => $roles->where('name', 'Program Head'))))->get(['id']);
+
+        self::send($reviewers, 'attendance', 'Attendance requests to review', $activity->title, route('admin.attendance-requests.index'));
     }
 
     /**

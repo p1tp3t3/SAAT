@@ -38,6 +38,8 @@ class RosterResource extends Resource
             'missing' => $this->resource['days_attended'] < max(1, $this->resource['days_opened']),
             'time_in' => Present::date($record?->check_in_time, 'g:i A'),
             'time_out' => Present::date($record?->check_out_time, 'g:i A'),
+            'kiosk' => $record?->kiosk?->kiosk_number,
+            'kiosk_out' => $record?->kioskOut?->kiosk_number,
         ];
     }
 }

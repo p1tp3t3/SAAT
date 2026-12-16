@@ -19,6 +19,7 @@ const typeIcon = {
     'time-in': 'checkCircle',
     'time-out': 'logout',
     upcoming: 'calendar',
+    attendance: 'clipboard',
     security: 'lock',
 };
 

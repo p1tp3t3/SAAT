@@ -4,7 +4,7 @@ import GuestLayout from '@/Layouts/GuestLayout';
 import MaintenanceWatcher from '@/Components/Others/MaintenanceWatcher';
 
 /** Pages that draw the whole screen themselves (no layout). */
-const STANDALONE = ['Landing/Index', 'Shared/Attendance/Kiosk', 'Maintenance/Index'];
+const STANDALONE = ['Landing/Index', 'Shared/Attendance/Kiosk', 'Shared/Attendance/KioskStart', 'Maintenance/Index'];
 
 /** Every page follows maintenance mode live (MaintenanceWatcher), whatever its layout. */
 const watched = (page, layout = (children) => children, floating = true) => (

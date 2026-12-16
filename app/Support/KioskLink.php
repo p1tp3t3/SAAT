@@ -4,32 +4,47 @@ namespace App\Support;
 
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
-use Illuminate\Support\Carbon;
+use App\Models\Kiosk;
 use Illuminate\Support\Facades\URL;
 
 /**
- * The attendance kiosk's links (App\Http\Controllers\Modules\Shared\KioskController): signed, so the kiosk opens
+ * The attendance kiosks' links (App\Http\Controllers\Modules\Shared\KioskController): signed, so the kiosk opens
  * without signing in, but only by a link staff got from the activity page (it cannot be guessed or made from the
- * activity's own address). They stop working a day after the activity's last day.
+ * activity's own address). They have no expiry time: the kiosk closes with its activity (ActivitySchedule::kiosksClosed).
  */
 class KioskLink
 {
     /** The kiosk screen. */
-    public static function url(ActivitySchedule $activity): string
+    public static function url(Kiosk $kiosk): string
     {
-        return URL::temporarySignedRoute('kiosk.show', self::expires($activity), ['activity' => $activity]);
+        return self::of('kiosk.show', $kiosk);
+    }
+
+    /** Where a device starts it. */
+    public static function startUrl(Kiosk $kiosk): string
+    {
+        return self::of('kiosk.start', $kiosk);
     }
 
     /** Its live feed. */
-    public static function feedUrl(ActivitySchedule $activity): string
+    public static function feedUrl(Kiosk $kiosk): string
     {
-        return URL::temporarySignedRoute('kiosk.feed', self::expires($activity), ['activity' => $activity]);
+        return self::of('kiosk.feed', $kiosk);
     }
 
-    /** A check-in photo on it (type: in | out). */
+    /**
+     * Where it sends the attendance of students who enter their ID number on it. The activity's, with the kiosk as a detail: what a
+     * kiosk kept while offline is still accepted after it was disconnected or deleted.
+     */
+    public static function submitUrl(Kiosk $kiosk): string
+    {
+        return self::of('kiosk.submit', $kiosk);
+    }
+
+    /** A check-in photo on it (type: in | out): only for a day, the feed gives new ones. */
     public static function photoUrl(ActivitySchedule $activity, Attendance $attendance, string $type = 'in'): string
     {
-        return URL::temporarySignedRoute('kiosk.photo', self::expires($activity), ['activity' => $activity, 'attendance' => $attendance->id, 'type' => $type]);
+        return URL::temporarySignedRoute('kiosk.photo', now()->addDay(), ['activity' => $activity, 'attendance' => $attendance->id, 'type' => $type]);
     }
 
     /**
@@ -41,11 +56,8 @@ class KioskLink
         return 'kiosk.'.substr(hash_hmac('sha256', 'kiosk-channel|'.$activity->id, (string) config('app.key')), 0, 40);
     }
 
-    /** A day after the activity's last day ends (at least a day from now). */
-    public static function expires(ActivitySchedule $activity): Carbon
+    private static function of(string $route, Kiosk $kiosk): string
     {
-        $end = $activity->end_date ? Carbon::parse($activity->end_date) : now();
-
-        return $end->max(now())->copy()->addDay();
+        return URL::signedRoute($route, ['activity' => $kiosk->activity, 'kiosk' => $kiosk->id]);
     }
 }

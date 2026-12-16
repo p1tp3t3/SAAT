@@ -57,7 +57,9 @@ class ActivityLogSeeder extends Seeder
             [3, 'activities', 'admin.activities.update', 'Updated activity :activity'],
             [1, 'activities', 'admin.activities.activate', 'Activated activity :activity'],
             [1, 'activities', 'admin.activities.complete', 'Completed activity :activity'],
-            [2, 'attendance', 'admin.activities.attendance.scan', 'Recorded attendance at :activity'],
+            [1, 'activities', 'admin.activities.kiosks.store', 'Added a kiosk to activity :activity'],
+            [2, 'attendance', 'admin.attendance-requests.approve', 'Approved the attendance request of :student (Time In) at :activity'],
+            [1, 'attendance', 'admin.attendance-requests.reject', 'Rejected the attendance request of :student (Time In) at :activity'],
         ],
         'Program Head' => [
             [5, 'auth', 'login', 'Signed in'],

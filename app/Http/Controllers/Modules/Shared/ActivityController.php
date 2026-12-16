@@ -134,7 +134,7 @@ class ActivityController extends Controller
         // the attendance (its count and log): activity organizers and program heads, not administrators
         $seesAttendance = request()->user()->seesAttendance();
         $attendanceLogs = $seesAttendance
-            ? Attendance::where('activity_schedule_id', $activity->id)->with('user')->latest('check_in_time')->get()
+            ? Attendance::where('activity_schedule_id', $activity->id)->with(['user', ...Attendance::KIOSKS])->latest('check_in_time')->get()
             : collect();
 
         return Inertia::render('Shared/Activities/Show', [

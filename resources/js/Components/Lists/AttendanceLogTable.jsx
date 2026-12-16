@@ -1,4 +1,5 @@
 import DataTable, { idNumberColumn } from '@/Components/Lists/DataTable';
+import kioskColumn from '@/Components/Lists/kioskColumn';
 import StatusChip from '@/Components/Others/StatusChip';
 import Link from '@mui/material/Link';
 
@@ -35,6 +36,7 @@ export default function AttendanceLogTable({ list, geofenceEnabled, renderPhoto,
                           },
                       ]
                     : []),
+                kioskColumn,
                 { key: 'remarks', label: 'Remarks' },
             ]}
             rows={list}

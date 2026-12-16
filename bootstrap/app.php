@@ -22,7 +22,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // a web server on this machine in front (production on HTTPS): trust what it says about the visitor
         // (their IP, for the sign-in limits and the logs, and that the page is https)
-        $middleware->trustProxies(at: ['127.0.0.1', '::1']);
+        // $middleware->trustProxies(at: ['127.0.0.1', '::1']);
+
+        // the kiosk is let in by its signed link, not a session: what it kept while offline can be sent after its session ended
+        $middleware->validateCsrfTokens(except: ['kiosk/*']);
 
         $middleware->web(append: [
             // a deactivated account is signed out

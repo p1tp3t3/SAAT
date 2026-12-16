@@ -14,8 +14,8 @@ return new class extends Migration
     {
         Schema::create('activities', function (Blueprint $table) {
             $table->id();
-            // ACT-2026-1208-01: the date it was created and its number that day (Activity::nextReferenceNo)
-            $table->string('reference_no', 24)->unique();
+            // ACT-2026-1208-01: the date it was created and its number that day (Activity::nextActivityNumber)
+            $table->string('activity_number', 24)->unique();
             $table->string('title');
             $table->foreignId('organizer_id')->constrained('users')->cascadeOnDelete();
             // archived: kept for its attendance records, hidden and closed to attendance

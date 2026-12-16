@@ -35,7 +35,7 @@ class AttendanceController extends Controller
 
         $attendances = Attendance::query()
             ->where('activity_schedule_id', $activity->id)
-            ->with('user:id,email')
+            ->with(['user:id,email', ...Attendance::KIOSKS])
             ->latest('check_in_time')
             ->latest('id')
             ->limit(15)
@@ -92,8 +92,11 @@ class AttendanceController extends Controller
             ? $activity->dayOfCode((string) $request->input('qr_code'))
             : null;
         if ($needsQr && ! $scannedDay) {
-            return response()->json(['message' => 'The activity QR code is invalid.'], 422);
+            return response()->json(['message' => 'This QR code is no longer valid. Scan the QR code shown at the venue now.'], 422);
         }
+
+        // the kiosk whose QR code was scanned (none: the activity's own code)
+        $kiosk = $needsQr ? $activity->kioskOfCode((string) $request->input('qr_code')) : null;
 
         $attendanceUser = User::with('userProgram')->find($userId);
 
@@ -232,6 +235,8 @@ class AttendanceController extends Controller
         }
 
         if ($request->boolean('preflight')) {
+            $kiosk?->keepCodeFor($authenticatedUser, (string) $request->input('qr_code'), $day);
+
             return response()->json([
                 'success' => true,
                 'preflight' => true,
@@ -297,7 +302,10 @@ class AttendanceController extends Controller
             ) : null,
             'face_photo' => $facePhotoPath ? basename($facePhotoPath) : null,
             'agreed' => $agreed,
+            'kiosk_id' => $kiosk?->id,
         ]);
+        // the kiosk shows a new QR code for the next student
+        $kiosk?->codeUsed();
 
         $response = [
             'success' => true,

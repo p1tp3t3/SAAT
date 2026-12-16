@@ -62,7 +62,7 @@ class RecordReportController extends Controller
             ->get()
             ->filter(fn (User $student) => $activity->isEligibleFor($student))
             ->values();
-        $attendances = Attendance::with('user.program')
+        $attendances = Attendance::with('user.program', ...Attendance::KIOSKS)
             ->where('activity_schedule_id', $activity->id)
             ->whereIn('user_id', $students->pluck('id'))
             ->orderBy('check_in_time')

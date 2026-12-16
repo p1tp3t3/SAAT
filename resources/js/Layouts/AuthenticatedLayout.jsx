@@ -61,6 +61,13 @@ function navFor(user) {
         return [
             { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
             { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
+            {
+                key: 'attendance-requests',
+                label: 'Attendance Requests',
+                icon: 'inbox',
+                href: route('admin.attendance-requests.index'),
+                active: route().current('admin.attendance-requests.*'),
+            },
             { key: 'participants', label: 'Participants', icon: 'users', href: route('admin.participants.index'), active: route().current('admin.participants.*') },
             // the programs: view only
             { key: 'programs', label: 'Programs', icon: 'program', href: route('admin.programs.index'), active: route().current('admin.programs.*') },
@@ -91,6 +98,13 @@ function navFor(user) {
             },
             // the activities they create for their programs
             { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
+            {
+                key: 'attendance-requests',
+                label: 'Attendance Requests',
+                icon: 'inbox',
+                href: route('admin.attendance-requests.index'),
+                active: route().current('admin.attendance-requests.*'),
+            },
             { key: 'students', label: 'Students', icon: 'users', href: route('program-head.students'), active: route().current('program-head.students*') },
             {
                 key: 'reports',

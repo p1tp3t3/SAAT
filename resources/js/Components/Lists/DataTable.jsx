@@ -232,7 +232,7 @@ export const idNumberColumn = (get = (row) => row.id_number) => ({
     key: 'id_number',
     label: 'ID Number',
     sortValue: (row) => get(row) ?? '',
-    render: (row) => get(row) || '—',
+    render: (row) => get(row) || 'â€”',
     cellSx: { whiteSpace: 'nowrap' },
 });
 

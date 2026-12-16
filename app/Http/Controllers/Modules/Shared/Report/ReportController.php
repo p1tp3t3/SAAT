@@ -45,7 +45,7 @@ class ReportController extends Controller
         $filters = $request->filters();
 
         return Attendance::query()
-            ->with('activity', 'user.program')
+            ->with('activity', 'user.program', ...Attendance::KIOSKS)
             ->when($participantsOnly, fn ($query) => $query->whereHas('user', fn ($user) => $user->withRole('Participant')))
             ->when($organizerId !== null, fn ($query) => $query->whereHas('activity', fn ($activity) => $activity->organizedBy($organizerId)))
             ->when($filters['activity_id'] ?? null, fn ($query, $id) => $query->where('activity_schedule_id', $id))
@@ -74,7 +74,7 @@ class ReportController extends Controller
             'absences' => Inertia::optional(fn () => $analytics->absences(...$scope)->map(fn (array $item) => [
                 'id' => $item['activity']->id.'|'.$item['day']->slot().'|'.$item['user']->id,
                 'activity' => $item['activity']->title,
-                'reference_no' => $item['activity']->fullReference(),
+                'activity_number' => $item['activity']->fullNumber(),
                 'participant' => $item['user']->name,
                 'id_number' => $item['user']->id_number,
                 'program' => $item['user']->program?->abbreviation ?? '—',
@@ -87,7 +87,7 @@ class ReportController extends Controller
                 ...$row,
                 'id' => $row['activity']->getRouteKey(),
                 'activity' => $row['activity']->title,
-                'reference_no' => $row['activity']->fullReference(),
+                'activity_number' => $row['activity']->fullNumber(),
             ])),
             'activities' => ActivitySchedule::query()
                 ->when($organizerId !== null, fn ($query) => $query->organizedBy($organizerId))

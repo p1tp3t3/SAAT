@@ -27,7 +27,7 @@ class ActivityReportResource extends Resource
     {
         return [
             'id' => $this->resource->getRouteKey(),
-            'reference_no' => $this->resource->fullReference(),
+            'activity_number' => $this->resource->fullNumber(),
             'title' => $this->title,
             'organizer' => $this->organizer?->name ?? 'Unknown',
             'status' => ucfirst($this->status),

@@ -29,7 +29,7 @@ class AnalyticsController extends Controller
         $this->authorizeActivity($activity);
         $activity->load('organizer');
 
-        $attendances = Attendance::with('user.program', 'user.userProgram', 'user.roles', 'user.enrollments')
+        $attendances = Attendance::with('user.program', 'user.userProgram', 'user.roles', 'user.enrollments', ...Attendance::KIOSKS)
             ->where('activity_schedule_id', $activity->id)
             ->latest('check_in_time')
             ->get()
@@ -95,7 +95,7 @@ class AnalyticsController extends Controller
             'generatedAt' => now(),
             'generatedBy' => $request->user()->name,
         ]);
-        $file = 'activity_analytics_'.$series->reference_no.'_'.now()->format('Y-m-d_H-i-s').'.pdf';
+        $file = 'activity_analytics_'.$series->activity_number.'_'.now()->format('Y-m-d_H-i-s').'.pdf';
 
         return $request->boolean('download') ? $pdf->download($file) : $pdf->stream($file);
     }
@@ -169,7 +169,7 @@ class AnalyticsController extends Controller
         $attended = $held->sum('attended');
 
         return [
-            'series' => ['id' => $series->getRouteKey(), 'title' => $series->title, 'reference_no' => $series->reference_no],
+            'series' => ['id' => $series->getRouteKey(), 'title' => $series->title, 'activity_number' => $series->activity_number],
             'summary' => [
                 'schedules' => $rows->count(),
                 'held' => $held->count(),
@@ -208,7 +208,7 @@ class AnalyticsController extends Controller
                 'missed' => $stats['missed'],
                 'attendance_rate' => $stats['attendance_rate'],
             ],
-            'history' => AnalyticsAttendanceResource::many($stats['history'], true),
+            'history' => AnalyticsAttendanceResource::many($stats['history']->load(Attendance::KIOSKS), true),
             'analysis' => RollingAverageResource::one($analysis),
             // the activities the rolling-average pipeline used, oldest first
             'analysisWindow' => $analysis['window'],

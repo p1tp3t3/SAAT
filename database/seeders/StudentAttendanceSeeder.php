@@ -47,7 +47,7 @@ class StudentAttendanceSeeder extends Seeder
     private const AFTER_TWO_ABSENCES = -0.22;
 
     /** How many different sample figures there are (each student always has the same one). */
-    private const SAMPLE_FIGURES = 12;
+    public const SAMPLE_FIGURES = 12;
 
     public function run(): void
     {

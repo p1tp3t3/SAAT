@@ -9,6 +9,7 @@ use App\Models\ActivityLog as LogEntry;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Enrollment;
+use App\Models\Kiosk;
 use App\Models\Notification;
 use App\Models\Program;
 use App\Models\ReportFilter;
@@ -184,28 +185,48 @@ it('scopes activity organizers to their own activities and blocks admin-only pag
     $this->actingAs($this->organizer)->get(route('admin.programs.create'))->assertForbidden();
 });
 
-it('opens the kiosk without signing in by its signed link only, which staff get with Open Kiosk', function () {
-    // staff: Open Kiosk leads to the signed link; students cannot get it
-    $link = $this->actingAs($this->organizer)->get(route('admin.activities.kiosk', $this->activity))->assertRedirect()->headers->get('Location');
-    expect($link)->toContain('/kiosk/')->toContain('signature=');
-    $this->actingAs($this->participant)->get(route('admin.activities.kiosk', $this->activity))->assertForbidden();
+it('opens the kiosk without signing in by its signed link only, which staff get from Kiosks', function () {
+    // staff: adding a kiosk gives its signed link; students cannot get it
+    $link = $this->actingAs($this->organizer)->postJson(route('admin.activities.kiosks.store', $this->activity))->assertCreated()->json('kiosk.url');
+    $kiosk = Kiosk::sole();
+    expect($link)->toContain('/kiosk/')->toContain('signature=')->not->toContain('expires=');
+    $this->actingAs($this->participant)->getJson(route('admin.activities.kiosks.index', $this->activity))->assertForbidden();
     auth()->logout();
 
+    // (on the device that started it)
+    $this->withCredentials()->withCookie($kiosk->cookieName(), $kiosk->start());
     // no sign-in needed with the link; its feed and photos are signed too
     $this->get($link)->assertOk()->assertInertia(fn (Assert $page) => $page->component('Shared/Attendance/Kiosk', false)
         ->where('activity.title', 'Orientation')
         ->has('activity.schedule.0.qr_code')
         ->where('feedUrl', fn ($url) => str_contains($url, 'signature='))
         ->where('channel', KioskLink::channel($this->activity)));
-    $feed = KioskLink::feedUrl($this->activity);
+    $feed = KioskLink::feedUrl($kiosk);
     $this->getJson($feed)->assertOk()->assertJsonStructure(['attendances']);
 
-    // without the signature, or with a made-up one, or once expired: nothing
-    $this->get(route('kiosk.show', $this->activity))->assertForbidden();
+    // without the signature, or with a made-up one: nothing
+    $this->get(route('kiosk.show', [$this->activity, $kiosk]))->assertForbidden();
     $this->get(preg_replace('/signature=[^&]+/', 'signature=madeup', $link))->assertForbidden();
-    $this->getJson(route('kiosk.feed', $this->activity))->assertForbidden();
-    $this->travelTo(KioskLink::expires($this->activity)->addMinute());
-    $this->get($link)->assertForbidden();
+    $this->getJson(route('kiosk.feed', [$this->activity, $kiosk]))->assertForbidden();
+
+    // the link has no expiry time: the kiosk closes with its activity, and opens again when it gets a new date
+    $this->travelTo($this->activity->days()->last()->ends_at->copy()->addDays(3));
+    $this->getJson($feed)->assertOk()->assertJsonPath('attendances', []);
+    // staff only see its status then: no disconnecting, deleting or adding
+    $this->actingAs($this->organizer)->getJson(route('admin.activities.kiosks.index', $this->activity))->assertJsonPath('closed', true)->assertJsonPath('kiosks.0.status', 'completed');
+    $this->postJson(route('admin.activities.kiosks.disconnect', [$this->activity, $kiosk]))->assertStatus(422);
+    $this->deleteJson(route('admin.activities.kiosks.destroy', [$this->activity, $kiosk]))->assertStatus(422);
+    $this->postJson(route('admin.activities.kiosks.store', $this->activity))->assertStatus(422);
+    expect(Kiosk::sole()->device_hash)->not->toBeNull();
+    auth()->logout();
+    $kiosk->fresh()->update(['device_hash' => null]);
+    $this->get($link)->assertOk()->assertInertia(fn (Assert $page) => $page->component('Shared/Attendance/KioskStart', false)->where('closed', true));
+    $this->post(KioskLink::startUrl($kiosk))->assertRedirect();
+    expect($kiosk->fresh()->device_hash)->toBeNull();
+    $this->activity->activityDays()->first()->update(['date' => today(), 'starts_at' => now()->addHour(), 'ends_at' => now()->addHours(2), 'status' => 'pending']);
+    $this->get($link)->assertInertia(fn (Assert $page) => $page->where('closed', false));
+    $this->post(KioskLink::startUrl($kiosk))->assertRedirect();
+    expect($kiosk->fresh()->device_hash)->not->toBeNull();
 });
 
 it('shows the other activities in the form of a schedule, with who they are for', function () {
@@ -382,7 +403,7 @@ it('records a time in with a face photo and adds the user to the roster', functi
         ->assertStatus(422)->assertJson(['message' => "Scan the activity's QR code to check in."]);
     $this->actingAs($this->participant)->postJson($url, ['source' => 'manual', 'preflight' => 1])->assertStatus(422);
     $this->actingAs($this->participant)->postJson($url, ['source' => 'qr', 'qr_code' => 'wrong', 'preflight' => 1])
-        ->assertStatus(422)->assertJson(['message' => 'The activity QR code is invalid.']);
+        ->assertStatus(422)->assertJson(['message' => 'This QR code is no longer valid. Scan the QR code shown at the venue now.']);
 
     $this->actingAs($this->participant)->postJson($url, [...$scan, 'preflight' => 1])
         ->assertOk()->assertJson(['preflight' => true, 'mode' => 'time-in']);

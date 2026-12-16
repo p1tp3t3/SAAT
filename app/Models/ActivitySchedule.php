@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * One schedule of a reusable activity (Activity): a time it is held, with its own days, participants, place, QR codes and
- * attendance. Its activity has the reference number (ACT-2026-1208-01); it has its own number in it (2026-10-01-02).
+ * attendance. Its activity has the activity number (ACT-2026-1208-01); it has its own number in it (2026-10-01-02).
  */
 class ActivitySchedule extends Model
 {
@@ -105,10 +105,10 @@ class ActivitySchedule extends Model
         return $this->belongsTo(Activity::class, 'activity_id');
     }
 
-    /** Its activity's reference number: ACT-2026-1208-01. */
-    protected function referenceNo(): Attribute
+    /** Its activity's activity number: ACT-2026-1208-01. */
+    protected function activityNumber(): Attribute
     {
-        return Attribute::get(fn () => $this->series?->reference_no);
+        return Attribute::get(fn () => $this->series?->activity_number);
     }
 
     /** Its own number in its activity, {first date}-{which schedule it is}: 2026-10-01-02. It follows its first date. */
@@ -125,9 +125,9 @@ class ActivitySchedule extends Model
     }
 
     /** "ACT-2026-1208-01 / 2026-10-01-02": both, where schedules of different activities are listed. */
-    public function fullReference(): string
+    public function fullNumber(): string
     {
-        return $this->reference_no.' / '.$this->schedule_no;
+        return $this->activity_number.' / '.$this->schedule_no;
     }
 
     /** Page addresses carry the encrypted id (/admin/activities/{key}), not the number (App\Support\RouteKey). */
@@ -378,12 +378,55 @@ class ActivitySchedule extends Model
         return ($this->allDays ?? $this->days())->filter(fn (ActivityDay $day) => $day->dateString() === $date)->values();
     }
 
-    /** The day (time slot) this QR code is for, or null. */
+    /** Its attendance kiosks (Kiosk K-7QX4MB...). */
+    public function kiosks(): HasMany
+    {
+        return $this->hasMany(Kiosk::class)->orderBy('id');
+    }
+
+    /** The kiosk this QR code is shown at (each kiosk has its own code per day), or null (the activity's own code). */
+    public function kioskOfCode(?string $code): ?Kiosk
+    {
+        return $this->kioskCode($code)[0] ?? null;
+    }
+
+    /** Its kiosks are closed: it is archived or cancelled, or the Time Out of its last day is over. Open again when it gets a new day. */
+    public function kiosksClosed(): bool
+    {
+        return $this->isArchived() || ! $this->days()->contains(fn (ActivityDay $day) => $day->status !== 'cancelled' && $day->closesAt()->gte(now()));
+    }
+
+    /** The day (time slot) this QR code is for (the day's own code, or the one a kiosk shows for it), or null. */
     public function dayOfCode(?string $code): ?ActivityDay
     {
         return filled($code)
-            ? $this->days()->first(fn (ActivityDay $day) => filled($day->qr_code) && hash_equals((string) $day->qr_code, (string) $code))
+            ? $this->days()->first(fn (ActivityDay $day) => filled($day->qr_code) && hash_equals((string) $day->qr_code, (string) $code)) ?? $this->kioskCode($code)[1] ?? null
             : null;
+    }
+
+    /**
+     * The kiosk and the day of a kiosk's QR code: the one it shows now, or one replaced that still works (Kiosk::replacedCode).
+     *
+     * @return array{0: Kiosk, 1: ActivityDay}|null
+     */
+    private function kioskCode(?string $code): ?array
+    {
+        if (blank($code)) {
+            return null;
+        }
+        foreach ($this->kiosks as $kiosk) {
+            foreach ($this->days() as $day) {
+                if (filled($day->qr_code) && hash_equals($kiosk->codeFor($day), (string) $code)) {
+                    return [$kiosk, $day];
+                }
+            }
+        }
+
+        $replaced = Kiosk::replacedCode($code, auth()->id());
+        $kiosk = $replaced ? $this->kiosks->find($replaced['kiosk']) : null;
+        $day = $replaced ? $this->dayOfSlot($replaced['slot']) : null;
+
+        return $kiosk && $day ? [$kiosk, $day] : null;
     }
 
     /** @var array{0: ?string, 1: ?string} the period a report counts (countWithin), 'Y-m-d'; null: open */

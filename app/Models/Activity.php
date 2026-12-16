@@ -27,10 +27,10 @@ class Activity extends Model
 
     protected $casts = ['archived_at' => 'datetime'];
 
-    /** A new one gets its reference number; its title is also its folder's (ActivityFiles). */
+    /** A new one gets its activity number; its title is also its folder's (ActivityFiles). */
     protected static function booted(): void
     {
-        static::creating(fn (self $series) => $series->reference_no ??= self::nextReferenceNo($series->created_at ?? now()));
+        static::creating(fn (self $series) => $series->activity_number ??= self::nextActivityNumber($series->created_at ?? now()));
         static::updated(function (self $series) {
             if ($series->wasChanged('title')) {
                 DB::afterCommit(fn () => ActivityFiles::renameSeries($series));
@@ -39,14 +39,14 @@ class Activity extends Model
     }
 
     /**
-     * The next reference number for an activity created on this date: ACT-{year}-{month and day}-{number that day}, e.g.
+     * The next activity number for an activity created on this date: ACT-{year}-{month and day}-{number that day}, e.g.
      * ACT-2026-1208-01. It never changes afterwards. (Two made at the same moment: the second is refused by the unique
      * index and tried again, see ActivityController::store.)
      */
-    public static function nextReferenceNo(CarbonInterface $date): string
+    public static function nextActivityNumber(CarbonInterface $date): string
     {
         $prefix = 'ACT-'.$date->format('Y-md').'-';
-        $last = static::query()->where('reference_no', 'like', $prefix.'%')->pluck('reference_no')
+        $last = static::query()->where('activity_number', 'like', $prefix.'%')->pluck('activity_number')
             ->max(fn (string $number) => (int) substr($number, strlen($prefix)));
 
         return $prefix.str_pad((string) ($last + 1), 2, '0', STR_PAD_LEFT);

@@ -218,7 +218,7 @@ class ActivitySeeder extends Seeder
     /** @param  string|array<int, string>  $location  one place, or one per day */
     private function create(User $organizer, $programs, string $title, string|array $location, array $days, string $status, ?array $programCodes, ?array $yearLevels, ?Activity $series = null): void
     {
-        // made two weeks before its first day (today for one further ahead): its reference number is of that date
+        // made two weeks before its first day (today for one further ahead): its activity number is of that date
         $createdAt = $days[0]['starts_at']->subWeeks(2)->setTime(9, 0)->min(now());
         // the activity (its title and organizer) the first time it is held, then this schedule of it
         if (! $series) {

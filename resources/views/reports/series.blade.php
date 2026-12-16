@@ -8,7 +8,7 @@
 
 @section('content')
 <table class="meta">
-    <tr><td class="muted">Reference no.</td><td>{{ $activity->reference_no }}</td></tr>
+    <tr><td class="muted">Activity no.</td><td>{{ $activity->activity_number }}</td></tr>
     <tr><td class="muted">Organizer</td><td>{{ $activity->organizer?->name ?? '—' }}</td></tr>
     <tr><td class="muted">Schedules</td><td>{{ $summary['schedules'] }} ({{ $summary['held'] }} held)</td></tr>
     <tr><td class="muted">Report covers</td><td>The days held of every schedule (not cancelled, ended)</td></tr>

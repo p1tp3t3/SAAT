@@ -6,7 +6,7 @@
 
 @section('content')
 <table class="meta">
-    <tr><td class="muted">Reference no.</td><td>{{ $activity->reference_no }}</td></tr>
+    <tr><td class="muted">Activity no.</td><td>{{ $activity->activity_number }}</td></tr>
     <tr><td class="muted">Schedule</td><td>{{ $activity->schedule_title }}</td></tr>
     <tr><td class="muted">Schedule no.</td><td>{{ $activity->schedule_no }}</td></tr>
     <tr><td class="muted">Organizer</td><td>{{ $activity->organizer?->name ?? '—' }}</td></tr>
@@ -81,6 +81,7 @@
                 'Time In' => $attendance->check_in_time?->format('g:i A'),
                 'Time Out' => $attendance->check_out_time?->format('g:i A'),
                 'Status' => ucfirst((string) $attendance->status),
+                'Kiosk No.' => $attendance->kioskLabel(),
             ],
             'photos' => ['Time In' => \App\Support\PdfPhoto::thumb($attendance), 'Time Out' => \App\Support\PdfPhoto::thumb($attendance, 'out')],
         ])

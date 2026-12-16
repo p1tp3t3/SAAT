@@ -46,7 +46,7 @@ class ActivitySeriesController extends Controller
     /** A new activity: its title. Its schedules are added on its page. */
     public function store(ActivitySeriesRequest $request): RedirectResponse|JsonResponse
     {
-        // (tried again when another one got the same reference number at the same moment)
+        // (tried again when another one got the same activity number at the same moment)
         $series = retry(3, fn () => Activity::create([...$request->validated(), 'organizer_id' => $request->user()->id]), 50,
             fn ($exception) => $exception instanceof UniqueConstraintViolationException);
 

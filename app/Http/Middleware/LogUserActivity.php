@@ -14,8 +14,11 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class LogUserActivity
 {
-    /** Sign-in / sign-out are not changes by the user (they are logged by their own events, as Sign-in). */
-    private const SKIPPED = ['login', 'login.store', 'logout'];
+    /**
+     * Sign-in / sign-out are not changes by the user (they are logged by their own events, as Sign-in); nor is what a student
+     * sends at the kiosk, which may be open in an organizer's browser.
+     */
+    private const SKIPPED = ['login', 'login.store', 'logout', 'kiosk.submit', 'kiosk.start'];
 
     public function handle(Request $request, Closure $next): Response
     {

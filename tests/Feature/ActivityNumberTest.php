@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * The activities' reference numbers (ACT-2026-1208-01), the folder of each activity named after it, and in it those of its schedules.
+ * The activities' activity numbers (ACT-2026-1208-01), the folder of each activity named after it, and in it those of its schedules.
  */
 
 beforeEach(function () {
@@ -36,25 +36,25 @@ it('numbers the activities by the date they are created and their order that day
     };
 
     $first = $create('One');
-    expect($first->reference_no)->toBe('ACT-2026-1208-01')->and($create('Two')->reference_no)->toBe('ACT-2026-1208-02');
+    expect($first->activity_number)->toBe('ACT-2026-1208-01')->and($create('Two')->activity_number)->toBe('ACT-2026-1208-02');
 
     // past 99 it goes on, and the next day starts again
-    Activity::query()->where('title', 'Two')->toBase()->update(['reference_no' => 'ACT-2026-1208-99']);
-    expect($create('Three')->reference_no)->toBe('ACT-2026-1208-100')->and($create('Four')->reference_no)->toBe('ACT-2026-1208-101');
+    Activity::query()->where('title', 'Two')->toBase()->update(['activity_number' => 'ACT-2026-1208-99']);
+    expect($create('Three')->activity_number)->toBe('ACT-2026-1208-100')->and($create('Four')->activity_number)->toBe('ACT-2026-1208-101');
     $this->travelTo('2026-12-09 09:00');
-    expect($create('Five')->reference_no)->toBe('ACT-2026-1209-01');
+    expect($create('Five')->activity_number)->toBe('ACT-2026-1209-01');
 
     // it stays the same when the activity is changed
-    $first->series->update(['title' => 'One changed', 'reference_no' => 'ACT-1']);
-    expect($first->fresh()->reference_no)->toBe('ACT-2026-1208-01');
+    $first->series->update(['title' => 'One changed', 'activity_number' => 'ACT-1']);
+    expect($first->fresh()->activity_number)->toBe('ACT-2026-1208-01');
 
     $this->actingAs($this->organizer)->get(route('admin.activities.index'))
-        ->assertInertia(fn (Assert $page) => $page->where('series', fn ($rows) => collect($rows)->pluck('reference_no')->contains('ACT-2026-1209-01')));
+        ->assertInertia(fn (Assert $page) => $page->where('series', fn ($rows) => collect($rows)->pluck('activity_number')->contains('ACT-2026-1209-01')));
 });
 
-it('keeps the files of an activity in one folder named after its reference number and title', function () {
+it('keeps the files of an activity in one folder named after its activity number and title', function () {
     $activity = makeActivity(['title' => 'Sports: Day 1/2?', 'organizer_id' => $this->organizer->id, 'status' => 'active', 'qr_code' => 'sports', 'start_date' => now(), 'end_date' => now()->addHour()]);
-    $folder = 'activities/'.$activity->reference_no.'-Sports Day 1 2/2026-12-08-01';
+    $folder = 'activities/'.$activity->activity_number.'-Sports Day 1 2/2026-12-08-01';
     $scan = fn () => $this->actingAs($this->participant)->post(route('activities.attendance.scan', $activity), [
         'source' => 'qr', 'qr_code' => 'sports', ...atCampus(), 'agreed' => '1', 'face_photo' => UploadedFile::fake()->image('face.jpg'),
     ], ['Accept' => 'application/json'])->assertOk();
@@ -68,7 +68,7 @@ it('keeps the files of an activity in one folder named after its reference numbe
 
     // a new title renames the folder; the Time Out photo goes in the same one
     $activity->update(['title' => 'Sports Fest']);
-    $renamed = 'activities/'.$activity->reference_no.'-Sports Fest/2026-12-08-01';
+    $renamed = 'activities/'.$activity->activity_number.'-Sports Fest/2026-12-08-01';
     $this->travelTo(now()->addMinutes(61));
     $scan();
     expect(Storage::disk('local')->directories('activities'))->toBe([dirname($renamed)])
@@ -80,19 +80,19 @@ it('keeps the files of an activity in one folder named after its reference numbe
 
     // only the capitals changed
     $activity->update(['title' => 'SPORTS Fest']);
-    expect(Storage::disk('local')->directories('activities'))->toBe(['activities/'.$activity->reference_no.'-SPORTS Fest']);
+    expect(Storage::disk('local')->directories('activities'))->toBe(['activities/'.$activity->activity_number.'-SPORTS Fest']);
 });
 
 it('moves the files saved in the earlier places into the folders, and finds them until then', function () {
     $disk = Storage::disk('local');
     $make = fn (string $title) => makeActivity(['title' => $title, 'organizer_id' => $this->organizer->id]);
     [$one, $two] = [$make('One'), $make('Two')];
-    $folder = fn (ActivitySchedule $activity) => "activities/{$activity->reference_no}-{$activity->title}/{$activity->schedule_no}";
+    $folder = fn (ActivitySchedule $activity) => "activities/{$activity->activity_number}-{$activity->title}/{$activity->schedule_no}";
     $attend = fn (ActivitySchedule $activity, array $photos) => Attendance::create(['activity_schedule_id' => $activity->id, 'user_id' => $this->participant->id, 'check_in_time' => now(), 'status' => 'present', ...$photos]);
 
     // directly in attendance-photos, in an activity's folder there, a poster in activities/{id}, and one directly in the
     // activity's folder (before it had schedules)
-    $old = ['attendance-photos/shared.jpg', "attendance-photos/{$two->reference_no}-Two/out.jpg", "activities/{$one->id}/poster.jpg", "activities/{$two->reference_no}-Two/pics/two.jpg"];
+    $old = ['attendance-photos/shared.jpg', "attendance-photos/{$two->activity_number}-Two/out.jpg", "activities/{$one->id}/poster.jpg", "activities/{$two->activity_number}-Two/pics/two.jpg"];
     foreach ([...$old, 'attendance-photos/unused.jpg'] as $path) {
         $disk->put($path, $path);
     }
@@ -127,7 +127,7 @@ it('gives the test activities a poster and venue photos, and keeps the pictures 
     $disk = Storage::disk('local');
     $this->seed(ActivitySeeder::class);
     $activity = ActivitySchedule::whereRelation('series', 'title', 'Intramurals')->firstOrFail();
-    $folder = "activities/{$activity->reference_no}-Intramurals/{$activity->schedule_no}/pics";
+    $folder = "activities/{$activity->activity_number}-Intramurals/{$activity->schedule_no}/pics";
     // three places
     expect($disk->files($folder))->toHaveCount(4)->and($activity->poster)->toBe('poster.jpg');
     $this->actingAs($this->organizer)->get(route('activities.image', [$activity, 'poster']))->assertOk();

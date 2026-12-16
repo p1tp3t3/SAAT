@@ -17,7 +17,7 @@ export default function ActivityTable({ list, onAction, onCreate, filter, archiv
         <DataTable
             filter={filter}
             columns={[
-                { key: 'reference_no', label: 'Ref No.', cellSx: { whiteSpace: 'nowrap' } },
+                { key: 'activity_number', label: 'Activity No.', cellSx: { whiteSpace: 'nowrap' } },
                 {
                     key: 'title',
                     label: 'Activity',

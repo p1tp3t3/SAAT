@@ -98,7 +98,7 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
 
     // label / value pairs of the Details card
     const details = [
-        ['Reference No.', activity.reference_no ?? '—'],
+        ['Activity No.', activity.activity_number ?? '—'],
         ['Schedule', activity.schedule_title],
         ['Schedule No.', activity.schedule_no],
         ['Activity Organizer', activity.organizer?.name ?? '—'],

@@ -210,7 +210,7 @@ class ImportLegacyData extends Command
 
             // each is an activity with one schedule (one imported before keeps its activity)
             $attributes['activity_id'] = DB::table('activity_schedules')->where('id', $row->id)->value('activity_id') ?? DB::table('activities')->insertGetId([
-                'reference_no' => Activity::nextReferenceNo(Carbon::parse($row->created_at ?? now())),
+                'activity_number' => Activity::nextActivityNumber(Carbon::parse($row->created_at ?? now())),
                 'title' => $row->title,
                 'organizer_id' => $userIds[$row->organizer_id],
                 'created_at' => $row->created_at,

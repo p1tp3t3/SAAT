@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Kiosk;
 use App\Models\User;
 use App\Services\SchoolYearService;
 use App\Support\ActivityFiles;
@@ -90,6 +91,55 @@ $addReportFilterRole = function ($command): void {
             $table->dateTime('agreed_out_at')->nullable()->after('agreed_at');
         });
         $command->info('The attendances now record when the student confirmed they are at the activity.');
+    }
+    // the kiosks' QR codes change after each use
+    if (Schema::hasTable('kiosks') && ! Schema::hasColumn('kiosks', 'qr_version')) {
+        Schema::table('kiosks', function ($table) {
+            $table->unsignedInteger('qr_version')->default(0)->after('number');
+            $table->boolean('qr_used')->default(false)->after('qr_version');
+        });
+        $command->info('The QR code of a kiosk now changes after each student who submits with it.');
+    }
+    // (the switch that closed a kiosk was removed: a kiosk is open until its activity is over)
+    if (Schema::hasTable('kiosks') && Schema::hasColumn('kiosks', 'is_open')) {
+        Schema::table('kiosks', fn ($table) => $table->dropColumn('is_open'));
+        $command->info('The kiosks are open until their activity is over.');
+    }
+    // each kiosk has a kiosk number
+    if (Schema::hasTable('kiosks') && ! Schema::hasColumn('kiosks', 'kiosk_number')) {
+        Schema::table('kiosks', fn ($table) => $table->string('kiosk_number', 24)->nullable()->after('activity_schedule_id'));
+    }
+    // (also those of the first form, KSK-2026-1216-01, which counted up)
+    if (Schema::hasTable('kiosks') && ($kiosks = DB::table('kiosks')->whereNull('kiosk_number')->orWhere('kiosk_number', 'like', 'KSK-%')->pluck('id'))->isNotEmpty()) {
+        $kiosks->each(fn ($id) => DB::table('kiosks')->where('id', $id)->update(['kiosk_number' => Kiosk::newKioskNumber()]));
+        $command->info('Each kiosk now has a kiosk number (K-7QX4MB).');
+    }
+    if (Schema::hasTable('kiosks') && ! Schema::hasIndex('kiosks', ['kiosk_number'], 'unique')) {
+        Schema::table('kiosks', fn ($table) => $table->string('kiosk_number', 24)->nullable(false)->unique()->change());
+    }
+    // (it names the kiosk: the count within the activity, "Kiosk 1", is gone)
+    if (Schema::hasTable('kiosks') && Schema::hasColumn('kiosks', 'number')) {
+        // the foreign key needs an index of its own before the one with the count goes
+        Schema::table('kiosks', fn ($table) => $table->index('activity_schedule_id'));
+        Schema::table('kiosks', fn ($table) => $table->dropUnique(['activity_schedule_id', 'number']));
+        Schema::table('kiosks', fn ($table) => $table->dropColumn('number'));
+        $command->info('The kiosks are now named by their kiosk number.');
+    }
+    // the kiosk each Time In / Time Out was taken at
+    if (Schema::hasTable('attendances') && ! Schema::hasColumn('attendances', 'kiosk_id')) {
+        Schema::table('attendances', function ($table) {
+            $table->unsignedBigInteger('kiosk_id')->nullable()->index()->after('agreed_out_at');
+            $table->unsignedBigInteger('kiosk_out_id')->nullable()->index()->after('kiosk_id');
+        });
+        $command->info('The attendances now record the kiosk of the Time In and the Time Out.');
+    }
+    // those are kiosks of the kiosks table (foreign keys; one that is gone: none)
+    foreach (Schema::hasTable('kiosks') && Schema::hasTable('attendances') ? ['kiosk_id', 'kiosk_out_id'] : [] as $column) {
+        if (! collect(Schema::getForeignKeys('attendances'))->contains(fn (array $key) => $key['columns'] === [$column])) {
+            DB::table('attendances')->whereNotNull($column)->whereNotIn($column, DB::table('kiosks')->select('id'))->update([$column => null]);
+            Schema::table('attendances', fn ($table) => $table->foreign($column)->references('id')->on('kiosks')->nullOnDelete());
+            $command->info("The {$column} of the attendances is now linked to the kiosks.");
+        }
     }
     // the first sign-in's account setup (profile checked, own password chosen); the accounts already in use have done it
     if (Schema::hasTable('users') && ! Schema::hasColumn('users', 'already_updated_profile')) {

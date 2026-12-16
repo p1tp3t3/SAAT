@@ -26,7 +26,7 @@ class ActivitySeriesResource extends Resource
 
         return [
             'id' => $this->resource->getRouteKey(),
-            'reference_no' => $this->reference_no,
+            'activity_number' => $this->activity_number,
             'title' => $this->title,
             'organizer' => $this->organizer ? ['name' => $this->organizer->name] : null,
             'can_manage' => $request->user() !== null && $this->resource->canBeManagedBy($request->user()),

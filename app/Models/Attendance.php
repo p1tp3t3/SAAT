@@ -27,6 +27,8 @@ class Attendance extends Model
         'face_photo_out',
         'agreed_at',
         'agreed_out_at',
+        'kiosk_id',
+        'kiosk_out_id',
         'marked_at',
     ];
 
@@ -116,6 +118,31 @@ class Attendance extends Model
     public function activity(): BelongsTo
     {
         return $this->belongsTo(ActivitySchedule::class, 'activity_schedule_id');
+    }
+
+    /** The kiosk of the Time In, or null when it was not taken at one. */
+    public function kiosk(): BelongsTo
+    {
+        return $this->belongsTo(Kiosk::class);
+    }
+
+    /** The kiosk of the Time Out. */
+    public function kioskOut(): BelongsTo
+    {
+        return $this->belongsTo(Kiosk::class, 'kiosk_out_id');
+    }
+
+    /** The kiosks for a record: what every list, analytics and report loads (with / load), their kiosk numbers only. */
+    public const KIOSKS = ['kiosk:id,kiosk_number', 'kioskOut:id,kiosk_number'];
+
+    /** Where it was taken, for the reports: its kiosk number, "In: K-7QX4MB · Out: K-M3RT9A", or null when not at a kiosk. */
+    public function kioskLabel(): ?string
+    {
+        [$in, $out] = [$this->kiosk?->kiosk_number, $this->kioskOut?->kiosk_number];
+
+        return $in !== null && ($in === $out || ! $this->check_out_time)
+            ? $in
+            : (collect(['In' => $in, 'Out' => $out])->filter()->map(fn (string $name, string $when) => "{$when}: {$name}")->implode(' · ') ?: null);
     }
 
     public function user(): BelongsTo

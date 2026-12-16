@@ -100,7 +100,12 @@ trait ManagesActivities
     {
         abort_unless(in_array($type, ['in', 'out'], true), 404);
 
-        $path = $attendance->photoPath($type);
+        return $this->photoFile($attendance->photoPath($type));
+    }
+
+    /** A check-in photo's file (a path on the "local" disk). */
+    protected function photoFile(?string $path)
+    {
         abort_unless($path && preg_match('~\A[A-Za-z0-9_-]+\.(?:jpg|jpeg|png)\z~i', basename($path)), 404);
         abort_unless(Storage::disk('local')->exists($path), 404);
 

@@ -1,4 +1,5 @@
 import DataTable, { idNumberColumn } from '@/Components/Lists/DataTable';
+import kioskColumn from '@/Components/Lists/kioskColumn';
 import { PhotoThumb } from '@/Components/Modals/PhotoModal';
 import StatusChip from '@/Components/Others/StatusChip';
 import Typography from '@mui/material/Typography';
@@ -42,6 +43,7 @@ export default function AttendanceReportTable({ list, onPhoto, ...props }) {
                 { key: 'check_in', label: 'Time In' },
                 { key: 'photo_out', label: 'Time Out Photo', render: (row) => photoCell(row, 'out') },
                 { key: 'check_out', label: 'Time Out' },
+                kioskColumn,
                 { key: 'status', label: 'Status', render: (row) => (row.status ? <StatusChip status={row.status} /> : '—') },
                 { key: 'program', label: 'Program' },
             ]}

@@ -1,4 +1,5 @@
 import DataTable from '@/Components/Lists/DataTable';
+import kioskColumn from '@/Components/Lists/kioskColumn';
 import StatusChip from '@/Components/Others/StatusChip';
 
 /**
@@ -16,6 +17,7 @@ export default function ParticipantHistoryTable({ list, title }) {
                 { key: 'date', label: 'Date' },
                 { key: 'time_in', label: 'Time In' },
                 { key: 'time_out', label: 'Time Out' },
+                kioskColumn,
                 { key: 'status', label: 'Status', render: (row) => (row.status ? <StatusChip status={row.status} /> : '—') },
                 { key: 'distance', label: 'Distance' },
             ]}

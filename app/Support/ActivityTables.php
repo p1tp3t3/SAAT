@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Brings the activity tables of an existing database to their current form, keeping its data (php artisan migrate:adopt-clean):
  *
- *   activities            an activity: its reference number, title and organizer   (was activity_series)
+ *   activities            an activity: its activity number, title and organizer   (was activity_series)
  *   activity_schedules    each time it is held                                     (was activities)
  *   activity_days         the days of a schedule                                   (was activity_schedules)
  *
@@ -79,6 +79,11 @@ class ActivityTables
             Schema::rename('activity_series', 'activities');
         }
         self::renameSubject('ActivitySeries', 'Activity');
+        // (it was called the reference number)
+        if (Schema::hasTable('activities') && Schema::hasColumn('activities', 'reference_no')) {
+            self::renameColumn('activities', 'reference_no', 'activity_number');
+            $command->info('The reference number of the activities is now their activity number.');
+        }
 
         // the programs and year levels: the days' first, for the same reason
         if (! Schema::hasTable('activity_day_program') && Schema::hasTable('activity_schedule_program') && ! Schema::hasColumn('activity_schedule_program', 'created_at')) {
@@ -156,7 +161,7 @@ class ActivityTables
         self::addForeignKeys();
     }
 
-    /** Each schedule belongs to an activity, which has the reference number, title, organizer and archived date. */
+    /** Each schedule belongs to an activity, which has the activity number, title, organizer and archived date. */
     private static function addActivities(Command $command): void
     {
         if (! Schema::hasColumn('activity_schedules', 'activity_id')) {
@@ -167,7 +172,7 @@ class ActivityTables
         }
         $added = DB::table('activity_schedules')->whereNull('activity_id')->orderBy('created_at')->orderBy('id')->get()->each(fn ($row) => DB::transaction(function () use ($row) {
             $activity = DB::table('activities')->insertGetId([
-                'reference_no' => $row->reference_no ?? Activity::nextReferenceNo(Carbon::parse($row->created_at ?? now())),
+                'activity_number' => $row->reference_no ?? Activity::nextActivityNumber(Carbon::parse($row->created_at ?? now())),
                 'title' => $row->title,
                 'organizer_id' => $row->organizer_id,
                 'archived_at' => $row->archived_at ?? null,

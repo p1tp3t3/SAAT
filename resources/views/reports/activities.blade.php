@@ -20,7 +20,7 @@
     <thead>
         <tr>
             <th>#</th>
-            <th>Ref No.</th>
+            <th>Activity No.</th>
             <th>Activity</th>
             <th>Organizer</th>
             <th>Dates</th>
@@ -36,7 +36,7 @@
         @forelse ($rows as $row)
             <tr>
                 <td>{{ $loop->iteration }}</td>
-                <td style="white-space: nowrap">{{ $row['reference_no'] }}<br>{{ $row['schedule_no'] }}</td>
+                <td style="white-space: nowrap">{{ $row['activity_number'] }}<br>{{ $row['schedule_no'] }}</td>
                 <td>{{ $row['title'] }}</td>
                 <td>{{ $row['organizer'] }}</td>
                 <td>{{ $row['dates'] }}</td>

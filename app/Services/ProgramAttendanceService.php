@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\RollingAverage\Stages\DetectTrend;
 use App\Support\Present;
 use App\Support\TermFilter;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
@@ -337,6 +338,9 @@ class ProgramAttendanceService
      */
     public function roster(ActivitySchedule $activity, Collection $students): Collection
     {
+        // the kiosk of each Time In and Time Out
+        EloquentCollection::make($students->flatMap->attendances->where('activity_schedule_id', $activity->id))->loadMissing(Attendance::KIOSKS);
+
         return $students
             ->filter(fn (User $student) => $activity->isEligibleFor($student))
             ->map(function (User $student) use ($activity) {

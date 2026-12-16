@@ -1,4 +1,5 @@
 import CheckInPayload from '@/Payloads/Attendance/CheckInPayload';
+import KioskAttendancePayload from '@/Payloads/Attendance/KioskAttendancePayload';
 import Service from '@/Services/Service';
 
 /**
@@ -63,14 +64,52 @@ export default class AttendanceService extends Service {
         return this.broadcast(`activities.${activityId}`, '.attendance.recorded', callback, { private: true });
     }
 
-    /** Calls `callback` when someone checks in, on the kiosk's public channel (no sign-in needed). */
+    /**
+     * Calls `callback` when someone checks in, and when a student submitted with a kiosk's QR code (it gets a new one), on the
+     * kiosks' public channel (no sign-in needed).
+     */
     onKioskAttendance(channel, callback) {
-        return this.broadcast(channel, '.attendance.recorded', callback);
+        const stops = ['.attendance.recorded', '.kiosk.scanned'].map((event) => this.broadcast(channel, event, callback));
+        return stops.every(Boolean) ? () => stops.forEach((stop) => stop()) : null;
     }
 
     /** The kiosk's live feed, from its signed link (the kiosk opens without signing in). */
     fetchKioskFeed(url) {
         return this.request({ method: 'get', url });
+    }
+
+    /**
+     * Attendance by ID number at the kiosk, to its signed link (useKioskAttendance). A connection that never answers counts as
+     * none; sending it again is safe (the same clientId is saved once).
+     */
+    submitKiosk(url, entry) {
+        return this.request({ method: 'post', url, data: new KioskAttendancePayload(entry), timeout: 30000 });
+    }
+
+    /** An activity's kiosks (staff): { kiosks: [{ id, name, status, qr_code, url }], closed: the activity is over, slot }; adding, disconnecting and deleting one. */
+    fetchKiosks(activityId) {
+        return this.fetch('admin.activities.kiosks.index', activityId);
+    }
+
+    addKiosk(activityId) {
+        return this.sendPostData('admin.activities.kiosks.store', activityId);
+    }
+
+    disconnectKiosk(activityId, kioskId) {
+        return this.sendPostData('admin.activities.kiosks.disconnect', [activityId, kioskId]);
+    }
+
+    deleteKiosk(activityId, kioskId) {
+        return this.sendDeleteRequest('admin.activities.kiosks.destroy', [activityId, kioskId]);
+    }
+
+    /** Organizers: approve an attendance request, or reject it with a reason. */
+    approveRequest(requestId) {
+        return this.sendPostData('admin.attendance-requests.approve', requestId);
+    }
+
+    rejectRequest(requestId, reason) {
+        return this.sendPostData('admin.attendance-requests.reject', requestId, { reason });
     }
 
     /** URL of a captured attendance photo (for <img src>). */

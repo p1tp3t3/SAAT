@@ -1,4 +1,5 @@
 import DataTable, { StackedCell, idNumberColumn } from '@/Components/Lists/DataTable';
+import kioskColumn from '@/Components/Lists/kioskColumn';
 import StatusChip from '@/Components/Others/StatusChip';
 
 /** Program Head: an activity's students of their programs (present / absent / waiting) with their times; with several days, for the day shown. */
@@ -16,6 +17,7 @@ export default function ProgramRosterTable({ list, ...props }) {
                 { key: 'status', label: 'Status', render: (student) => <StatusChip status={student.status} tone={student.status === 'waiting' ? 'info' : undefined} /> },
                 { key: 'time_in', label: 'Time In', render: (student) => student.time_in ?? '—' },
                 { key: 'time_out', label: 'Time Out', render: (student) => student.time_out ?? '—' },
+                kioskColumn,
                 ...(severalDays ? [{ key: 'days_attended', label: 'Days Attended' }] : []),
             ]}
             rows={list}

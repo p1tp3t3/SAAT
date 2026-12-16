@@ -81,8 +81,9 @@ function HalfBodyGuide() {
  * the time. Once captured, the student ticks that they are at the activity before they can submit.
  * onConfirm(blob) must return a promise; reject it with an Error to show the message and allow a retry.
  * label: the activity's name for the stamp; location: its venue (named in the disclaimer); onCancel() closes without submitting.
+ * title and captureHint: other words for the heading and the instruction (the kiosk).
  */
-export default function FaceCaptureModal({ show, label = '', location = '', onConfirm, onCancel }) {
+export default function FaceCaptureModal({ show, label = '', location = '', title = 'Attendance Photo', captureHint = HINTS.capture, onConfirm, onCancel }) {
     const videoRef = useRef(null);
     const streamRef = useRef(null);
     const [cameraReady, setCameraReady] = useState(false);
@@ -90,7 +91,7 @@ export default function FaceCaptureModal({ show, label = '', location = '', onCo
     const [previewUrl, setPreviewUrl] = useState(null);
     const [submitting, setSubmitting] = useState(false);
     const [agreed, setAgreed] = useState(false);
-    const [message, setMessage] = useState(HINTS.capture);
+    const [message, setMessage] = useState(captureHint);
 
     // The dialog mounts its content a moment after it opens: attach the stream whenever the <video> appears.
     const attachVideo = useCallback((node) => {
@@ -112,7 +113,7 @@ export default function FaceCaptureModal({ show, label = '', location = '', onCo
 
     const startCamera = useCallback(async () => {
         stopCamera();
-        setMessage(HINTS.capture);
+        setMessage(captureHint);
 
         if (!navigator.mediaDevices?.getUserMedia) {
             setMessage('Camera access is unavailable. Use a supported browser on HTTPS or localhost.');
@@ -135,7 +136,7 @@ export default function FaceCaptureModal({ show, label = '', location = '', onCo
                     : 'Unable to open a camera. Check that a camera is connected and not being used by another app.',
             );
         }
-    }, [stopCamera]);
+    }, [stopCamera, captureHint]);
 
     const clearPhoto = () => {
         setPhoto(null);
@@ -163,7 +164,8 @@ export default function FaceCaptureModal({ show, label = '', location = '', onCo
 
     const capture = () => {
         const video = videoRef.current;
-        if (!video?.videoWidth || !video?.videoHeight) {
+        // (Chrome says 2 x 2 until the camera's first picture arrives: that would be an empty photo)
+        if (!(video?.videoWidth > 100) || !(video?.videoHeight > 100)) {
             setMessage('The camera is not ready yet. Please wait a moment and try again.');
             return;
         }
@@ -215,7 +217,7 @@ export default function FaceCaptureModal({ show, label = '', location = '', onCo
 
     return (
         <DialogShell show={show} onClose={cancel} maxWidth="xs" labelledBy="faceCaptureTitle">
-            <ModalHeader id="faceCaptureTitle" title="Attendance Photo" onClose={submitting ? undefined : cancel} />
+            <ModalHeader id="faceCaptureTitle" title={title} onClose={submitting ? undefined : cancel} />
             <ModalBody>
                 <Box sx={{ position: 'relative', overflow: 'hidden', borderRadius: '5px', bgcolor: 'black', aspectRatio: '3 / 4', maxHeight: '62vh', mx: 'auto' }}>
                     <Box

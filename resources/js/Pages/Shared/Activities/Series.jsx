@@ -119,9 +119,9 @@ export default function Series({ series, activities, programs, scheduleActivitie
             <FlashMessages keys={['success']} />
 
             <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
-                Reference No.{' '}
+                Activity No.{' '}
                 <Box component="strong" sx={{ color: 'text.primary' }}>
-                    {series.reference_no}
+                    {series.activity_number}
                 </Box>
                 {series.organizer && ` · ${series.organizer.name}`}
             </Typography>

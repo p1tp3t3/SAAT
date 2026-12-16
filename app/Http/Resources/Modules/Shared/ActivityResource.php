@@ -30,9 +30,9 @@ class ActivityResource extends Resource
 
         return [
             'id' => $this->resource->getRouteKey(),
-            // the activity it is a schedule of (with its reference number), and its own number in it
+            // the activity it is a schedule of (with its activity number), and its own number in it
             'series_id' => $this->series?->getRouteKey(),
-            'reference_no' => $this->reference_no,
+            'activity_number' => $this->activity_number,
             'schedule_no' => $this->schedule_no,
             'schedule_title' => $this->schedule_title,
             'title' => $this->title,

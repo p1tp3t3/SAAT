@@ -11,7 +11,7 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
-        // never the real check-in photos: a test's activities can have the reference numbers of real ones, and so their folders
+        // never the real check-in photos: a test's activities can have the activity numbers of real ones, and so their folders
         Storage::fake('local');
     }
 }

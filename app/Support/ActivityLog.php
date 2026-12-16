@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Activity;
 use App\Models\ActivityLog as Entry;
 use App\Models\ActivitySchedule;
+use App\Models\AttendanceRequest;
 use App\Models\Program;
 use App\Models\SchoolYear;
 use App\Models\User;
@@ -48,8 +49,13 @@ class ActivityLog
         'admin.activities.force-stop' => ['activities', 'Force-stopped activity'],
         'admin.activities.complete' => ['activities', 'Completed activity'],
         'admin.activities.cancel' => ['activities', 'Cancelled activity'],
+        'admin.activities.kiosks.store' => ['activities', 'Added a kiosk to activity'],
+        'admin.activities.kiosks.disconnect' => ['activities', 'Disconnected a kiosk of activity'],
+        'admin.activities.kiosks.destroy' => ['activities', 'Deleted a kiosk of activity'],
         'activities.attendance.scan' => ['attendance', 'Recorded attendance at'],
         'admin.activities.attendance.scan' => ['attendance', 'Recorded attendance at'],
+        'admin.attendance-requests.approve' => ['attendance', 'Approved the attendance request of'],
+        'admin.attendance-requests.reject' => ['attendance', 'Rejected the attendance request of'],
         'admin.programs.store' => ['programs', 'Created program'],
         'admin.programs.update' => ['programs', 'Updated program'],
         'admin.programs.destroy' => ['programs', 'Deleted program'],
@@ -162,6 +168,7 @@ class ActivityLog
     {
         return match (true) {
             $subject instanceof ActivitySchedule, $subject instanceof Activity => '"'.$subject->title.'"',
+            $subject instanceof AttendanceRequest => "{$subject->user?->name} ({$subject->modeLabel()}) at \"{$subject->activity?->title}\"",
             $subject instanceof User => $subject->name,
             $subject instanceof Program => $subject->abbreviation,
             $subject instanceof SchoolYear => 'SY '.$subject->name,

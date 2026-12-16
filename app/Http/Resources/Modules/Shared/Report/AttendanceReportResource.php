@@ -9,7 +9,7 @@ use App\Support\RouteKey;
 use Illuminate\Http\Request;
 
 /**
- * One row of the filtered attendance report (AttendanceReportRequest). Load activity and user.program beforehand.
+ * One row of the filtered attendance report (AttendanceReportRequest). Load activity, user.program, kiosk and kioskOut beforehand.
  *
  * @mixin Attendance
  */
@@ -28,6 +28,8 @@ class AttendanceReportResource extends Resource
             'has_photo_out' => (bool) $this->face_photo_out,
             'check_in' => Present::date($this->check_in_time, 'M d, Y H:i') ?? '—',
             'check_out' => Present::date($this->check_out_time, 'M d, Y H:i') ?? '—',
+            'kiosk' => $this->kiosk?->kiosk_number,
+            'kiosk_out' => $this->kioskOut?->kiosk_number,
             'status' => $this->status ?? 'N/A',
         ];
     }

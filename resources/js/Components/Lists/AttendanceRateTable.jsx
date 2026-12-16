@@ -9,7 +9,7 @@ export default function AttendanceRateTable({ list, ...props }) {
             rows={list}
             searchPlaceholder="Search activities..."
             columns={[
-                { key: 'activity', label: 'Activity', render: (row) => <StackedCell primary={row.activity} secondary={row.reference_no} /> },
+                { key: 'activity', label: 'Activity', render: (row) => <StackedCell primary={row.activity} secondary={row.activity_number} /> },
                 { key: 'expected', label: 'Expected' },
                 { key: 'attended', label: 'Attended' },
                 { key: 'late', label: 'Late' },

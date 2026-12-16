@@ -16,8 +16,10 @@ use App\Http\Controllers\Modules\DashboardController;
 use App\Http\Controllers\Modules\Participant\ParticipantController;
 use App\Http\Controllers\Modules\ProgramHead\ProgramHeadController;
 use App\Http\Controllers\Modules\Shared\ActivityController;
+use App\Http\Controllers\Modules\Shared\ActivityKioskController;
 use App\Http\Controllers\Modules\Shared\ActivitySeriesController;
 use App\Http\Controllers\Modules\Shared\AttendanceController;
+use App\Http\Controllers\Modules\Shared\AttendanceRequestController;
 use App\Http\Controllers\Modules\Shared\KioskController;
 use App\Http\Controllers\Modules\Shared\NotificationController;
 use App\Http\Controllers\Modules\Shared\Report\AnalyticsController;
@@ -40,11 +42,17 @@ Route::prefix('maintenance')->group(function () {
 });
 
 // The attendance kiosk: a screen at the venue, without signing in, by its signed link only (App\Support\KioskLink:
-// staff get it with "Open Kiosk"; it cannot be guessed and expires a day after the activity's last day)
+// staff get it from "Kiosks" on the activity page; it cannot be guessed, and the kiosk closes with its activity)
 Route::middleware('signed')->prefix('kiosk/{activity}')->name('kiosk.')->group(function () {
-    Route::get('/', [KioskController::class, 'show'])->name('show');
-    Route::get('feed', [KioskController::class, 'feed'])->middleware('throttle:live-feeds')->name('feed');
+    // one of the activity's kiosks: its screen, starting it on a device, its feed
+    Route::prefix('terminals/{kiosk}')->group(function () {
+        Route::get('/', [KioskController::class, 'show'])->name('show');
+        Route::post('/', [KioskController::class, 'start'])->name('start');
+        Route::get('feed', [KioskController::class, 'feed'])->middleware('throttle:live-feeds')->name('feed');
+    });
     Route::get('photos/{attendance}/{type?}', [KioskController::class, 'photo'])->whereIn('type', ['in', 'out'])->name('photo');
+    // a student without internet on their phone: their ID number and photo, for an organizer to approve
+    Route::post('attendance', [KioskController::class, 'submit'])->name('submit');
 });
 
 // one's own profile picture (API): students on My Profile, and every new account on the account setup page
@@ -146,12 +154,25 @@ Route::middleware(['auth', 'verified'])->prefix('admin')->name('admin.')->group(
             Route::post('complete', [ActivityController::class, 'complete'])->name('complete');
             Route::post('cancel', [ActivityController::class, 'cancel'])->name('cancel');
 
-            // "Open Kiosk": to the kiosk's signed link (KioskLink)
-            Route::get('kiosk', [KioskController::class, 'open'])->name('kiosk');
+            // its kiosks, each with its signed link (KioskLink)
+            Route::prefix('kiosks')->name('kiosks.')->group(function () {
+                Route::get('/', [ActivityKioskController::class, 'index'])->name('index');
+                Route::post('/', [ActivityKioskController::class, 'store'])->name('store');
+                Route::post('{kiosk}/disconnect', [ActivityKioskController::class, 'disconnect'])->name('disconnect');
+                Route::delete('{kiosk}', [ActivityKioskController::class, 'destroy'])->name('destroy');
+            });
             Route::get('attendance/updates', [AttendanceController::class, 'updates'])->middleware('throttle:live-feeds')->name('attendance.updates');
             Route::get('attendance/{attendance}/photo/{type?}', [AttendanceController::class, 'photo'])->name('attendance.photo');
             Route::get('analytics', [AnalyticsController::class, 'activity'])->name('analytics');
         });
+    });
+
+    // the attendance sent at the kiosk by ID number: approved, or rejected with a reason (organizers; the controller checks)
+    Route::middleware('can:viewOrganizerAccess')->prefix('attendance-requests')->name('attendance-requests.')->group(function () {
+        Route::get('/', [AttendanceRequestController::class, 'index'])->name('index');
+        Route::get('{attendanceRequest}/photo', [AttendanceRequestController::class, 'photo'])->name('photo');
+        Route::post('{attendanceRequest}/approve', [AttendanceRequestController::class, 'approve'])->name('approve');
+        Route::post('{attendanceRequest}/reject', [AttendanceRequestController::class, 'reject'])->name('reject');
     });
 
     // Programs: administrators manage them (below), activity organizers only view them

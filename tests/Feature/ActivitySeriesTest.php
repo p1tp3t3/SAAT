@@ -43,7 +43,7 @@ it('holds an activity again: each schedule is numbered by its first date and its
 
     $schedules = $this->series->schedules()->get();
     expect($schedules->pluck('schedule_no')->all())->toBe(['2027-02-10-03', '2027-01-20-02', '2026-12-15-01'])
-        ->and($schedules->pluck('reference_no')->unique()->all())->toBe([$this->series->reference_no])
+        ->and($schedules->pluck('activity_number')->unique()->all())->toBe([$this->series->activity_number])
         ->and($schedules->pluck('schedule_title')->all())->toBe(['Schedule 3', 'Batch 2', 'Schedule 1'])
         ->and($schedules->pluck('title')->unique()->all())->toBe(['Clean-Up Drive'])
         ->and($schedules->pluck('organizer_id')->unique()->all())->toBe([$this->organizer->id])
@@ -74,7 +74,7 @@ it('changes a schedule number with its first date, and the title for every sched
     expect($second->fresh()->schedule_no)->toBe('2027-01-25-02')
         ->and($this->series->fresh()->title)->toBe('Coastal Clean-Up')
         ->and(ActivitySchedule::where('activity_id', $this->series->id)->get()->pluck('title')->unique()->all())->toBe(['Coastal Clean-Up']);
-    $folder = "activities/{$this->series->reference_no}-Coastal Clean-Up";
+    $folder = "activities/{$this->series->activity_number}-Coastal Clean-Up";
     expect(Storage::disk('local')->directories($folder))->toBe([$folder.'/2026-12-15-01', $folder.'/2027-01-25-02']);
 });
 
@@ -119,7 +119,7 @@ it('creates an activity with only its title, then its schedules, and renames it 
     $this->actingAs($this->participant)->postJson(route('admin.activities.series.store'), ['title' => 'Nope'])->assertForbidden();
     $this->actingAs($this->organizer)->postJson(route('admin.activities.series.store'), ['title' => 'Blood Drive'])->assertCreated();
     $series = Activity::where('title', 'Blood Drive')->firstOrFail();
-    expect($series->reference_no)->toBe('ACT-2026-1208-02')->and($series->organizer_id)->toBe($this->organizer->id)->and($series->schedules()->count())->toBe(0);
+    expect($series->activity_number)->toBe('ACT-2026-1208-02')->and($series->organizer_id)->toBe($this->organizer->id)->and($series->schedules()->count())->toBe(0);
 
     // listed and opened without schedules
     $this->actingAs($this->organizer)->get(route('admin.activities.index'))

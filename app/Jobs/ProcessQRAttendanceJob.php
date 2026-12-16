@@ -28,7 +28,7 @@ class ProcessQRAttendanceJob implements ShouldQueue
     /**
      * @param  array{activity_schedule_id: int, user_id: int, attendance_date: string, session: ?string, mode: string,
      *     scanned_at: string, status: string, remarks: string, latitude: mixed, longitude: mixed, accuracy: mixed,
-     *     distance_from_event: ?float, face_photo: ?string, agreed: bool}  $scan
+     *     distance_from_event: ?float, face_photo: ?string, agreed: bool, kiosk_id?: ?int}  $scan
      */
     public function __construct(public array $scan) {}
 
@@ -67,6 +67,7 @@ class ProcessQRAttendanceJob implements ShouldQueue
                         'accuracy' => $scan['accuracy'],
                         'distance_from_event' => $scan['distance_from_event'],
                         'marked_at' => $at,
+                        'kiosk_id' => $scan['kiosk_id'] ?? null,
                     ]);
                     if ($scan['face_photo']) {
                         $attendance->face_photo = $scan['face_photo'];
@@ -84,6 +85,7 @@ class ProcessQRAttendanceJob implements ShouldQueue
                         // a late Time In stays late
                         'status' => $attendance->attended() ? $attendance->status : 'present',
                         'remarks' => $scan['remarks'],
+                        'kiosk_out_id' => $scan['kiosk_id'] ?? null,
                     ]);
                     if ($scan['face_photo']) {
                         $attendance->face_photo_out = $scan['face_photo'];

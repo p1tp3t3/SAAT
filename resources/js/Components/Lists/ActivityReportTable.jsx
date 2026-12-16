@@ -12,7 +12,7 @@ export default function ActivityReportTable({ list, ...props }) {
             rows={list}
             searchPlaceholder="Search activities..."
             columns={[
-                { key: 'title', label: 'Title', render: (activity) => <StackedCell primary={activity.title} secondary={activity.reference_no} /> },
+                { key: 'title', label: 'Title', render: (activity) => <StackedCell primary={activity.title} secondary={activity.activity_number} /> },
                 { key: 'organizer', label: 'Activity Organizer' },
                 { key: 'status', label: 'Status', render: (activity) => <StatusChip status={activity.status} /> },
                 { key: 'expected', label: 'No. of Expected Participants' },

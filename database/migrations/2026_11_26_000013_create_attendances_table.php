@@ -33,6 +33,9 @@ return new class extends Migration
             // when the student confirmed (the checkbox under the photo) they are at the activity, at Time In / Time Out
             $table->dateTime('agreed_at')->nullable();
             $table->dateTime('agreed_out_at')->nullable();
+            // the kiosks (kiosks.id, a later table) it was taken at, at Time In / Time Out; null: not at a kiosk
+            $table->unsignedBigInteger('kiosk_id')->nullable()->index();
+            $table->unsignedBigInteger('kiosk_out_id')->nullable()->index();
             $table->dateTime('marked_at')->nullable();
             $table->timestamps();
 

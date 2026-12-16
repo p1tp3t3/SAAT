@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * Where the activities' files are kept on the "local" disk: one folder per activity, named after its reference number and title,
+ * Where the activities' files are kept on the "local" disk: one folder per activity, named after its activity number and title,
  * and in it one for each of its schedules (App\Models\ActivitySchedule), named after its number.
  *
  *   activities/ACT-2026-1208-01-General Assembly/2026-12-15-01/pics             its poster and venue photos
@@ -192,14 +192,14 @@ class ActivityFiles
     {
         $title = Str::of(Str::ascii($series->title))->replaceMatches('/[^A-Za-z0-9 _()&,\'-]+/', ' ')->squish()->limit(60, '')->trim()->toString();
 
-        return $series->reference_no.($title === '' ? '' : '-'.$title);
+        return $series->activity_number.($title === '' ? '' : '-'.$title);
     }
 
-    /** The folder the activity has in $root, by its reference number. */
+    /** The folder the activity has in $root, by its activity number. */
     private static function existing(Activity $series, string $root = self::ROOT): ?string
     {
         return collect(Storage::disk('local')->directories($root))
-            ->first(fn (string $path) => basename($path) === $series->reference_no || str_starts_with(basename($path), $series->reference_no.'-'));
+            ->first(fn (string $path) => basename($path) === $series->activity_number || str_starts_with(basename($path), $series->activity_number.'-'));
     }
 
     /** The folder the schedule has in its activity's, by which schedule it is (the date may be an earlier one). */
