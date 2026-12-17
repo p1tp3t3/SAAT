@@ -83,7 +83,6 @@ class StudentProfileController extends Controller
                 'time_in_iso' => $item['record']?->check_in_time?->toIso8601String(),
                 'time_out' => Present::date($item['record']?->check_out_time, 'g:i A'),
                 'kiosk' => $item['record']?->kiosk?->kiosk_code,
-                'kiosk_out' => $item['record']?->kioskOut?->kiosk_code,
                 'status' => $item['record']?->status ?? 'absent',
             ]),
             'analysis' => RollingAverageResource::one($analysis),

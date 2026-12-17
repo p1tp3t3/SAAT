@@ -73,6 +73,12 @@ abstract class ActivityRequest extends FormRequest
             ->all();
     }
 
+    /** Whose kiosks can be assigned: the activity's organizer. */
+    protected function organizerId(): int
+    {
+        return (int) $this->user()->id;
+    }
+
     /** Each day has its own place (else one place for every day). */
     public function separateLocations(): bool
     {
@@ -144,6 +150,8 @@ abstract class ActivityRequest extends FormRequest
             'latitude' => $number('latitude'),
             'longitude' => $number('longitude'),
             'geofence_radius' => $number('geofence_radius') !== null ? (int) round($number('geofence_radius')) : null,
+            // the kiosks that take the attendance there (none: all of the organizer's)
+            ...(array_key_exists('kiosk_ids', $input) ? ['kiosk_ids' => array_values(array_unique(array_map('intval', (array) $input['kiosk_ids'])))] : []),
             'venue_photo_upload' => $upload instanceof UploadedFile ? $upload : null,
             'remove_venue_photo' => $remove,
         ];
@@ -178,6 +186,11 @@ abstract class ActivityRequest extends FormRequest
             'schedule.*.geofence_radius' => ['nullable', 'integer', 'min:'.self::MIN_RADIUS, 'max:'.self::MAX_RADIUS],
             'schedule.*.venue_photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'schedule.*.remove_venue_photo' => ['nullable', 'boolean'],
+            // the kiosks that take the attendance (none: all of the organizer's), with the place
+            'kiosk_ids' => ['nullable', 'array'],
+            'kiosk_ids.*' => ['integer', $ownKiosk = Rule::exists('kiosks', 'id')->where('organizer_id', $this->organizerId())],
+            'schedule.*.kiosk_ids' => ['nullable', 'array'],
+            'schedule.*.kiosk_ids.*' => ['integer', $ownKiosk],
             // poster and venue photo (optional images, up to 5 MB); remove_* clears the saved one
             'poster' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'venue_photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
@@ -254,6 +267,8 @@ abstract class ActivityRequest extends FormRequest
             'schedule.*.venue_photo.image' => 'The venue photo must be an image.',
             'schedule.*.venue_photo.mimes' => 'Upload the venue photo as JPG, PNG or WebP.',
             'schedule.*.venue_photo.max' => 'The venue photo may not be larger than 5 MB.',
+            'kiosk_ids.*.exists' => 'This kiosk was deleted or is not the organizer\'s. Choose another one.',
+            'schedule.*.kiosk_ids.*.exists' => 'This kiosk was deleted or is not the organizer\'s. Choose another one.',
             'geofence_radius.min' => 'The geofence radius must be at least :min meters.',
             'geofence_radius.max' => 'The geofence radius may not be more than :max meters.',
         ];

@@ -57,12 +57,14 @@ class AttendanceRequestController extends Controller
         $day = $attendanceRequest->day();
         $attendance = $attendanceRequest->attendance();
         $timeIn = $attendanceRequest->mode === 'time-in';
+        $timeInKiosk = $timeIn ? null : Attendance::otherKiosk($attendance?->kiosk_id, $attendanceRequest->kiosk_id);
 
         $problem = match (true) {
             ! $day => 'The schedule no longer has this day. Reject this request.',
             $timeIn && (bool) $attendance?->check_in_time => "{$name} already has a Time In for this day. Reject this request.",
             ! $timeIn && ! $attendance?->check_in_time => "{$name} has no Time In for this day. Approve their Time In first.",
             ! $timeIn && (bool) $attendance?->check_out_time => "{$name} already has a Time Out for this day. Reject this request.",
+            (bool) $timeInKiosk => "{$name} timed in at kiosk {$timeInKiosk}, so the Time Out must be at that kiosk too. Reject this request.",
             default => null,
         };
         if ($problem) {

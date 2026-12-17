@@ -80,12 +80,15 @@ export default function useQrCheckIn({ activities = [], maxGpsAccuracy = 100, on
 
         // the server's check (eligibility, schedule, QR code, location): nothing is recorded yet
         setChecking({ title, text: 'Checking your attendance...' });
+        // the server's activity: a kiosk's QR code is for all of the day's, and they have their own
+        let theirs = null;
         const details = { userId: auth.user.id, code: scanned.code, location };
         try {
             const data = await attendanceService.checkInPreflight(scanned.activityId, details);
             if (!data.success || !data.preflight) {
                 throw new Error(data.message || 'Attendance is not currently available.');
             }
+            theirs = data.activity;
         } catch (error) {
             fail(error?.message || 'Unable to validate attendance right now. Please try again.');
             return;
@@ -93,7 +96,7 @@ export default function useQrCheckIn({ activities = [], maxGpsAccuracy = 100, on
 
         pending.current = { activityId: scanned.activityId, ...details };
         setChecking(null);
-        setPhotoFor(activity ?? { title });
+        setPhotoFor(theirs ?? activity ?? { title });
     };
 
     /** The photo was taken and the student confirmed they are there: record the attendance (an Error keeps the photo dialog open). */

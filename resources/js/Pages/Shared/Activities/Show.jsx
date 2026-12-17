@@ -4,7 +4,6 @@ import RichText from '@/Components/Others/RichText';
 import PageMeta from '@/Components/Others/PageMeta';
 import ActionButton from '@/Components/Buttons/ActionButton';
 import GeofenceCard from '@/Components/Cards/GeofenceCard';
-import KiosksCard from '@/Components/Cards/KiosksCard';
 import useKiosks from '@/Hooks/useKiosks';
 import ActivityScheduleTable from '@/Components/Lists/ActivityScheduleTable';
 import AttendanceLogTable from '@/Components/Lists/AttendanceLogTable';
@@ -30,7 +29,7 @@ import Typography from '@mui/material/Typography';
 import { attendanceService } from '@/Services/Attendance/AttendanceService';
 import { useEffect, useRef, useState } from 'react';
 
-export default function Show({ activity, attendanceLogs, programs, scheduleActivities }) {
+export default function Show({ activity, attendanceLogs, programs, kiosks: kioskOptions, scheduleActivities }) {
     const { errors, auth } = usePage().props;
     const kiosks = useKiosks(activity.id);
     const [editOpen, setEditOpen] = useState(() => Object.keys(errors).length > 0);
@@ -53,14 +52,19 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
     const [selectedDay, setSelectedDay] = useState(() => days[Math.max(0, currentDayIndex(days))]?.slot ?? null);
     const dayRows = multiDay ? rows.filter((row) => row.slot === selectedDay) : rows;
 
-    // the log's kiosk tabs: all, each kiosk (its Time Ins and Time Outs), and the records not taken at one
+    // the log's kiosk tabs: all, each kiosk it has attendance at, and the records not taken at one
     const [selectedKiosk, setSelectedKiosk] = useState('all');
-    const atKiosk = (code) => dayRows.filter((row) => row.kiosk === code || row.kiosk_out === code);
-    const withoutKiosk = dayRows.filter((row) => !row.kiosk && !row.kiosk_out);
-    const kioskTabs = kiosks.kiosks?.length
+    const kioskCodes = [...new Set(rows.map((row) => row.kiosk).filter(Boolean))].sort();
+    const withoutKiosk = dayRows.filter((row) => !row.kiosk);
+    const kioskTabs = kioskCodes.length
         ? [
               { value: 'all', label: 'All', rows: dayRows },
-              ...kiosks.kiosks.map((kiosk) => ({ value: kiosk.code, label: kiosk.code, color: kiosk.color, rows: atKiosk(kiosk.code) })),
+              ...kioskCodes.map((code) => ({
+                  value: code,
+                  label: code,
+                  color: kiosks.kiosks?.find((kiosk) => kiosk.code === code)?.color,
+                  rows: dayRows.filter((row) => row.kiosk === code),
+              })),
               ...(withoutKiosk.length ? [{ value: 'none', label: 'No kiosk', rows: withoutKiosk }] : []),
           ]
         : [];
@@ -207,7 +211,6 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                 sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}
             >
                 <Tab value="overview" label="Overview" sx={{ textTransform: 'none', fontWeight: 600 }} />
-                <Tab value="kiosks" label={kiosks.kiosks?.length ? `Kiosks (${kiosks.kiosks.length})` : 'Kiosks'} sx={{ textTransform: 'none', fontWeight: 600 }} />
                 <Tab value="map" label="Map" sx={{ textTransform: 'none', fontWeight: 600 }} />
                 {seesAttendance && <Tab value="attendance" label={`Attendance Log (${count ?? 0})`} sx={{ textTransform: 'none', fontWeight: 600 }} />}
             </Tabs>
@@ -260,8 +263,6 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                     )}
                 </ContentCard>
             )}
-
-            {tab === 'kiosks' && <KiosksCard activity={activity} live={kiosks} />}
 
             {/* the check-in area, and where the kiosks are */}
             {tab === 'map' && <GeofenceCard activity={activity} live={kiosks} />}
@@ -340,7 +341,14 @@ export default function Show({ activity, attendanceLogs, programs, scheduleActiv
                 </ContentCard>
             )}
 
-            <ActivityEditModal show={editOpen} onClose={() => setEditOpen(false)} activity={activity} programs={programs} scheduleActivities={scheduleActivities} />
+            <ActivityEditModal
+                show={editOpen}
+                onClose={() => setEditOpen(false)}
+                activity={activity}
+                programs={programs}
+                kiosks={kioskOptions}
+                scheduleActivities={scheduleActivities}
+            />
             <DeleteScheduleModal activity={deleting} onClose={() => setDeleting(null)} />
             <PhotoModal photo={photo} onClose={() => setPhoto(null)} />
             <CheckInLocationModal record={located} day={located ? (days.find((day) => day.slot === located.slot) ?? days[0]) : null} onClose={() => setLocated(null)} />

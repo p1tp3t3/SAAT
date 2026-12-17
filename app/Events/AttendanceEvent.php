@@ -24,13 +24,13 @@ class AttendanceEvent implements ShouldBroadcastNow
 
     /**
      * activities.{the activity's route key}: for staff who can see the activity (routes/channels.php); and the
-     * kiosk's own public channel, whose name is a secret (KioskLink::channel), as the kiosk is not signed in.
+     * public channel of its organizer's kiosks, whose name is a secret (KioskLink::channel), as the kiosk is not signed in.
      */
     public function broadcastOn(): array
     {
         return [
             new PrivateChannel('activities.'.$this->activity->getRouteKey()),
-            new Channel(KioskLink::channel($this->activity)),
+            new Channel(KioskLink::channel((int) $this->activity->organizer_id)),
         ];
     }
 

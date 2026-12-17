@@ -23,6 +23,8 @@ export default class ActivityPayload extends Payload {
             longitude: place.longitude === '' ? null : place.longitude,
             geofence_radius:
                 place.geofence_radius === '' || place.geofence_radius === null || place.geofence_radius === undefined ? 100 : Math.round(Number(place.geofence_radius)),
+            // (empty: all of the organizer's kiosks)
+            kiosk_ids: place.kiosk_ids?.length ? place.kiosk_ids : null,
             remove_venue_photo: place.remove_venue_photo ? 1 : 0,
         };
         if (place.venue_photo instanceof File) {

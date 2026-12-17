@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
@@ -307,10 +308,10 @@ class ActivitySchedule extends Model
         return Attribute::get(fn () => $this->placeDay()?->radius());
     }
 
-    /** Its days have different places. */
+    /** Its days have different places (or kiosks, which are set with the place). */
     public function hasSeveralPlaces(): bool
     {
-        return $this->days()->map(fn (ActivityDay $day) => [$day->location, $day->latitude, $day->longitude, $day->geofence_radius, $day->venue_photo])->unique()->count() > 1;
+        return $this->days()->map(fn (ActivityDay $day) => [$day->location, $day->latitude, $day->longitude, $day->geofence_radius, $day->venue_photo, $day->kiosks->modelKeys()])->unique()->count() > 1;
     }
 
     /** Ordered by when they start (their first day). */
@@ -378,10 +379,10 @@ class ActivitySchedule extends Model
         return ($this->allDays ?? $this->days())->filter(fn (ActivityDay $day) => $day->dateString() === $date)->values();
     }
 
-    /** Its attendance kiosks (Kiosk K-7QX4MB...). */
-    public function kiosks(): HasMany
+    /** The attendance kiosks it can use: those of its organizer (Kiosk K-7QX4MB...). */
+    public function kiosks(): HasManyThrough
     {
-        return $this->hasMany(Kiosk::class)->orderBy('id');
+        return $this->hasManyThrough(Kiosk::class, Activity::class, 'id', 'organizer_id', 'activity_id', 'organizer_id')->orderBy('kiosks.id');
     }
 
     /** The kiosk this QR code is shown at (each kiosk has its own code per day), or null (the activity's own code). */
@@ -390,10 +391,16 @@ class ActivitySchedule extends Model
         return $this->kioskCode($code)[0] ?? null;
     }
 
-    /** Its kiosks are closed: it is archived or cancelled, or the Time Out of its last day is over. Open again when it gets a new day. */
-    public function kiosksClosed(): bool
+    /** It takes no more attendance: it is archived or cancelled, or the Time Out of its last day is over. Until it gets a new day. */
+    public function attendanceOver(): bool
     {
         return $this->isArchived() || ! $this->days()->contains(fn (ActivityDay $day) => $day->status !== 'cancelled' && $day->closesAt()->gte(now()));
+    }
+
+    /** It takes attendance today: its organizer's kiosks are there, and show it. */
+    public function isHeldToday(): bool
+    {
+        return ! $this->isArchived() && $this->days()->contains(fn (ActivityDay $day) => $day->status !== 'cancelled' && $day->date->isToday());
     }
 
     /** The day (time slot) this QR code is for (the day's own code, or the one a kiosk shows for it), or null. */
@@ -416,13 +423,14 @@ class ActivitySchedule extends Model
         }
         foreach ($this->kiosks as $kiosk) {
             foreach ($this->days() as $day) {
-                if (filled($day->qr_code) && hash_equals($kiosk->codeFor($day), (string) $code)) {
+                if (filled($day->qr_code) && $day->servedBy($kiosk->id) && hash_equals($kiosk->codeFor($day), (string) $code)) {
                     return [$kiosk, $day];
                 }
             }
         }
 
         $replaced = Kiosk::replacedCode($code, auth()->id());
+        $replaced = $replaced && $replaced['activity'] === (int) $this->id ? $replaced : null;
         $kiosk = $replaced ? $this->kiosks->find($replaced['kiosk']) : null;
         $day = $replaced ? $this->dayOfSlot($replaced['slot']) : null;
 
@@ -512,7 +520,8 @@ class ActivitySchedule extends Model
      * Replaces the schedule with these days: [date, session (1 by default), starts_at, ends_at, registration_minutes] and the day's place (location,
      * venue_photo, latitude, longitude, geofence_radius). A day without a pin gets the campus. Each day keeps
      * its QR code (QR codes already printed keep working) and status; a new day gets a new code and is pending.
-     * A day with its own participants has program_scope (all | specific), program_ids and year_levels.
+     * A day with its own participants has program_scope (all | specific), program_ids and year_levels. kiosk_ids: the kiosks that
+     * take its attendance (none: all of the organizer's; left out: as they were).
      *
      * @param  array<int, array<string, mixed>>  $days
      */
@@ -529,7 +538,7 @@ class ActivitySchedule extends Model
         foreach ($days as $day) {
             $before = $previous->get(ActivityDay::slotOf($day['date'], $day['session'] ?? null));
             $saved = $this->activityDays()->create([
-                ...Arr::except($day, ['program_ids', 'year_levels']),
+                ...Arr::except($day, ['program_ids', 'year_levels', 'kiosk_ids']),
                 'qr_code' => $day['qr_code'] ?? $before?->qr_code ?? ActivityDay::newQrCode(),
                 'status' => $day['status'] ?? $before?->status ?? 'pending',
                 'registration_minutes' => $day['registration_minutes'] ?? $before?->registration_minutes ?? ActivityDay::DEFAULT_REGISTRATION_MINUTES,
@@ -537,6 +546,7 @@ class ActivitySchedule extends Model
                 'longitude' => $day['longitude'] ?? config('geofence.default_longitude'),
                 'geofence_radius' => $day['geofence_radius'] ?? config('geofence.default_radius_meters', 100),
             ]);
+            $saved->kiosks()->sync($day['kiosk_ids'] ?? $before?->kiosks->modelKeys() ?? []);
             if ($saved->hasOwnAudience()) {
                 $saved->syncAudience($day['program_ids'] ?? [], $day['year_levels'] ?? []);
             }

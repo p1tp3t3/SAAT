@@ -135,12 +135,48 @@ $addReportFilterRole = function ($command): void {
         Schema::table('kiosks', fn ($table) => $table->dropColumn('number'));
         $command->info('The kiosks are now named by their kiosk code.');
     }
+    // the kiosks are the organizers', used at all of their activities, instead of each activity's: the first kiosk of every activity of an
+    // organizer becomes one kiosk, the second another one... (the newest is kept, with its kiosk code; the records of the others move to it)
+    if (Schema::hasTable('kiosks') && ! Schema::hasColumn('kiosks', 'organizer_id')) {
+        Schema::table('kiosks', fn ($table) => $table->unsignedBigInteger('organizer_id')->nullable()->after('id'));
+        DB::table('kiosks')
+            ->join('activity_schedules', 'activity_schedules.id', '=', 'kiosks.activity_schedule_id')
+            ->join('activities', 'activities.id', '=', 'activity_schedules.activity_id')
+            ->orderBy('kiosks.id')
+            ->get(['kiosks.id', 'kiosks.activity_schedule_id', 'activities.organizer_id'])
+            ->groupBy('activity_schedule_id')
+            ->flatMap(fn ($kiosks) => $kiosks->values()->map(fn ($kiosk, int $index) => ['id' => $kiosk->id, 'organizer_id' => $kiosk->organizer_id, 'index' => $index]))
+            ->groupBy(fn (array $kiosk) => $kiosk['organizer_id'].'-'.$kiosk['index'])
+            ->each(function ($same) {
+                $kept = $same->max('id');
+                $others = $same->pluck('id')->reject(fn ($id) => $id === $kept)->values();
+                foreach (['attendances' => ['kiosk_id', 'kiosk_out_id'], 'attendance_requests' => ['kiosk_id']] as $name => $columns) {
+                    foreach ($columns as $column) {
+                        if (Schema::hasTable($name) && Schema::hasColumn($name, $column)) {
+                            DB::table($name)->whereIn($column, $others)->update([$column => $kept]);
+                        }
+                    }
+                }
+                DB::table('kiosks')->whereIn('id', $others)->delete();
+                // (its link is a new one, so it is started again)
+                DB::table('kiosks')->where('id', $kept)->update(['organizer_id' => $same->first()['organizer_id'], 'device_hash' => null, 'last_seen_at' => null]);
+            });
+        foreach (Schema::getForeignKeys('kiosks') as $key) {
+            if ($key['columns'] === ['activity_schedule_id']) {
+                Schema::table('kiosks', fn ($table) => $table->dropForeign($key['name']));
+            }
+        }
+        Schema::table('kiosks', fn ($table) => $table->dropColumn('activity_schedule_id'));
+        Schema::table('kiosks', fn ($table) => $table->unsignedBigInteger('organizer_id')->nullable(false)->change());
+        Schema::table('kiosks', fn ($table) => $table->foreign('organizer_id')->references('id')->on('users')->cascadeOnDelete());
+        $command->info('The kiosks now belong to the organizers ('.DB::table('kiosks')->count().' kiosks), for all of their activities. Their links are new: copy them from Kiosk Management.');
+    }
     // the color of each kiosk's pin
     if (Schema::hasTable('kiosks') && ! Schema::hasColumn('kiosks', 'color')) {
         Schema::table('kiosks', fn ($table) => $table->string('color', 7)->nullable()->after('kiosk_code'));
     }
-    if (Schema::hasTable('kiosks') && ($kiosks = DB::table('kiosks')->whereNull('color')->orderBy('id')->get(['id', 'activity_schedule_id']))->isNotEmpty()) {
-        $kiosks->each(fn ($kiosk) => DB::table('kiosks')->where('id', $kiosk->id)->update(['color' => Kiosk::newColor($kiosk->activity_schedule_id)]));
+    if (Schema::hasTable('kiosks') && ($kiosks = DB::table('kiosks')->whereNull('color')->orderBy('id')->get(['id', 'organizer_id']))->isNotEmpty()) {
+        $kiosks->each(fn ($kiosk) => DB::table('kiosks')->where('id', $kiosk->id)->update(['color' => Kiosk::newColor($kiosk->organizer_id)]));
         Schema::table('kiosks', fn ($table) => $table->string('color', 7)->nullable(false)->change());
         $command->info('Each kiosk now has a color, for its pin on the maps.');
     }
@@ -158,12 +194,22 @@ $addReportFilterRole = function ($command): void {
     if (Schema::hasTable('attendances') && ! Schema::hasColumn('attendances', 'kiosk_id')) {
         Schema::table('attendances', function ($table) {
             $table->unsignedBigInteger('kiosk_id')->nullable()->index()->after('agreed_out_at');
-            $table->unsignedBigInteger('kiosk_out_id')->nullable()->index()->after('kiosk_id');
         });
-        $command->info('The attendances now record the kiosk of the Time In and the Time Out.');
+        $command->info('The attendances now record the kiosk they were taken at.');
     }
-    // those are kiosks of the kiosks table (foreign keys; one that is gone: none)
-    foreach (Schema::hasTable('kiosks') && Schema::hasTable('attendances') ? ['kiosk_id', 'kiosk_out_id'] : [] as $column) {
+    // the Time Out is at the kiosk of the Time In: one kiosk for each attendance, not the same one twice
+    if (Schema::hasTable('attendances') && Schema::hasColumn('attendances', 'kiosk_out_id')) {
+        DB::table('attendances')->whereNull('kiosk_id')->whereNotNull('kiosk_out_id')->update(['kiosk_id' => DB::raw('kiosk_out_id')]);
+        foreach (Schema::getForeignKeys('attendances') as $key) {
+            if ($key['columns'] === ['kiosk_out_id']) {
+                Schema::table('attendances', fn ($table) => $table->dropForeign($key['name']));
+            }
+        }
+        Schema::table('attendances', fn ($table) => $table->dropColumn('kiosk_out_id'));
+        $command->info('An attendance now has one kiosk, for its Time In and its Time Out.');
+    }
+    // that is a kiosk of the kiosks table (a foreign key; one that is gone: none)
+    foreach (Schema::hasTable('kiosks') && Schema::hasTable('attendances') ? ['kiosk_id'] : [] as $column) {
         if (! collect(Schema::getForeignKeys('attendances'))->contains(fn (array $key) => $key['columns'] === [$column])) {
             DB::table('attendances')->whereNotNull($column)->whereNotIn($column, DB::table('kiosks')->select('id'))->update([$column => null]);
             Schema::table('attendances', fn ($table) => $table->foreign($column)->references('id')->on('kiosks')->nullOnDelete());

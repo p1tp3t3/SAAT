@@ -97,21 +97,27 @@ export default class AttendanceService extends Service {
         return this.fetch('participant.activities.kiosks', activityId);
     }
 
-    /** An activity's kiosks (staff): { kiosks: [{ id, code, name, status, url, location }], closed: the activity is over, slot }; adding, disconnecting and deleting one. */
+    /** The kiosks of an activity's organizer (staff): { kiosks: [{ id, code, color, status, location: on its days only }], slot }. */
     fetchKiosks(activityId) {
-        return this.fetch('admin.activities.kiosks.index', activityId);
+        return this.fetch('admin.activities.kiosks', activityId);
     }
 
-    addKiosk(activityId) {
-        return this.sendPostData('admin.activities.kiosks.store', activityId);
+    /** Kiosk Management: adding, disconnecting and deleting one's own kiosks. */
+    addKiosk() {
+        return this.sendPostData('admin.kiosks.store');
     }
 
-    disconnectKiosk(activityId, kioskId) {
-        return this.sendPostData('admin.activities.kiosks.disconnect', [activityId, kioskId]);
+    /** A kiosk's attendance log, for one activity (its route key; none: the one held today, else the newest). */
+    fetchKioskAttendance(kioskId, activity = null) {
+        return this.fetch('admin.kiosks.attendance', kioskId, activity ? { activity } : {});
     }
 
-    deleteKiosk(activityId, kioskId) {
-        return this.sendDeleteRequest('admin.activities.kiosks.destroy', [activityId, kioskId]);
+    disconnectKiosk(kioskId) {
+        return this.sendPostData('admin.kiosks.disconnect', kioskId);
+    }
+
+    deleteKiosk(kioskId) {
+        return this.sendDeleteRequest('admin.kiosks.destroy', kioskId);
     }
 
     /** Organizers: approve an attendance request, or reject it with a reason. */

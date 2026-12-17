@@ -20,12 +20,14 @@ import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemAvatar from '@mui/material/ListItemAvatar';
 import ListItemText from '@mui/material/ListItemText';
+import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
 
@@ -49,14 +51,45 @@ const initials = (name = '') =>
         .map((word) => word[0].toUpperCase())
         .join('') || '?';
 
+/** Shown when its organizer has no activity today or in the coming days. */
+const NO_ACTIVITY = { id: null, title: 'No activity', schedule: [] };
+
+/** What an activity takes now: 'Time In', 'Time Out', or null (between the two, not open yet, cancelled). */
+function takesNow(activity, now) {
+    const day = activity.schedule[currentDayIndex(activity.schedule, now)];
+    if (!day || day.status === 'cancelled' || activity.archived || activity.status === 'cancelled' || now < new Date(day.opens_iso)) {
+        return null;
+    }
+    if (now > new Date(day.end_iso)) {
+        return 'Time Out';
+    }
+    return now <= new Date(day.time_in_closes_iso) ? 'Time In' : null;
+}
+
 /**
- * The attendance kiosk (KioskController, by its signed link: no sign-in needed): a full, always-light screen for a display at the venue, with the
- * QR code of today's day of the activity, a clock and the day's latest check-ins (refreshed every 3 seconds; a new
+ * The activity to show: of today's, one that takes attendance now (Time In before Time Out), else the first that has not ended.
+ * Several can be on at the same time, e.g. one for each year level: the QR code of any of them is for all.
+ */
+function currentActivity(todays, now) {
+    const byStart = todays
+        .map((activity) => ({ activity, takes: takesNow(activity, now), day: activity.schedule[currentDayIndex(activity.schedule, now)] }))
+        .sort((a, b) => new Date(a.day.start_iso) - new Date(b.day.start_iso));
+    const on =
+        byStart.find((item) => item.takes === 'Time In') ??
+        byStart.findLast((item) => item.takes === 'Time Out') ??
+        byStart.find((item) => now <= new Date(item.day.end_iso)) ??
+        byStart[0];
+    return on?.activity;
+}
+
+/**
+ * The attendance kiosk (KioskController, by its signed link: no sign-in needed): a full, always-light screen for a display at the venue. It shows
+ * its organizer's activity that is on now (several today: a choice of them; its code is for all of them, as each student has their own), with the QR code of today's day of it, a clock and the day's latest check-ins (refreshed every 3 seconds; a new
  * Time In / Time Out beeps and is shown for a few seconds). A day with several time slots: the code of the one that
  * applies now, with buttons for the others (e.g. the morning's Time Out while the afternoon checks in). Students scan the code with their phones as usual;
  * one without internet enters their ID number here instead (KioskIdCard), also while the kiosk itself is offline.
  */
-export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl, channel }) {
+export default function Kiosk({ activities, kiosk, feedUrl, locationUrl, channel }) {
     const { connection, answered } = useConnection();
     const located = useKioskLocation(locationUrl, connection);
     const clock = useManilaClock();
@@ -69,27 +102,37 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
     const [codes, setCodes] = useState(null);
 
     const today = localDate(now);
-    const days = activity.schedule ?? [];
+    const todays = activities.filter((item) => item.schedule.some((slot) => slot.date === today && slot.status !== 'cancelled'));
+    const onNow = currentActivity(todays, now);
+    // an activity chosen by hand stays until the next one is on
+    const [picked, setPicked] = useState(null);
+    // (none today: the next one, to say when it is)
+    const activity = (picked?.during === onNow?.id && todays.find((item) => item.id === picked?.id)) || onNow || activities[0] || NO_ACTIVITY;
+    const days = activity.schedule;
     const multiDay = days.length > 1;
-    const todays = days.filter((item) => item.date === today);
+    const slots = days.filter((item) => item.date === today);
     const current = days[currentDayIndex(days, now)] ?? null;
     // a time slot chosen by hand stays until the next one applies
     const [chosen, setChosen] = useState(null);
-    const day = (chosen?.during === current?.slot && todays.find((item) => item.slot === chosen?.slot)) || current;
-    const qrValue = day ? attendanceQrValue(activity, codes?.[day.slot] ?? day.qr_code ?? activity.qr_code) : null;
+    const day = (chosen?.during === current?.slot && slots.find((item) => item.slot === chosen?.slot)) || current;
+    const qrValue = day ? attendanceQrValue(activity, codes?.[activity.id]?.[day.slot] ?? day.qr_code ?? activity.qr_code) : null;
     // Time Out once the day's time is over (the server decides which one a scan records)
     const timeOut = day ? now > new Date(day.end_iso) : false;
-    const scanLabel = timeOut ? 'Time Out' : 'Time In';
+    // the activities that take attendance now: this kiosk is for all of them, and the server finds each student's own
+    const taking = todays.filter((item) => takesNow(item, now));
+    const several = taking.length > 1;
+    const modes = new Set(taking.map((item) => takesNow(item, now)));
+    const scanLabel = several && modes.size > 1 ? 'Time In / Time Out' : timeOut ? 'Time Out' : 'Time In';
     // between the two: Time In has closed (15 minutes after the start), Time Out opens at the end
     const timeInClosed = day ? !timeOut && now > new Date(day.time_in_closes_iso) : false;
     // how students check in here: 'qr' or 'id'
     const [tab, setTab] = useState('qr');
     const nextDay = days.find((item) => item.date > today) ?? null;
 
-    // the minute (for Time In / Time Out and the day), and the activity itself (its status and codes) every minute
+    // the minute (for Time In / Time Out and the day), and the activities themselves every minute
     useEffect(() => {
         const tick = setInterval(() => setNow(new Date()), 15000);
-        const reload = setInterval(() => router.reload({ only: ['activity'] }), 60000);
+        const reload = setInterval(() => router.reload({ only: ['activities'] }), 60000);
         return () => {
             clearInterval(tick);
             clearInterval(reload);
@@ -104,13 +147,13 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
             try {
                 const data = await attendanceService.fetchKioskFeed(feedUrl);
                 answered();
-                const list = (data.attendances ?? []).filter((row) => row.date === localDate());
-                setRows(list);
+                const fresh = (data.attendances ?? []).filter((row) => row.date === localDate());
+                setRows(fresh);
                 setCodes(data.codes ?? null);
 
                 const previous = known.current;
-                known.current = new Map(list.map((row) => [String(row.id), signature(row)]));
-                const changed = previous && list.find((row) => previous.get(String(row.id)) !== signature(row));
+                known.current = new Map(fresh.map((row) => [String(row.id), signature(row)]));
+                const changed = previous && fresh.find((row) => previous.get(String(row.id)) !== signature(row));
                 if (changed) {
                     playBeep();
                     clearTimeout(latestTimer);
@@ -139,7 +182,11 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
             clearTimeout(latestTimer);
             stopListening?.();
         };
-    }, [activity.id, feedUrl, channel, answered]);
+    }, [feedUrl, channel, answered]);
+
+    // of all of today's activities, the latest first
+    const list = [...rows].sort((a, b) => b.id - a.id);
+    const titleOf = (row) => activities.find((item) => item.id === row.activity_id)?.title ?? '';
 
     // today's code stays after its time has ended: that is when students Time Out
     const closed = activity.archived || activity.status === 'cancelled' || day?.status === 'cancelled' || (activity.status === 'completed' && !day);
@@ -163,13 +210,30 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
                         <Typography variant="overline" sx={{ color: 'text.secondary', lineHeight: 1.6 }}>
                             SAAT · {kiosk}
                         </Typography>
-                        <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }} noWrap>
-                            {activity.title}
-                        </Typography>
+                        {todays.length > 1 ? (
+                            <TextField
+                                select
+                                size="small"
+                                label="Activity"
+                                value={activity.id}
+                                onChange={(event) => setPicked({ id: event.target.value, during: onNow?.id })}
+                                sx={{ mt: 1, display: 'flex', maxWidth: 480 }}
+                            >
+                                {todays.map((item) => (
+                                    <MenuItem key={item.id} value={item.id} sx={{ fontWeight: 600 }}>
+                                        {item.title} · {item.schedule.find((slot) => slot.date === today).start_display}
+                                    </MenuItem>
+                                ))}
+                            </TextField>
+                        ) : (
+                            <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }} noWrap>
+                                {activity.title}
+                            </Typography>
+                        )}
                     </Box>
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                         {day && !closed && <Chip label={timeInClosed ? 'Time In closed' : scanLabel} color={timeInClosed ? 'default' : 'primary'} sx={{ fontWeight: 700 }} />}
-                        <StatusChip status={activity.status} />
+                        {activity.status && <StatusChip status={activity.status} />}
                         <StatusChip status={connection} {...CONNECTION[connection]} />
                         {/* not on the maps: the browser has to be allowed to share its location */}
                         {!located && <StatusChip label="Location off" tone="warning" />}
@@ -229,7 +293,7 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
                                     : `${activity.start_day ?? ''}${activity.end_day && activity.end_day !== activity.start_day ? ` – ${activity.end_day}` : ''}`}
                             </Typography>
 
-                            {todays.length > 1 && !closed && (
+                            {slots.length > 1 && !closed && (
                                 <ToggleButtonGroup
                                     exclusive
                                     size="small"
@@ -239,7 +303,7 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
                                     aria-label="Time slot"
                                     sx={{ mt: 1.5, flexWrap: 'wrap', justifyContent: 'center' }}
                                 >
-                                    {todays.map((item) => (
+                                    {slots.map((item) => (
                                         <ToggleButton key={item.slot} value={item.slot} sx={{ px: 2, textTransform: 'none', fontWeight: 600 }}>
                                             {item.label}
                                         </ToggleButton>
@@ -255,7 +319,10 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
                                         width: '100%',
                                         display: 'grid',
                                         placeItems: 'center',
-                                        ...(showsQr && { maxWidth: { xs: 380, md: 'clamp(220px, calc(100vh - 430px), 520px)' }, aspectRatio: '1 / 1' }),
+                                        ...(showsQr && {
+                                            maxWidth: { xs: 380, md: `clamp(220px, calc(100vh - ${430 + (modes.has('Time Out') ? 70 : 0) + (several ? 110 : 0)}px), 520px)` },
+                                            aspectRatio: '1 / 1',
+                                        }),
                                     }}
                                 >
                                     {closed ? (
@@ -265,7 +332,8 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
                                         </Alert>
                                     ) : timeInClosed ? (
                                         <Alert severity="info" sx={{ textAlign: 'left' }}>
-                                            Time In closed at {day.time_in_closes_display}. Students who timed in can scan the code here for their Time Out from {day.end_display}.
+                                            Time In closed at {day.time_in_closes_display}. Students who timed in at this kiosk can scan the code here for their Time Out from{' '}
+                                            {day.end_display}.
                                         </Alert>
                                     ) : qrValue ? (
                                         <Box sx={{ width: '100%', height: '100%', p: 1.5, bgcolor: 'common.white', border: 1, borderColor: 'divider', borderRadius: '5px' }}>
@@ -273,7 +341,7 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
                                         </Box>
                                     ) : day ? (
                                         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                                            No QR code yet. Generate one from the activity page.
+                                            No QR code yet.
                                         </Typography>
                                     ) : (
                                         <Alert severity="info" sx={{ textAlign: 'left' }}>
@@ -284,6 +352,16 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
                                 </Box>
                             )}
 
+                            {several && (showsQr || byId) && (
+                                <Alert severity="info" sx={{ mt: 2, textAlign: 'left' }}>
+                                    For: <strong>{taking.map((item) => item.title).join(', ')}</strong>. SAAT finds yours by your program and year level.
+                                </Alert>
+                            )}
+                            {modes.has('Time Out') && !closed && (showsQr || byId) && (
+                                <Alert severity="info" sx={{ mt: 2, textAlign: 'left' }}>
+                                    Time Out here only if you timed in at this kiosk.
+                                </Alert>
+                            )}
                             {showsQr && !byId && (
                                 <Typography variant="body2" sx={{ color: 'text.secondary', mt: 2.5 }}>
                                     Open SAAT on your phone, go to the Scanner and scan this code.
@@ -296,7 +374,7 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
                                 shown={byId}
                                 opensNext={opensNext}
                                 scanLabel={scanLabel}
-                                submitUrl={submitUrl}
+                                several={several}
                                 connection={connection}
                                 onDone={() => setTab('qr')}
                             />
@@ -311,7 +389,7 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
                                     Recent Attendance
                                 </Typography>
                                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                                    Today · {rows.length} {rows.length === 1 ? 'record' : 'records'} · updates live
+                                    Today · {list.length} {list.length === 1 ? 'record' : 'records'} · updates live
                                 </Typography>
                             </Box>
                             {connection === 'online' && <StatusChip label="Live" tone="success" />}
@@ -323,13 +401,13 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
                             </Alert>
                         )}
 
-                        {rows.length === 0 ? (
+                        {list.length === 0 ? (
                             <Typography variant="body2" sx={{ color: 'text.secondary', py: 4, my: 'auto', textAlign: 'center' }}>
                                 No attendance yet today. Check-ins appear here as they happen.
                             </Typography>
                         ) : (
                             <List disablePadding sx={{ flex: 1, minHeight: 0, overflowY: { md: 'auto' } }}>
-                                {rows.map((row, index) => (
+                                {list.map((row, index) => (
                                     <ListItem key={row.id} disableGutters sx={{ py: 1.25, gap: 1.5, borderTop: index ? 1 : 0, borderColor: 'divider' }}>
                                         <ListItemAvatar sx={{ minWidth: 0 }}>
                                             {row.photo_url ? (
@@ -340,7 +418,7 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
                                                         setPhoto({
                                                             url: row.photo_url,
                                                             participant: row.name,
-                                                            activity: activity.title,
+                                                            activity: titleOf(row),
                                                             capture: 'Time In',
                                                             time: row.check_in_full,
                                                         })
@@ -352,9 +430,13 @@ export default function Kiosk({ activity, kiosk, feedUrl, submitUrl, locationUrl
                                         </ListItemAvatar>
                                         <ListItemText
                                             primary={row.name}
-                                            secondary={
-                                                row.check_out_time !== '—' ? `Time In ${row.check_in_time} · Time Out ${row.check_out_time}` : `Time In ${row.check_in_time}`
-                                            }
+                                            secondary={[
+                                                todays.length > 1 && titleOf(row),
+                                                `Time In ${row.check_in_time}`,
+                                                row.check_out_time !== '—' && `Time Out ${row.check_out_time}`,
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' · ')}
                                             slotProps={{ primary: { sx: { fontWeight: 600 }, noWrap: true } }}
                                             sx={{ minWidth: 0 }}
                                         />

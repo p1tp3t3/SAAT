@@ -16,14 +16,17 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
- * Kiosks of the test activities (ActivitySeeder): two for each, the one most of its check-ins were taken at, and the attendance
- * requests sent at them by ID number at the latest completed activities: approved (they are attendance), rejected with a reason, and
- * waiting for an organizer. Runs after StudentAttendanceSeeder, whose check-ins and sample photos it uses.
+ * The kiosks of the organizers of the test activities (ActivitySeeder): two for each organizer, used at all of their activities, the one
+ * each check-in was taken at, and the attendance requests sent at them by ID number at the latest completed activities: approved (they are
+ * attendance), rejected with a reason, and waiting for an organizer. Runs after StudentAttendanceSeeder, whose check-ins and sample photos it uses.
  *
  *   php artisan db:seed --class=KioskSeeder
  *
- * Each kiosk has its own pin color (Kiosk::newColor) and, at the activities that started, the place it stood at, for the maps. When the
- * test activities already have kiosks, only the places that are missing are added.
+ * The administrator's kiosks (of their test activities) are also open to the activity organizers in Kiosk Management, to check the
+ * attendance taken at them (Kiosk::scopeOpenTo).
+ *
+ * Each kiosk has its own pin color (Kiosk::newColor) and the place it last stood at. An organizer who already has kiosks keeps them:
+ * only a place that is missing is added.
  */
 class KioskSeeder extends Seeder
 {
@@ -52,58 +55,69 @@ class KioskSeeder extends Seeder
 
             return;
         }
-        if (Kiosk::whereIn('activity_schedule_id', $activities->pluck('id'))->exists()) {
-            $placed = DB::transaction(fn () => $activities->sum(fn (ActivitySchedule $activity) => $this->placeKiosks($activity)));
-            $this->command?->info("KioskSeeder: the test activities already have kiosks; {$placed} got their place on the map.");
 
+        DB::transaction(function () use ($activities) {
+            $activities->groupBy('organizer_id')->each(function (Collection $own, int $organizerId) {
+                if (! Kiosk::where('organizer_id', $organizerId)->exists()) {
+                    $this->addKiosks($organizerId, $own);
+                }
+                $this->placeKiosks($organizerId, $own);
+                $this->assignKiosks($organizerId, $own);
+            });
+
+            // (once)
+            if (AttendanceRequest::whereIn('activity_schedule_id', $activities->pluck('id'))->doesntExist()) {
+                $students = User::where('email', 'like', 'student%@campustrack.test')->with(['program', 'userProgram', 'enrollments'])->orderBy('email')->get();
+                $activities->filter(fn (ActivitySchedule $activity) => $activity->status === 'completed' && ! $activity->isArchived() && $activity->attendances()->exists())
+                    ->take(self::ACTIVITIES)
+                    ->each(fn (ActivitySchedule $activity) => $this->addRequests($activity, $students));
+            }
+        });
+
+        $this->command?->info(sprintf('KioskSeeder: %d kiosks of %d organizers, %d attendance requests.', Kiosk::count(), Kiosk::distinct()->count('organizer_id'), AttendanceRequest::count()));
+    }
+
+    /** The organizer's two kiosks, and which one each check-in of their activities was taken at (about 1 in 4 scanned the printed code: none). */
+    private function addKiosks(int $organizerId, Collection $activities): void
+    {
+        foreach (range(0, self::KIOSKS - 1) as $index) {
+            $kiosk = Kiosk::forceCreate(['organizer_id' => $organizerId, 'created_at' => $activities->min('created_at')]);
+
+            Attendance::whereIn('activity_schedule_id', $activities->pluck('id'))->whereRaw('id % 4 in ('.($index === 0 ? '0, 1' : '2').')')->update(['kiosk_id' => $kiosk->id]);
+        }
+    }
+
+    /** The organizer's first two kiosks take the attendance of the days still to come (those without kiosks of their own). */
+    private function assignKiosks(int $organizerId, Collection $activities): void
+    {
+        $kiosks = Kiosk::where('organizer_id', $organizerId)->orderBy('id')->limit(self::KIOSKS)->pluck('id');
+
+        $activities->flatMap(fn (ActivitySchedule $activity) => $activity->days())
+            ->filter(fn (ActivityDay $day) => $day->ends_at->isFuture() && $day->kiosks->isEmpty())
+            ->each(fn (ActivityDay $day) => $day->kiosks()->sync($kiosks));
+    }
+
+    /** Where the organizer's kiosks last stood: on both sides of the pin of the venue of their latest day that is over. */
+    private function placeKiosks(int $organizerId, Collection $activities): void
+    {
+        $place = $activities->flatMap(fn (ActivitySchedule $activity) => $activity->endedDays())->sortBy('ends_at')->last();
+        if ($place?->latitude === null) {
             return;
         }
 
-        DB::transaction(function () use ($activities) {
-            $activities->each(fn (ActivitySchedule $activity) => $this->addKiosks($activity));
-
-            $students = User::where('email', 'like', 'student%@campustrack.test')->with(['program', 'userProgram', 'enrollments'])->orderBy('email')->get();
-            $activities->filter(fn (ActivitySchedule $activity) => $activity->status === 'completed' && ! $activity->isArchived() && $activity->attendances()->exists())
-                ->take(self::ACTIVITIES)
-                ->each(fn (ActivitySchedule $activity) => $this->addRequests($activity, $students));
-        });
-
-        $this->command?->info(sprintf('KioskSeeder: %d kiosks, %d attendance requests.', Kiosk::count(), AttendanceRequest::count()));
-    }
-
-    /** Its two kiosks (added with the activity), and which one each check-in was taken at (about 1 in 4 scanned the printed code: none). */
-    private function addKiosks(ActivitySchedule $activity): void
-    {
-        $kiosks = array_map(fn () => $activity->kiosks()->forceCreate([
-            'created_at' => $activity->created_at,
-        ]), range(1, self::KIOSKS));
-
-        $this->placeKiosks($activity);
-        foreach ($kiosks as $index => $kiosk) {
-            $activity->attendances()->whereRaw('id % 4 in ('.($index === 0 ? '0, 1' : '2').')')->update(['kiosk_id' => $kiosk->id]);
-            $activity->attendances()->whereNotNull('check_out_time')->whereRaw('id % 5 in ('.($index === 0 ? '0, 1' : '2, 3').')')->update(['kiosk_out_id' => $kiosk->id]);
-        }
-    }
-
-    /** Where its kiosks stood, once a day of it is over: on both sides of the venue's pin. Returns how many had no place yet. */
-    private function placeKiosks(ActivitySchedule $activity): int
-    {
-        $place = $activity->endedDays()->last();
-        if ($place?->latitude === null) {
-            return 0;
-        }
-
-        return $activity->kiosks()->get()->filter(function (Kiosk $kiosk, int $index) use ($place) {
+        Kiosk::where('organizer_id', $organizerId)->orderBy('id')->get()->each(function (Kiosk $kiosk, int $index) use ($place) {
             $side = $index % 2 === 0 ? 1 : -1;
             $away = 1 + intdiv($index, 2);
 
-            return $kiosk->latitude === null && $kiosk->update([
-                'latitude' => $place->latitude + $side * $away * 0.0002,
-                'longitude' => $place->longitude + $side * $away * 0.00025,
-                'accuracy' => 12,
-                'located_at' => $place->ends_at,
-            ]);
-        })->count();
+            if ($kiosk->latitude === null) {
+                $kiosk->update([
+                    'latitude' => $place->latitude + $side * $away * 0.0002,
+                    'longitude' => $place->longitude + $side * $away * 0.00025,
+                    'accuracy' => 12,
+                    'located_at' => $place->ends_at,
+                ]);
+            }
+        });
     }
 
     private function addRequests(ActivitySchedule $activity, Collection $students): void
@@ -112,7 +126,7 @@ class KioskSeeder extends Seeder
         if (! $day) {
             return;
         }
-        $kiosks = $activity->kiosks()->pluck('id');
+        $kiosks = $activity->kiosks()->pluck('kiosks.id');
         $records = $activity->attendances()->whereDate('attendance_date', $day->dateString())->where('session', $day->session)->whereIn('user_id', $students->pluck('id'))->orderBy('id')->get();
 
         // approved: some of the day's check-ins were made by ID number (no location, unlike a scan)

@@ -22,6 +22,7 @@ function navFor(user) {
         return [
             { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
             { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
+            { key: 'kiosks', label: 'Kiosk Management', icon: 'monitor', href: route('admin.kiosks.index'), active: route().current('admin.kiosks.*') },
             { key: 'programs', label: 'Programs', icon: 'program', href: route('admin.programs.index'), active: route().current('admin.programs.*') },
             {
                 key: 'accounts',
@@ -61,6 +62,7 @@ function navFor(user) {
         return [
             { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
             { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
+            { key: 'kiosks', label: 'Kiosk Management', icon: 'monitor', href: route('admin.kiosks.index'), active: route().current('admin.kiosks.*') },
             {
                 key: 'attendance-requests',
                 label: 'Attendance Requests',
@@ -98,6 +100,7 @@ function navFor(user) {
             },
             // the activities they create for their programs
             { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
+            { key: 'kiosks', label: 'Kiosk Management', icon: 'monitor', href: route('admin.kiosks.index'), active: route().current('admin.kiosks.*') },
             {
                 key: 'attendance-requests',
                 label: 'Attendance Requests',

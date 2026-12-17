@@ -22,7 +22,7 @@ const toneColor = { ok: 'success', warning: 'warning', error: 'error' };
  * live: { me, distance, accuracy, text, tone, error }; onRefresh re-reads the location.
  */
 export default function LocationCheckCard({ activity, geofenceEnabled, live, radius, onRefresh, open, onRetry, busy, buttonText, status }) {
-    const kiosks = useStandbyKiosks(geofenceEnabled && open ? activity.id : null);
+    const { kiosks, timeOutAt } = useStandbyKiosks(geofenceEnabled && open ? activity.id : null);
 
     return (
         <SectionCard
@@ -59,7 +59,7 @@ export default function LocationCheckCard({ activity, geofenceEnabled, live, rad
                     <Typography variant="body2" sx={{ color: live.error ? 'error.main' : 'text.secondary', mt: 0.25 }}>
                         {live.error ?? (live.me ? `GPS accuracy ${live.accuracy} · Activity radius ${Math.round(radius)} m` : live.text)}
                     </Typography>
-                    <StandbyKiosks kiosks={kiosks} />
+                    <StandbyKiosks kiosks={kiosks} timeOutAt={timeOutAt} />
                 </>
             )}
 

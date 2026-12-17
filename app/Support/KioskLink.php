@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\URL;
 /**
  * The attendance kiosks' links (App\Http\Controllers\Modules\Shared\KioskController): signed, so the kiosk opens
  * without signing in, but only by a link staff got from the activity page (it cannot be guessed or made from the
- * activity's own address). They have no expiry time: the kiosk closes with its activity (ActivitySchedule::kiosksClosed).
+ * activity's own address). They have no expiry time: a kiosk is used at all of its organizer's activities.
  */
 class KioskLink
 {
@@ -42,9 +42,9 @@ class KioskLink
      * Where it sends the attendance of students who enter their ID number on it. The activity's, with the kiosk as a detail: what a
      * kiosk kept while offline is still accepted after it was disconnected or deleted.
      */
-    public static function submitUrl(Kiosk $kiosk): string
+    public static function submitUrl(Kiosk $kiosk, ActivitySchedule $activity): string
     {
-        return self::of('kiosk.submit', $kiosk);
+        return URL::signedRoute('kiosk.submit', ['activity' => $activity, 'kiosk' => $kiosk->id]);
     }
 
     /** A check-in photo on it (type: in | out): only for a day, the feed gives new ones. */
@@ -54,16 +54,16 @@ class KioskLink
     }
 
     /**
-     * The kiosk's public broadcast channel (App\Events\AttendanceEvent): a name no one can guess or make from the
-     * activity (a keyed hash), as a kiosk is not signed in. Only "new attendance" goes on it, no names or photos.
+     * The public broadcast channel of an organizer's kiosks (App\Events\AttendanceEvent): a name no one can guess or make from
+     * their account (a keyed hash), as a kiosk is not signed in. Only "new attendance" goes on it, no names or photos.
      */
-    public static function channel(ActivitySchedule $activity): string
+    public static function channel(int $organizerId): string
     {
-        return 'kiosk.'.substr(hash_hmac('sha256', 'kiosk-channel|'.$activity->id, (string) config('app.key')), 0, 40);
+        return 'kiosk.'.substr(hash_hmac('sha256', 'kiosk-channel|'.$organizerId, (string) config('app.key')), 0, 40);
     }
 
     private static function of(string $route, Kiosk $kiosk): string
     {
-        return URL::signedRoute($route, ['activity' => $kiosk->activity, 'kiosk' => $kiosk->id]);
+        return URL::signedRoute($route, ['kiosk' => $kiosk->id]);
     }
 }

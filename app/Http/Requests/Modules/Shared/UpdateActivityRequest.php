@@ -31,6 +31,11 @@ class UpdateActivityRequest extends ActivityRequest
             || ($user->organizesActivities() && (int) $activity->organizer_id === (int) $user->id);
     }
 
+    protected function organizerId(): int
+    {
+        return (int) $this->route('activity')->organizer_id;
+    }
+
     /** The form leaves the activity's title as it is (it is changed on the activity's page). */
     protected function prepareForValidation(): void
     {

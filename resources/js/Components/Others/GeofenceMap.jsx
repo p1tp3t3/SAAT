@@ -19,6 +19,9 @@ const circleStyle = { color: '#2563eb', fillColor: '#60a5fa', fillOpacity: 0.2, 
 const tileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 const tileAttribution = '&copy; OpenStreetMap contributors';
 
+/** Every map zooms with the mouse wheel, a pinch or a double click; past 19 (the closest OpenStreetMap has) its picture is enlarged. */
+const zoomByHand = { scrollWheelZoom: true, touchZoom: true, doubleClickZoom: true, minZoom: 3, maxZoom: 21 };
+
 /** Where new geofences start: Pilar College, R.T. Lim Boulevard, Zamboanga City. */
 export const DEFAULT_CENTER = { lat: 6.9091148, lng: 122.0655222 };
 export const DEFAULT_CENTER_LABEL = 'Pilar College, R.T. Lim Boulevard, Zamboanga City';
@@ -498,10 +501,10 @@ export function GeofencePicker({ latitude, longitude, radius, onChange, onRadius
                 <MapContainer
                     center={[center.lat, center.lng]}
                     zoom={15}
-                    scrollWheelZoom
+                    {...zoomByHand}
                     className={`w-full rounded-[5px] border border-slate-300 dark:border-slate-600 ${className}`}
                 >
-                    <TileLayer url={tileUrl} attribution={tileAttribution} />
+                    <TileLayer url={tileUrl} attribution={tileAttribution} maxZoom={zoomByHand.maxZoom} maxNativeZoom={19} />
                     <InvalidateOnShow />
                     {followCenter && <FollowCenter center={center} />}
                     <FlyTo target={flyTarget} />
@@ -598,10 +601,10 @@ export function GeofencePreview({ latitude, longitude, radius, kiosks = [], focu
             <MapContainer
                 center={focus ? [focus.lat, focus.lng] : center}
                 zoom={focus ? 18 : 15}
-                scrollWheelZoom={fullscreen}
+                {...zoomByHand}
                 className={`z-0 w-full rounded-[5px] border border-slate-300 bg-slate-50 dark:border-slate-600 dark:bg-slate-800/50 ${className}`}
             >
-                <TileLayer url={tileUrl} attribution={tileAttribution} />
+                <TileLayer url={tileUrl} attribution={tileAttribution} maxZoom={zoomByHand.maxZoom} maxNativeZoom={19} />
                 <InvalidateOnShow />
                 <ResizeOnChange value={fullscreen} />
                 <MapControls>
@@ -660,10 +663,10 @@ export function LiveLocationMap({ site, radius, me, siteLabel = 'Activity site',
             <MapContainer
                 center={[(site ?? me ?? DEFAULT_CENTER).lat, (site ?? me ?? DEFAULT_CENTER).lng]}
                 zoom={16}
-                scrollWheelZoom={fullscreen}
+                {...zoomByHand}
                 className={`z-0 w-full rounded-[5px] border border-slate-300 bg-slate-50 dark:border-slate-600 dark:bg-slate-800/50 ${className}`}
             >
-                <TileLayer url={tileUrl} attribution={tileAttribution} />
+                <TileLayer url={tileUrl} attribution={tileAttribution} maxZoom={zoomByHand.maxZoom} maxNativeZoom={19} />
                 <InvalidateOnShow />
                 <ResizeOnChange value={fullscreen} />
                 <FitBoth site={site} me={me} fitKey={fitKey} />

@@ -139,7 +139,7 @@ class ReportGeneratorController extends Controller
     private function attendanceData(User $user, Carbon $from, Carbon $to, ?int $programId): array
     {
         $attendances = Attendance::query()
-            ->with(['activity.activityDays', 'activity.organizer', 'user.program', ...Attendance::KIOSKS])
+            ->with(['activity.activityDays', 'activity.organizer', 'user.program', Attendance::KIOSK])
             ->whereIn('activity_schedule_id', $this->activities($user)->pluck('id'))
             ->whereBetween('check_in_time', [$from, $to])
             ->whereHas('user', fn ($query) => $this->students($query, $user, $programId))

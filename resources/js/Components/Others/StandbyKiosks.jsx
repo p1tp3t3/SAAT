@@ -11,20 +11,25 @@ export function KioskPin({ color }) {
     );
 }
 
-/** Under a student's map: the kiosks running now (useStandbyKiosks), each with the color of its pin. */
-export default function StandbyKiosks({ kiosks }) {
-    if (!kiosks.length) {
-        return null;
-    }
-
+/** Under a student's map: the kiosks running now (useStandbyKiosks), each with the color of its pin; and the one to Time Out at (timeOutAt). */
+export default function StandbyKiosks({ kiosks, timeOutAt }) {
     return (
-        <Typography variant="body2" component="div" sx={{ color: 'text.secondary', mt: 0.5, display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1.5 }}>
-            {kiosks.length === 1 ? 'Kiosk' : 'Kiosks'} on standby:
-            {kiosks.map((kiosk) => (
-                <Box key={kiosk.id} component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontWeight: 700 }}>
-                    <KioskPin color={kiosk.color} /> {kiosk.code}
-                </Box>
-            ))}
-        </Typography>
+        <>
+            {kiosks.length > 0 && (
+                <Typography variant="body2" component="div" sx={{ color: 'text.secondary', mt: 0.5, display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1.5 }}>
+                    {kiosks.length === 1 ? 'Kiosk' : 'Kiosks'} on standby:
+                    {kiosks.map((kiosk) => (
+                        <Box key={kiosk.id} component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontWeight: 700 }}>
+                            <KioskPin color={kiosk.color} /> {kiosk.code}
+                        </Box>
+                    ))}
+                </Typography>
+            )}
+            {timeOutAt && (
+                <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
+                    You timed in at <strong>{timeOutAt}</strong>. Time Out at that same kiosk.
+                </Typography>
+            )}
+        </>
     );
 }

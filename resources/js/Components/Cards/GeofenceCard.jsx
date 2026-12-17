@@ -3,7 +3,7 @@ import { GeofencePreview } from '@/Components/Others/GeofenceMap';
 import ContentCard from '@/Components/Others/ContentCard';
 import { KioskPin } from '@/Components/Others/StandbyKiosks';
 import StatusChip from '@/Components/Others/StatusChip';
-import { KIOSK_STATUS } from '@/Components/Cards/KiosksCard';
+import { KIOSK_STATUS } from '@/Components/Lists/KioskTable';
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
@@ -13,7 +13,7 @@ import { currentDayIndex } from '@/utils/schedule';
 
 /**
  * Where the activity is held and its check-in area on a map. Days held at different places: a tab per day,
- * opened at the day that applies now (today, else the first day). live: its kiosks (useKiosks), shown where they are, at the place of
+ * opened at the day that applies now (today, else the first day). live: its organizer's kiosks (useKiosks), shown where they are on its days, at the place of
  * the day they are for; only organizers get their location.
  */
 export default function GeofenceCard({ activity, live, sx }) {
@@ -49,7 +49,7 @@ export default function GeofenceCard({ activity, live, sx }) {
                     <Box sx={{ mb: 1.5 }}>
                         <Typography sx={{ fontWeight: 600 }}>{place.location || 'Location not named'}</Typography>
                         <Typography sx={{ color: 'text.secondary' }} variant="body2">
-                            {separate && `${place.date_display} · `}Radius: <strong>{radius} meters</strong>
+                            {separate && `${place.date_display} · `}Radius: <strong>{radius} meters</strong> · Kiosks: <strong>{place.kiosk_codes?.join(', ') || 'All'}</strong>
                         </Typography>
                     </Box>
                     <GeofencePreview

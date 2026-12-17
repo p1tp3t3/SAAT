@@ -5,6 +5,7 @@ namespace App\Http\Requests\Modules\Shared;
 use App\Http\Requests\Concerns\ThrottlesRequest;
 use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
+use App\Models\Kiosk;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
 
@@ -22,6 +23,14 @@ class ScanAttendanceRequest extends FormRequest
 
     /** The day of the activity this scan is for (set once the request is validated). */
     protected ?ActivityDay $attendanceDay = null;
+
+    /** The kiosk whose QR code was scanned, and the day the kiosk showed it for. */
+    protected ?Kiosk $kiosk = null;
+
+    protected ?ActivityDay $shownDay = null;
+
+    /** The day the scanned code is for: at a kiosk, the student's own (ActivityDay::forStudent). */
+    protected ?ActivityDay $scannedDay = null;
 
     /** At most 10 check-ins a minute, per user (ThrottlesRequest). */
     protected function rateLimit(): ?array
@@ -54,11 +63,24 @@ class ScanAttendanceRequest extends FormRequest
         }
 
         $now = now()->timezone(config('app.timezone'));
+        $code = $this->filled('qr_code') ? (string) $this->input('qr_code') : null;
+        $this->shownDay = $this->scannedDay = $activity->dayOfCode($code);
+        $this->kiosk = $activity->kioskOfCode($code);
+        if ($this->kiosk && $this->shownDay) {
+            // a kiosk is for all of its organizer's activities of the day: the student's own one
+            $this->scannedDay = $this->shownDay->setRelation('activity', $activity)->forStudent($this->user(), $now);
+            $activity = $this->scannedDay->activity;
+
+            if ($this->scannedDay !== $this->shownDay && $refusal = $this->scannedDay->refusalAt($this->kiosk->id)) {
+                throw new HttpResponseException(response()->json(['message' => $refusal], 422));
+            }
+        }
+
         // the latest day whose check-in has opened (an activity of several days has one per day)
         $day = $activity->dayAt($now);
 
         // today has several time slots: the one the scanned code is for
-        $scanned = $this->filled('qr_code') ? $activity->dayOfCode((string) $this->input('qr_code')) : null;
+        $scanned = $this->scannedDay;
         if ($scanned && $scanned->dateString() === $now->toDateString() && $activity->sessionsOn($scanned->dateString())->count() > 1) {
             $opensAt = $scanned->opensAt()->timezone(config('app.timezone'));
             if ($now->lt($opensAt)) {
@@ -96,6 +118,27 @@ class ScanAttendanceRequest extends FormRequest
     public function attendanceDay(): ?ActivityDay
     {
         return $this->attendanceDay;
+    }
+
+    /** The activity this scan is for: the student's own one at a kiosk, else the one of the link. */
+    public function activity(): ActivitySchedule
+    {
+        return $this->kiosk ? $this->scannedDay->activity : $this->route('activity');
+    }
+
+    public function scannedDay(): ?ActivityDay
+    {
+        return $this->scannedDay;
+    }
+
+    public function shownDay(): ?ActivityDay
+    {
+        return $this->shownDay;
+    }
+
+    public function kiosk(): ?Kiosk
+    {
+        return $this->kiosk;
     }
 
     /** Refuses the scan: 422 with the scanner's message and the reason. */

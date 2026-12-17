@@ -48,6 +48,8 @@ class ActivityResource extends Resource
             'latitude' => $this->latitude,
             'longitude' => $this->longitude,
             'geofence_radius' => $this->geofence_radius,
+            // the kiosks that take its attendance (none: all of the organizer's)
+            ...$this->dayKiosks($this->resource->placeDay()),
             // check-in always verifies the location (against the day's pin)
             'geofence_enabled' => (bool) $this->resource->placeDay()?->hasPin(),
             'separate_locations' => $this->resource->hasSeveralPlaces(),
@@ -106,12 +108,18 @@ class ActivityResource extends Resource
                 'latitude' => $day->latitude,
                 'longitude' => $day->longitude,
                 'geofence_radius' => $day->radius(),
+                ...$this->dayKiosks($day),
                 'venue_photo_url' => ActivityImageService::url($this->resource, 'venue', $day),
             ])->all(),
             'created_at' => Present::date($this->created_at),
             'attendances_count' => $this->attendances_count ?? null,
             ...$this->extra,
         ];
+    }
+
+    private function dayKiosks(?ActivityDay $day): array
+    {
+        return ['kiosk_ids' => $day?->kiosks->modelKeys() ?? [], 'kiosk_codes' => $day?->kiosks->pluck('kiosk_code')->all() ?? []];
     }
 
     /** Who the day is for (its own participants, or the activity's). */

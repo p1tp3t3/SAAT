@@ -35,7 +35,7 @@ class AttendanceController extends Controller
 
         $attendances = Attendance::query()
             ->where('activity_schedule_id', $activity->id)
-            ->with(['user:id,email', ...Attendance::KIOSKS])
+            ->with(['user:id,email', Attendance::KIOSK])
             ->latest('check_in_time')
             ->latest('id')
             ->limit(15)
@@ -61,6 +61,8 @@ class AttendanceController extends Controller
      */
     public function scan(ScanAttendanceRequest $request, ActivitySchedule $activity): JsonResponse
     {
+        // at a kiosk: the student's own activity, whichever of the day's the kiosk showed
+        $activity = $request->activity();
 
         if ($activity->isArchived()) {
             return response()->json(['message' => 'This activity is archived and no longer takes attendance.'], 422);
@@ -88,15 +90,13 @@ class AttendanceController extends Controller
             return response()->json(['message' => "Scan the activity's QR code to check in."], 422);
         }
         // each day has its own QR code: the day the scanned code belongs to
-        $scannedDay = $needsQr
-            ? $activity->dayOfCode((string) $request->input('qr_code'))
-            : null;
+        $scannedDay = $needsQr ? $request->scannedDay() : null;
         if ($needsQr && ! $scannedDay) {
             return response()->json(['message' => 'This QR code is no longer valid. Scan the QR code shown at the venue now.'], 422);
         }
 
         // the kiosk whose QR code was scanned (none: the activity's own code)
-        $kiosk = $needsQr ? $activity->kioskOfCode((string) $request->input('qr_code')) : null;
+        $kiosk = $needsQr ? $request->kiosk() : null;
 
         $attendanceUser = User::with('userProgram')->find($userId);
 
@@ -234,13 +234,19 @@ class AttendanceController extends Controller
                 : 'You have already marked your Time Out for this activity.'], 409);
         }
 
+        // (an administrator who marks it by hand scans no kiosk)
+        if ($mode === 'time-out' && $needsQr && $day->servedBy($attendance->kiosk_id) && $code = Attendance::otherKiosk($attendance->kiosk_id, $kiosk?->id)) {
+            return response()->json(['message' => "You timed in at kiosk {$code}. Scan the QR code of that same kiosk to Time Out."], 422);
+        }
+
         if ($request->boolean('preflight')) {
-            $kiosk?->keepCodeFor($authenticatedUser, (string) $request->input('qr_code'), $day);
+            $kiosk?->keepCodeFor($authenticatedUser, (string) $request->input('qr_code'), $request->shownDay());
 
             return response()->json([
                 'success' => true,
                 'preflight' => true,
                 'mode' => $mode,
+                'activity' => ['title' => $activity->title, 'location' => $day->location],
                 'message' => 'Attendance checks passed. Capture your face photo to continue.',
             ]);
         }
@@ -313,7 +319,10 @@ class AttendanceController extends Controller
             'status' => $status,
             'remark' => $remarks,
             'participant' => ParticipantCardResource::card($attendanceUser),
+            'activity' => $activity->title,
             'day' => $dayLabel,
+            // the Time Out is at the same one
+            'kiosk' => $kiosk?->kiosk_code,
         ];
 
         if ($mode === 'time-in') {

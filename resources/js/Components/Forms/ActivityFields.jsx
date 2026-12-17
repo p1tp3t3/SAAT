@@ -214,6 +214,7 @@ export function emptyPlace() {
         venue_photo: null,
         venue_photo_url: null,
         remove_venue_photo: false,
+        kiosk_ids: [],
     };
 }
 
@@ -222,12 +223,15 @@ export function emptyPlace() {
  * always verified against the area, so the pin is always set.
  * place / setPlace: the place's values and a setter like useForm's setData ((key, value) or an updater);
  * errors: the form's errors, read as `${errorPrefix}${field}` (e.g. "schedule.1." for a day's own place);
+ * kiosks: the organizer's, to assign here ([{ id, code }]; none assigned: all of them);
  * onSurface(surface) reports land / water for the pin; error: a message to show under the map.
  */
-export function PlaceFields({ place, setPlace, errors = {}, errorPrefix = '', idPrefix = 'activity', onSurface, error, onChange }) {
+export function PlaceFields({ place, setPlace, kiosks = [], errors = {}, errorPrefix = '', idPrefix = 'activity', onSurface, error, onChange }) {
     const busy = useFormBusy();
     const changed = () => onChange?.();
     const fieldError = (field) => errors[`${errorPrefix}${field}`];
+    const kioskIds = place.kiosk_ids ?? [];
+    const kioskError = Object.entries(errors).find(([key]) => key.startsWith(`${errorPrefix}kiosk_ids`))?.[1];
 
     return (
         <Box sx={twoColumns('5fr 7fr')}>
@@ -298,6 +302,29 @@ export function PlaceFields({ place, setPlace, errors = {}, errorPrefix = '', id
                             <Alert id={`${idPrefix}GeofenceError`} severity="error" sx={{ mt: 1.5 }}>
                                 {error}
                             </Alert>
+                        )}
+                    </Box>
+                    <Box>
+                        <FormLabel sx={{ display: 'block', mb: 1 }} error={Boolean(kioskError)}>
+                            Kiosks
+                        </FormLabel>
+                        {kiosks.length ? (
+                            <>
+                                <PillGroup
+                                    label="Kiosks"
+                                    options={[{ value: 'all', label: 'All kiosks' }, ...kiosks.map((kiosk) => ({ value: kiosk.id, label: kiosk.code }))]}
+                                    selected={kioskIds.length ? kioskIds : ['all']}
+                                    onToggle={(value) =>
+                                        setPlace('kiosk_ids', value === 'all' ? [] : kioskIds.includes(value) ? kioskIds.filter((id) => id !== value) : [...kioskIds, value])
+                                    }
+                                    disabled={busy}
+                                />
+                                <FormHelperText error={Boolean(kioskError)}>{kioskError ?? 'Students can only time in and out at these kiosks.'}</FormHelperText>
+                            </>
+                        ) : (
+                            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                                No kiosk yet. Add one in Kiosk Management.
+                            </Typography>
                         )}
                     </Box>
                 </Stack>

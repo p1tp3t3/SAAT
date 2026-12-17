@@ -45,7 +45,7 @@ class ReportController extends Controller
         $filters = $request->filters();
 
         return Attendance::query()
-            ->with('activity', 'user.program', ...Attendance::KIOSKS)
+            ->with('activity', 'user.program', Attendance::KIOSK)
             ->when($participantsOnly, fn ($query) => $query->whereHas('user', fn ($user) => $user->withRole('Participant')))
             ->when($organizerId !== null, fn ($query) => $query->whereHas('activity', fn ($activity) => $activity->organizedBy($organizerId)))
             ->when($filters['activity_id'] ?? null, fn ($query, $id) => $query->where('activity_schedule_id', $id))

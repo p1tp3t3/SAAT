@@ -20,9 +20,10 @@ const send = async (entry) => {
 /**
  * Attendance by ID number on the kiosk. submit() sends it; when there is no connection or the server has an error it is saved on
  * this device, and sent by itself once the server can be reached again.
+ * submit({ activityId, submitUrl: where that activity's is sent, idNumber, slot, photo }).
  * Returns { submit, saved: the entries still on this device, dismiss(entry): removes a refused one }.
  */
-export default function useKioskAttendance({ activityId, submitUrl, connection }) {
+export default function useKioskAttendance({ connection }) {
     const [saved, setSaved] = useState([]);
     const sending = useRef(false);
 
@@ -35,7 +36,7 @@ export default function useKioskAttendance({ activityId, submitUrl, connection }
     }, [refresh]);
 
     /** Resolves with { message, saved }; rejects with the reason when the server refuses it. */
-    const submit = async ({ idNumber, slot, photo }) => {
+    const submit = async ({ activityId, submitUrl, idNumber, slot, photo }) => {
         const entry = { clientId: crypto.randomUUID(), activityId, submitUrl, idNumber, slot, photo, submittedAt: Date.now() };
         if (connection === 'online') {
             try {
@@ -64,8 +65,7 @@ export default function useKioskAttendance({ activityId, submitUrl, connection }
         try {
             for (const entry of (await outbox.all()).filter((item) => !item.refused)) {
                 try {
-                    // the link of the open kiosk is the newest one for its activity
-                    await send(entry.activityId === activityId ? { ...entry, submitUrl } : entry);
+                    await send(entry);
                     await outbox.remove(entry.clientId);
                 } catch (error) {
                     if (refusedForGood(error)) {
@@ -84,7 +84,7 @@ export default function useKioskAttendance({ activityId, submitUrl, connection }
             sending.current = false;
             refresh();
         }
-    }, [activityId, submitUrl, refresh]);
+    }, [refresh]);
 
     useEffect(() => {
         if (connection !== 'online') {

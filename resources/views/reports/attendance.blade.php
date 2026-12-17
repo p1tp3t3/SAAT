@@ -51,7 +51,7 @@
                     'Time In' => $attendance->check_in_time?->format('g:i A'),
                     'Time Out' => $attendance->check_out_time?->format('g:i A'),
                     'Status' => ucfirst((string) $attendance->status),
-                    'Kiosk Code' => $attendance->kioskLabel(),
+                    'Kiosk Code' => $attendance->kiosk?->kiosk_code,
                 ],
                 'photos' => ['Time In' => \App\Support\PdfPhoto::thumb($attendance), 'Time Out' => \App\Support\PdfPhoto::thumb($attendance, 'out')],
             ])

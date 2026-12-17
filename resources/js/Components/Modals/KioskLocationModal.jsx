@@ -1,4 +1,4 @@
-import { KIOSK_STATUS } from '@/Components/Cards/KiosksCard';
+import { KIOSK_STATUS } from '@/Components/Lists/KioskTable';
 import DialogShell, { ModalBody, ModalHeader } from '@/Components/Modals/DialogShell';
 import StatusChip from '@/Components/Others/StatusChip';
 import Box from '@mui/material/Box';
@@ -8,7 +8,7 @@ import { lazy, Suspense } from 'react';
 // Leaflet is only loaded when the modal opens.
 const GeofencePreview = lazy(() => import('@/Components/Others/GeofenceMap').then((module) => ({ default: module.GeofencePreview })));
 
-/** Where one kiosk is, close up, with the check-in area. kiosk: one of useKiosks with a location, or null (closed); place: { latitude, longitude, geofence_radius }. */
+/** Where one kiosk is, close up, with the check-in area. kiosk: one with a location, or null (closed); place: { latitude, longitude, geofence_radius } or null. */
 export default function KioskLocationModal({ kiosk, place, onClose }) {
     return (
         <DialogShell show={Boolean(kiosk)} onClose={onClose} maxWidth="md" dismissible labelledBy="kioskLocationTitle">

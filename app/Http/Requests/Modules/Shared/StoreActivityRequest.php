@@ -24,6 +24,11 @@ class StoreActivityRequest extends ActivityRequest
         return $this->filled('series') ? Activity::findByKey($this->input('series')) : null;
     }
 
+    protected function organizerId(): int
+    {
+        return (int) ($this->series()?->organizer_id ?? parent::organizerId());
+    }
+
     public function authorize(): bool
     {
         return ! $this->filled('series') || (bool) $this->series()?->canBeManagedBy($this->user());

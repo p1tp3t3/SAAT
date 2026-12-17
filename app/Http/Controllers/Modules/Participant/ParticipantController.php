@@ -14,6 +14,7 @@ use App\Services\AttendanceAnalyticsService;
 use App\Support\AttendanceLog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
@@ -143,8 +144,18 @@ class ParticipantController extends Controller
     /**
      * Activity details with Mark Attendance (geofence + face photo).
      */
-    public function show(Request $request, ActivitySchedule $activity): Response
+    public function show(Request $request, ActivitySchedule $activity): Response|RedirectResponse
     {
+        // a kiosk's QR code opened with the phone's camera: the kiosk is for all of its organizer's activities of the day
+        $code = (string) $request->query('code');
+        if ($kiosk = $activity->kioskOfCode($code)) {
+            $theirs = $activity->dayOfCode($code)->setRelation('activity', $activity)->forStudent($request->user(), now());
+            if ($theirs->activity->isNot($activity)) {
+                // (a kiosk that is not for theirs: only its page, with its own kiosks on the map)
+                return to_route('participant.activities.show', ['activity' => $theirs->activity, ...($theirs->servedBy($kiosk->id) ? ['scan' => 1, 'code' => $kiosk->codeFor($theirs)] : [])]);
+            }
+        }
+
         abort_unless($activity->isEligibleFor($request->user()) && ! $activity->isArchived(), 404);
 
         return Inertia::render('Participant/Activity', [
@@ -153,16 +164,25 @@ class ParticipantController extends Controller
         ]);
     }
 
-    /** The activity's kiosks on standby (running now) and where they are, for the student's map. */
+    /** The activity's kiosks on standby (running now) and where they are, for the student's map; and the one they have to Time Out at today. */
     public function kiosks(Request $request, ActivitySchedule $activity): JsonResponse
     {
         abort_unless($activity->isEligibleFor($request->user()) && ! $activity->isArchived(), 404);
 
         return response()->json([
-            'kiosks' => StandbyKioskResource::many($activity->kiosks()->get()
-                ->each->setRelation('activity', $activity)
-                ->filter(fn (Kiosk $kiosk) => $kiosk->status() === 'active' && $kiosk->location())
+            // (its organizer's: they are there on its days)
+            'kiosks' => StandbyKioskResource::many(($activity->isHeldToday() ? $activity->kiosks()->get() : collect())
+                ->filter(fn (Kiosk $kiosk) => $activity->placeDay()->servedBy($kiosk->id) && $kiosk->status() === 'active' && $kiosk->location())
                 ->values()),
+            // the kiosk of their Time In, until they Time Out (Attendance::otherKiosk)
+            'time_out_at' => Attendance::with('kiosk:id,kiosk_code')
+                ->where('activity_schedule_id', $activity->id)
+                ->where('user_id', $request->user()->id)
+                ->whereDate('attendance_date', today())
+                ->whereNotNull('check_in_time')
+                ->whereNull('check_out_time')
+                ->latest('check_in_time')
+                ->first()?->kiosk?->kiosk_code,
         ]);
     }
 }

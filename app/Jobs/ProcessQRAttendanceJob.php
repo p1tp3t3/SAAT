@@ -85,7 +85,8 @@ class ProcessQRAttendanceJob implements ShouldQueue
                         // a late Time In stays late
                         'status' => $attendance->attended() ? $attendance->status : 'present',
                         'remarks' => $scan['remarks'],
-                        'kiosk_out_id' => $scan['kiosk_id'] ?? null,
+                        // (the same kiosk; a Time In that was not at one gets this one)
+                        'kiosk_id' => $attendance->kiosk_id ?? $scan['kiosk_id'] ?? null,
                     ]);
                     if ($scan['face_photo']) {
                         $attendance->face_photo_out = $scan['face_photo'];

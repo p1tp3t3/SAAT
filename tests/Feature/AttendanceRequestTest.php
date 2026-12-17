@@ -7,6 +7,7 @@ use App\Models\AttendanceRequest;
 use App\Models\Kiosk;
 use App\Models\Program;
 use App\Models\User;
+use App\Services\EnrollmentService;
 use App\Support\KioskLink;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Http\UploadedFile;
@@ -31,8 +32,8 @@ beforeEach(function () {
         'start_date' => now()->addMinutes(5), 'end_date' => now()->addHours(2),
         'program_scope' => 'specific', 'program_ids' => [$this->program->id],
     ]);
-    $this->kiosk = $this->activity->kiosks()->create();
-    $this->submit = fn (array $data = []) => $this->postJson(KioskLink::submitUrl($this->kiosk), [
+    $this->kiosk = Kiosk::create(['organizer_id' => $this->organizer->id]);
+    $this->submit = fn (array $data = []) => $this->postJson(KioskLink::submitUrl($this->kiosk, $this->activity), [
         'client_id' => (string) Str::uuid(),
         'id_number' => $this->participant->id_number,
         'slot' => $this->activity->days()->first()->slot(),
@@ -88,13 +89,19 @@ it('counts what an offline kiosk sends later at the time it was submitted', func
     $this->actingAs($this->organizer)->postJson(route('admin.attendance-requests.approve', $request))->assertOk();
     $attendance = Attendance::sole();
     expect($attendance->status)->toBe('present')->and($attendance->check_in_time->timestamp)->toBe($submitted->timestamp)
-        ->and($attendance->kiosk_id)->toBe($this->kiosk->id)->and($attendance->kiosk_out_id)->toBeNull()
+        ->and($attendance->kiosk_id)->toBe($this->kiosk->id)
         ->and($attendance->face_photo)->toBe($request->face_photo)->and($attendance->agreed_at)->not->toBeNull();
 });
 
 it('records a Time Out by ID number after the Time In is approved', function () {
     ($this->submit)()->assertOk();
     $this->travel(3)->hours();
+    // the Time In still waits for the organizer: its kiosk counts already
+    $second = Kiosk::create(['organizer_id' => $this->organizer->id]);
+    $this->postJson(KioskLink::submitUrl($second, $this->activity), [
+        'client_id' => (string) Str::uuid(), 'id_number' => $this->participant->id_number, 'slot' => $this->activity->days()->first()->slot(), 'age_seconds' => 0,
+        'face_photo' => UploadedFile::fake()->image('attendance.jpg', 300, 400), 'agreed' => 1,
+    ])->assertStatus(422);
     ($this->submit)()->assertOk();
     [$in, $out] = AttendanceRequest::orderBy('id')->get()->all();
     expect($out->mode)->toBe('time-out');
@@ -103,6 +110,9 @@ it('records a Time Out by ID number after the Time In is approved', function () 
     $this->postJson(route('admin.attendance-requests.approve', $out))->assertStatus(422);
     expect($out->fresh()->status)->toBe('pending');
     $this->postJson(route('admin.attendance-requests.approve', $in))->assertOk();
+    $out->update(['kiosk_id' => $second->id]);
+    $this->postJson(route('admin.attendance-requests.approve', $out))->assertStatus(422);
+    $out->update(['kiosk_id' => $this->kiosk->id]);
     $this->postJson(route('admin.attendance-requests.approve', $out))->assertOk();
     expect(Attendance::sole()->check_out_time)->not->toBeNull();
     // reviewed once
@@ -149,7 +159,7 @@ it('runs each kiosk on one device until an organizer disconnects it', function (
 
     // opening the link takes nothing; starting it does
     $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->component('Shared/Attendance/KioskStart', false)->where('inUse', false));
-    $this->post(route('kiosk.start', [$this->activity, $this->kiosk]))->assertForbidden();
+    $this->post(route('kiosk.start', $this->kiosk))->assertForbidden();
     $token = $this->post(KioskLink::startUrl($this->kiosk))->assertRedirect()->getCookie($cookie)->getValue();
     $this->withCredentials();
 
@@ -166,43 +176,57 @@ it('runs each kiosk on one device until an organizer disconnects it', function (
 
     // a second kiosk, then the first one disconnected: its device stops, and another one can start it
     $this->actingAs($this->organizer);
-    $this->postJson(route('admin.activities.kiosks.store', $this->activity))->assertCreated()
+    $this->postJson(route('admin.kiosks.store'))->assertCreated()
         ->assertJsonPath('kiosk.name', fn (string $name) => preg_match('/^Kiosk K-[2-9A-HJ-NP-Z]{6}$/', $name) === 1 && $name !== $this->kiosk->name);
-    $this->getJson(route('admin.activities.kiosks.index', $this->activity))->assertJsonPath('kiosks.0.status', 'free')->assertJsonPath('kiosks.1.status', 'active')->assertJsonPath('kiosks.0.added_ago', fn (string $ago) => str_ends_with($ago, 'ago'));
-    $this->getJson(route('admin.activities.kiosks.index', $this->activity))->assertJsonMissingPath('kiosks.1.qr_code')->assertJsonPath('slot', $this->activity->placeDay()->slot());
-    $this->postJson(route('admin.activities.kiosks.disconnect', [$this->activity, $this->kiosk]))->assertOk();
+    $this->getJson(route('admin.activities.kiosks', $this->activity))->assertJsonPath('kiosks.0.status', 'active')->assertJsonPath('kiosks.1.status', 'free');
+    $this->get(route('admin.kiosks.index'))->assertOk()->assertInertia(fn (Assert $page) => $page->component('Shared/Kiosks/Index', false)
+        // the newest first
+        ->where('kiosks.0.status', 'free')->where('kiosks.1.status', 'active')->where('kiosks.0.added_ago', fn (string $ago) => str_ends_with($ago, 'ago'))
+        ->where('today', ['Orientation'])->missing('kiosks.1.qr_code'));
+    $this->getJson(route('admin.activities.kiosks', $this->activity))->assertJsonMissingPath('kiosks.0.qr_code')->assertJsonMissingPath('kiosks.0.url')->assertJsonPath('slot', $this->activity->placeDay()->slot());
+    $this->postJson(route('admin.kiosks.disconnect', $this->kiosk))->assertOk();
     $this->getJson(KioskLink::feedUrl($this->kiosk))->assertStatus(409);
-    $this->get($url)->assertInertia(fn (Assert $page) => $page->component('Shared/Attendance/KioskStart', false)->where('closed', false)->where('inUse', false));
+    $this->get($url)->assertInertia(fn (Assert $page) => $page->component('Shared/Attendance/KioskStart', false)->where('organizer', $this->organizer->name)->where('inUse', false));
     expect($this->kiosk->fresh()->start())->not->toBeNull();
 });
 
-it('gives each kiosk its own QR code, and records which one was scanned at Time In and Time Out', function () {
-    $second = $this->activity->kiosks()->create();
+it('gives each kiosk its own QR code, and takes the Time Out only at the kiosk of the Time In', function () {
+    $second = Kiosk::create(['organizer_id' => $this->organizer->id]);
     $day = $this->activity->days()->first();
     [$one, $two] = [$this->kiosk->codeFor($day), $second->codeFor($day)];
     expect(collect([$one, $two, $day->qr_code])->unique())->toHaveCount(3);
 
     // the kiosk shows its own
     $this->withCredentials()->withCookie($second->cookieName(), $second->start());
-    $this->get(KioskLink::url($second))->assertInertia(fn (Assert $page) => $page->where('activity.qr_code', $two)->where('activity.schedule.0.qr_code', $two));
+    $this->get(KioskLink::url($second))->assertInertia(fn (Assert $page) => $page->where('activities.0.qr_code', $two)->where('activities.0.schedule.0.qr_code', $two));
 
     $scan = fn (string $code) => $this->actingAs($this->participant)->post(route('activities.attendance.scan', $this->activity), [
         ...atCampus(), 'source' => 'qr', 'qr_code' => $code, 'agreed' => 1, 'face_photo' => UploadedFile::fake()->image('attendance.jpg', 300, 400),
     ], ['Accept' => 'application/json']);
-    $scan($one)->assertOk();
+    $standby = fn () => $this->actingAs($this->participant)->getJson(route('participant.activities.kiosks', $this->activity))->assertOk();
+    $standby()->assertJsonPath('time_out_at', null);
+    $scan($one)->assertOk()->assertJsonPath('kiosk', $this->kiosk->kiosk_code);
+    $standby()->assertJsonPath('time_out_at', $this->kiosk->kiosk_code);
     $this->travel(3)->hours();
-    // (the first one's code was used, the second one's was not)
-    $scan($two)->assertOk();
+    // not at another kiosk, nor with the day's own code; by ID number neither
+    $scan($two)->assertStatus(422)->assertJsonPath('message', "You timed in at kiosk {$this->kiosk->kiosk_code}. Scan the QR code of that same kiosk to Time Out.");
+    $scan($day->qr_code)->assertStatus(422);
+    $this->postJson(KioskLink::submitUrl($second, $this->activity), [
+        'client_id' => (string) Str::uuid(), 'id_number' => $this->participant->id_number, 'slot' => $day->slot(), 'age_seconds' => 0,
+        'face_photo' => UploadedFile::fake()->image('attendance.jpg', 300, 400), 'agreed' => 1,
+    ])->assertStatus(422)->assertJsonPath('message', "You timed in at kiosk {$this->kiosk->kiosk_code}. Time Out at that same kiosk.");
+    expect(Attendance::sole()->check_out_time)->toBeNull();
+    $scan($this->kiosk->fresh()->codeFor($day))->assertOk();
+    $standby()->assertJsonPath('time_out_at', null);
 
-    expect(Attendance::sole())->kiosk_id->toBe($this->kiosk->id)->kiosk_out_id->toBe($second->id);
+    expect(Attendance::sole())->kiosk_id->toBe($this->kiosk->id);
     // it has attendance: kept
-    $this->actingAs($this->organizer)->deleteJson(route('admin.activities.kiosks.destroy', [$this->activity, $second]))->assertStatus(422);
-    $this->getJson(route('admin.activities.attendance.updates', $this->activity))->assertJsonPath('attendances.0.kiosk', $this->kiosk->kiosk_code)->assertJsonPath('attendances.0.kiosk_out', $second->kiosk_code);
-    expect(Attendance::sole()->kioskLabel())->toBe("In: {$this->kiosk->kiosk_code} · Out: {$second->kiosk_code}");
+    $this->actingAs($this->organizer)->deleteJson(route('admin.kiosks.destroy', $this->kiosk))->assertStatus(422);
+    $this->getJson(route('admin.activities.attendance.updates', $this->activity))->assertJsonPath('attendances.0.kiosk', $this->kiosk->kiosk_code);
 
     // in the reports, the student's records and the PDFs
-    $this->get(route('admin.reports.attendance'))->assertOk()->assertInertia(fn (Assert $page) => $page->where('attendances', fn ($rows) => collect($rows['data'] ?? $rows)->contains(fn ($row) => $row['kiosk'] === $this->kiosk->kiosk_code && $row['kiosk_out'] === $second->kiosk_code)));
-    $this->get(route('admin.activities.analytics', $this->activity))->assertInertia(fn (Assert $page) => $page->where('attendances.0.kiosk_out', $second->kiosk_code));
+    $this->get(route('admin.reports.attendance'))->assertOk()->assertInertia(fn (Assert $page) => $page->where('attendances', fn ($rows) => collect($rows['data'] ?? $rows)->contains(fn ($row) => $row['kiosk'] === $this->kiosk->kiosk_code)));
+    $this->get(route('admin.activities.analytics', $this->activity))->assertInertia(fn (Assert $page) => $page->where('attendances.0.kiosk', $this->kiosk->kiosk_code));
     $this->get(route('students.profile', $this->participant))->assertInertia(fn (Assert $page) => $page->where('attendanceLog.0.kiosk', $this->kiosk->kiosk_code));
     $this->get(route('reports.activity.pdf', $this->activity))->assertOk();
 });
@@ -211,7 +235,7 @@ it('gives the kiosk a new QR code after each submit, without stopping the studen
     Event::fake([KioskScanEvent::class]);
     $day = $this->activity->days()->first();
     $this->withCredentials()->withCookie($this->kiosk->cookieName(), $this->kiosk->start());
-    $shown = fn () => $this->getJson(KioskLink::feedUrl($this->kiosk))->assertOk()->json('codes')[$day->slot()];
+    $shown = fn () => $this->getJson(KioskLink::feedUrl($this->kiosk))->assertOk()->json('codes')[$this->activity->getRouteKey()][$day->slot()];
     [$second, $third, $fourth] = User::factory()->count(3)->participant()->inProgram($this->program)->create(['already_updated_profile' => true, 'already_updated_password' => true])->all();
     $scan = fn (User $student, string $code, bool $check = false) => $this->actingAs($student)->post(route('activities.attendance.scan', $this->activity), [
         ...atCampus(), 'source' => 'qr', 'qr_code' => $code, 'preflight' => $check ? 1 : 0, 'agreed' => 1, 'face_photo' => UploadedFile::fake()->image('attendance.jpg', 300, 400),
@@ -239,39 +263,160 @@ it('gives the kiosk a new QR code after each submit, without stopping the studen
     expect(Attendance::where('kiosk_id', $this->kiosk->id)->count())->toBe(3);
 });
 
-it('lets a program head run the kiosks of their own activities, and only those', function () {
+it('lets each organizer and program head manage their own kiosks only', function () {
     $head = User::factory()->programHead()->create(['already_updated_profile' => true, 'already_updated_password' => true]);
+    $this->actingAs($this->participant)->get(route('admin.kiosks.index'))->assertForbidden();
     $this->actingAs($head);
 
-    // someone else's activity
-    $this->getJson(route('admin.activities.kiosks.index', $this->activity))->assertForbidden();
-    $this->postJson(route('admin.activities.kiosks.store', $this->activity))->assertForbidden();
-    $this->postJson(route('admin.activities.kiosks.disconnect', [$this->activity, $this->kiosk]))->assertForbidden();
-    $this->deleteJson(route('admin.activities.kiosks.destroy', [$this->activity, $this->kiosk]))->assertForbidden();
+    // someone else's
+    $this->get(route('admin.kiosks.index'))->assertInertia(fn (Assert $page) => $page->has('kiosks', 0)->where('today', []));
+    $this->postJson(route('admin.kiosks.disconnect', $this->kiosk))->assertForbidden();
+    $this->deleteJson(route('admin.kiosks.destroy', $this->kiosk))->assertForbidden();
+    $this->getJson(route('admin.activities.kiosks', $this->activity))->assertForbidden();
 
     // their own
-    $this->activity->series->update(['organizer_id' => $head->id]);
-    $this->get(route('admin.activities.show', $this->activity))->assertOk();
-    $this->postJson(route('admin.activities.kiosks.store', $this->activity))->assertCreated();
-    $this->getJson(route('admin.activities.kiosks.index', $this->activity))->assertOk()->assertJsonCount(2, 'kiosks');
-    $this->kiosk->start();
-    $this->postJson(route('admin.activities.kiosks.disconnect', [$this->activity, $this->kiosk]))->assertOk();
-    $this->deleteJson(route('admin.activities.kiosks.destroy', [$this->activity, $this->kiosk]))->assertOk();
-    expect($this->activity->kiosks()->count())->toBe(1);
+    $this->postJson(route('admin.kiosks.store'))->assertCreated();
+    $own = Kiosk::where('organizer_id', $head->id)->sole();
+    $own->start();
+    $this->postJson(route('admin.kiosks.disconnect', $own))->assertOk();
+    $this->deleteJson(route('admin.kiosks.destroy', $own))->assertOk();
+    expect(Kiosk::pluck('id')->all())->toBe([$this->kiosk->id]);
+});
+
+it('uses an organizer\'s kiosk at all of their activities, and at no one else\'s', function () {
+    $day = ['start_date' => now()->addMinutes(10), 'end_date' => now()->addHours(3), 'status' => 'active', 'program_scope' => 'specific', 'program_ids' => [$this->program->id]];
+    $second = makeActivity(['title' => 'Workshop', 'organizer_id' => $this->organizer->id, 'qr_code' => 'workshop', ...$day]);
+    $later = makeActivity(['title' => 'Next Month', 'organizer_id' => $this->organizer->id, 'qr_code' => 'later', ...$day, 'start_date' => now()->addMonth(), 'end_date' => now()->addMonth()->addHour(), 'status' => 'pending']);
+    $others = makeActivity(['title' => 'Not Theirs', 'organizer_id' => User::where('email', 'admin@campustrack.test')->value('id'), 'qr_code' => 'others', ...$day]);
+
+    // the same kiosk and link: both of today's, not those far ahead or of another organizer
+    $this->withCredentials()->withCookie($this->kiosk->cookieName(), $this->kiosk->start());
+    $this->get(KioskLink::url($this->kiosk))->assertInertia(fn (Assert $page) => $page->component('Shared/Attendance/Kiosk', false)
+        ->where('activities', fn ($activities) => collect($activities)->pluck('title')->all() === ['Orientation', 'Workshop']));
+
+    // an activity has its own code at the kiosk, also after the codes were replaced
+    $scan = fn ($activity, string $code) => $this->actingAs($this->participant)->post(route('activities.attendance.scan', $activity), [
+        ...atCampus(), 'source' => 'qr', 'qr_code' => $code, 'agreed' => 1, 'face_photo' => UploadedFile::fake()->image('attendance.jpg', 300, 400),
+    ], ['Accept' => 'application/json']);
+    [$one, $two] = [$this->kiosk->codeFor($this->activity->days()->first()), $this->kiosk->codeFor($second->days()->first())];
+    $scan($second, $one)->assertStatus(422);
+    $scan($this->activity, $one)->assertOk();
+    $feed = $this->getJson(KioskLink::feedUrl($this->kiosk))->assertOk()->assertJsonPath('attendances.0.activity_id', $this->activity->getRouteKey());
+    expect($feed->json('codes')[$second->getRouteKey()][$second->days()->first()->slot()])->not->toBe($two);
+    $scan($second, $one)->assertStatus(422);
+    $scan($second, $two)->assertOk();
+    expect(Attendance::pluck('kiosk_id')->unique()->all())->toBe([$this->kiosk->id]);
+
+    // and it is not a kiosk of someone else's activity
+    $scan($others, $this->kiosk->codeFor($others->days()->first()))->assertStatus(422);
+    // on the map only on the days of the activity
+    $this->kiosk->fresh()->update(['latitude' => 6.92, 'longitude' => 122.07]);
+    $this->actingAs($this->organizer)->getJson(route('admin.activities.kiosks', $second))->assertJsonPath('kiosks.0.location.lat', 6.92);
+    $this->getJson(route('admin.activities.kiosks', $later))->assertJsonPath('kiosks.0.location', null);
+});
+
+it('finds each student\'s own activity when several are on at the same time, at any kiosk', function () {
+    $day = ['organizer_id' => $this->organizer->id, 'start_date' => now()->addMinutes(5), 'end_date' => now()->addHours(2), 'status' => 'active', 'program_scope' => 'specific', 'program_ids' => [$this->program->id]];
+    $this->activity->delete();
+    $events = collect(['First' => [1], 'Middle' => [2, 3], 'Fourth' => [4]])
+        ->map(fn (array $levels, string $title) => makeActivity(['title' => $title, 'year_levels' => $levels, 'qr_code' => $title, ...$day]));
+    $student = function (int $level) {
+        $user = User::factory()->participant()->inProgram($this->program)->create(['already_updated_profile' => true, 'already_updated_password' => true]);
+        app(EnrollmentService::class)->enrollCurrent($user, $this->program->id, $level);
+
+        return $user->fresh();
+    };
+    // every kiosk shows the event of the 1st Year
+    $shown = $events['First'];
+    $code = fn () => $this->kiosk->fresh()->codeFor($shown->days()->first());
+    $scan = fn (User $user, string $code, bool $check = false) => $this->actingAs($user)->post(route('activities.attendance.scan', $shown), [
+        ...atCampus(), 'source' => 'qr', 'qr_code' => $code, 'preflight' => $check ? 1 : 0, 'agreed' => 1, 'face_photo' => UploadedFile::fake()->image('attendance.jpg', 300, 400),
+    ], ['Accept' => 'application/json']);
+
+    [$first, $third, $fourth] = [$student(1), $student(3), $student(4)];
+    $scan($first, $code())->assertOk()->assertJsonPath('activity', 'First');
+    $used = $code();
+    $scan($third, $used, true)->assertOk()->assertJsonPath('activity.title', 'Middle');
+    // the code changed between the check and the photo
+    $this->kiosk->fresh()->renewCodes();
+    $this->travel(2)->minutes();
+    $scan($third, $used)->assertOk()->assertJsonPath('activity', 'Middle')->assertJsonPath('kiosk', $this->kiosk->kiosk_code);
+    // opened with the phone's camera
+    $this->actingAs($fourth)->get(route('participant.activities.show', ['activity' => $shown, 'scan' => 1, 'code' => $code()]))
+        ->assertRedirect(route('participant.activities.show', ['activity' => $events['Fourth'], 'scan' => 1, 'code' => $this->kiosk->fresh()->codeFor($events['Fourth']->days()->first())]));
+    // by ID number
+    $this->postJson(KioskLink::submitUrl($this->kiosk, $shown), [
+        'client_id' => (string) Str::uuid(), 'id_number' => $fourth->id_number, 'slot' => $shown->days()->first()->slot(), 'age_seconds' => 0,
+        'face_photo' => UploadedFile::fake()->image('attendance.jpg', 300, 400), 'agreed' => 1,
+    ])->assertOk()->assertJsonPath('message', fn (string $message) => str_contains($message, 'for Fourth'));
+    expect(AttendanceRequest::sole()->activity_schedule_id)->toBe($events['Fourth']->id)
+        ->and(Attendance::where('user_id', $third->id)->sole()->activity_schedule_id)->toBe($events['Middle']->id);
+
+    // a student of none of them, and the day's own code: as before
+    $other = User::factory()->participant()->inProgram(Program::where('abbreviation', '!=', 'BSIT')->first())->create(['already_updated_profile' => true, 'already_updated_password' => true]);
+    $scan($other, $code())->assertForbidden();
+    $scan($fourth, 'First')->assertForbidden();
+
+    // the Time Out too, while the kiosk still shows the 1st Year's
+    $this->travel(3)->hours();
+    $scan($third, $code())->assertOk()->assertJsonPath('mode', 'time-out')->assertJsonPath('activity', 'Middle');
+});
+
+it('takes a day\'s attendance only at the kiosks assigned to it, when there are', function () {
+    $second = Kiosk::create(['organizer_id' => $this->organizer->id]);
+    $others = Kiosk::create(['organizer_id' => User::where('email', 'admin@campustrack.test')->value('id')]);
+    $form = fn (array $kiosks) => [
+        'schedule_title' => 'Batch 1', 'program_scope' => 'specific', 'program_ids' => [$this->program->id], 'year_levels' => [1], ...campusPin(), 'kiosk_ids' => $kiosks,
+        'schedule' => [['date' => today()->format('Y-m-d'), 'start_time' => '10:05', 'end_time' => '12:00']],
+    ];
+    $update = fn (array $data) => $this->actingAs($this->organizer)->putJson(route('admin.activities.update', $this->activity), $data);
+
+    $this->actingAs($this->organizer)->get(route('admin.activities.edit', $this->activity))
+        ->assertInertia(fn (Assert $page) => $page->where('kiosks', [['id' => $this->kiosk->id, 'code' => $this->kiosk->kiosk_code], ['id' => $second->id, 'code' => $second->kiosk_code]])->where('activity.kiosk_ids', []));
+    $update($form([$others->id]))->assertJsonValidationErrors('kiosk_ids.0');
+    $update($form([$this->kiosk->id]))->assertOk();
+    // left out: as they were
+    $update(collect($form([]))->except('kiosk_ids')->all())->assertOk();
+    $day = $this->activity->fresh()->days()->first();
+    expect($day->kiosks->modelKeys())->toBe([$this->kiosk->id]);
+
+    // the other kiosk has another event at the same time
+    $workshop = makeActivity(['title' => 'Workshop', 'organizer_id' => $this->organizer->id, 'qr_code' => 'workshop', 'start_date' => now()->addMinutes(5), 'end_date' => now()->addHours(2), 'status' => 'active',
+        'program_scope' => 'specific', 'program_ids' => [$this->program->id], 'year_levels' => [2]]);
+    $workshop->days()->first()->kiosks()->sync([$second->id]);
+    expect($this->kiosk->fresh()->today())->toBe(['Orientation'])->and($second->fresh()->today())->toBe(['Workshop']);
+
+    // a student of the first one there is told where to go; by ID number too
+    app(EnrollmentService::class)->enrollCurrent($this->participant, $this->program->id, 1);
+    $scan = fn ($activity, Kiosk $kiosk) => $this->actingAs($this->participant->fresh())->post(route('activities.attendance.scan', $activity), [
+        ...atCampus(), 'source' => 'qr', 'qr_code' => $kiosk->fresh()->codeFor($activity->fresh()->days()->first()), 'agreed' => 1, 'face_photo' => UploadedFile::fake()->image('attendance.jpg', 300, 400),
+    ], ['Accept' => 'application/json']);
+    $told = "This kiosk is not for Orientation. Go to kiosk {$this->kiosk->kiosk_code}.";
+    $scan($workshop, $second)->assertStatus(422)->assertJsonPath('message', $told);
+    $this->postJson(KioskLink::submitUrl($second, $workshop), [
+        'client_id' => (string) Str::uuid(), 'id_number' => $this->participant->id_number, 'slot' => $workshop->days()->first()->slot(), 'age_seconds' => 0,
+        'face_photo' => UploadedFile::fake()->image('attendance.jpg', 300, 400), 'agreed' => 1,
+    ])->assertStatus(422)->assertJsonPath('message', $told);
+    $scan($this->activity, $second)->assertStatus(422);
+    $scan($this->activity, $this->kiosk)->assertOk()->assertJsonPath('kiosk', $this->kiosk->kiosk_code);
+
+    // none: all of them again
+    $update([...$form([]), 'kiosk_ids' => null])->assertOk();
+    expect($this->activity->fresh()->days()->first()->kiosks)->toBeEmpty();
 });
 
 it('keeps where a running kiosk is, for the organizers and the students it is open to', function () {
     $url = KioskLink::locationUrl($this->kiosk);
     $place = ['latitude' => 6.9215, 'longitude' => 122.0791, 'accuracy' => 12.5];
-    $staff = route('admin.activities.kiosks.index', $this->activity);
+    $staff = route('admin.activities.kiosks', $this->activity);
     $student = route('participant.activities.kiosks', $this->activity);
 
     // each kiosk of an activity has its own pin color
-    expect($this->kiosk->color)->toBe(Kiosk::COLORS[0])->and($this->activity->kiosks()->create()->color)->toBe(Kiosk::COLORS[1]);
-    $this->activity->kiosks()->reorder('id', 'desc')->first()->delete();
+    expect($this->kiosk->color)->toBe(Kiosk::COLORS[0])->and(Kiosk::create(['organizer_id' => $this->organizer->id])->color)->toBe(Kiosk::COLORS[1]);
+    Kiosk::latest('id')->first()->delete();
 
     // only the device it runs on, by the signed link
-    $this->postJson(route('kiosk.location', [$this->activity, $this->kiosk]), $place)->assertForbidden();
+    $this->postJson(route('kiosk.location', $this->kiosk), $place)->assertForbidden();
     $this->postJson($url, $place)->assertStatus(409);
     $this->withCredentials()->withCookie($this->kiosk->cookieName(), $this->kiosk->start());
     $this->postJson($url, ['latitude' => 100, 'longitude' => 1])->assertStatus(422);
@@ -289,4 +434,39 @@ it('keeps where a running kiosk is, for the organizers and the students it is op
     $this->getJson($student)->assertJsonCount(0, 'kiosks');
     $this->kiosk->fresh()->disconnect();
     $this->actingAs($this->organizer)->getJson($staff)->assertJsonPath('kiosks.0.location', null);
+});
+
+it('opens the administrators\' kiosks to the activity organizers, to check the attendance there', function () {
+    $admin = User::where('email', 'admin@campustrack.test')->firstOrFail();
+    $theirs = Kiosk::create(['organizer_id' => $admin->id]);
+    $other = User::whereHas('roles', fn ($roles) => $roles->where('name', 'Program Head'))->firstOrFail();
+    $programHeads = Kiosk::create(['organizer_id' => $other->id]);
+    $theirs->start();
+
+    $this->actingAs($this->organizer)->get(route('admin.kiosks.index'))->assertInertia(fn (Assert $page) => $page
+        ->has('kiosks', 2)->where('kiosks.0.id', $theirs->id)->where('kiosks.0.own', false)->where('kiosks.1.own', true)
+        ->where('kiosks.0.url', KioskLink::url($theirs)));
+    $this->postJson(route('admin.kiosks.disconnect', $theirs))->assertOk();
+    $this->deleteJson(route('admin.kiosks.destroy', $theirs))->assertForbidden();
+    $this->postJson(route('admin.kiosks.disconnect', $programHeads))->assertForbidden();
+
+    // not the other way: a program head sees their own only
+    $this->actingAs($other)->get(route('admin.kiosks.index'))->assertInertia(fn (Assert $page) => $page->has('kiosks', 1)->where('kiosks.0.id', $programHeads->id));
+});
+
+it('shows a kiosk\'s attendance log, by activity', function () {
+    $older = makeActivity(['title' => 'Assembly', 'organizer_id' => $this->organizer->id, 'status' => 'completed', 'start_date' => now()->subDays(3), 'end_date' => now()->subDays(3)->addHours(2)]);
+    Attendance::create(['activity_schedule_id' => $older->id, 'user_id' => $this->participant->id, 'attendance_date' => now()->subDays(3)->toDateString(), 'check_in_time' => now()->subDays(3), 'status' => 'present', 'kiosk_id' => $this->kiosk->id]);
+    $log = fn (array $query = []) => $this->getJson(route('admin.kiosks.attendance', [$this->kiosk, ...$query]));
+
+    // today's first, then the one chosen in the dropdown
+    $this->actingAs($this->organizer);
+    $log()->assertOk()->assertJsonPath('activity', $this->activity->getRouteKey())->assertJsonCount(2, 'activities')->assertJsonPath('activities.1.title', 'Assembly')->assertJsonCount(0, 'logs');
+    $log(['activity' => $older->getRouteKey()])->assertJsonPath('activity', $older->getRouteKey())->assertJsonPath('logs.0.name', $this->participant->name)->assertJsonPath('logs.0.kiosk', $this->kiosk->kiosk_code);
+
+    // administrators see no attendance; others' kiosks neither
+    $this->actingAs(User::where('email', 'admin@campustrack.test')->firstOrFail());
+    $log()->assertForbidden();
+    $this->actingAs(User::whereHas('roles', fn ($roles) => $roles->where('name', 'Program Head'))->firstOrFail());
+    $log()->assertForbidden();
 });

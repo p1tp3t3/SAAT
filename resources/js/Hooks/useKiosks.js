@@ -4,16 +4,16 @@ import { useCallback, useEffect, useState } from 'react';
 const POLL = 5000;
 
 /**
- * An activity's kiosks, live (staff): their status and where they are.
- * Returns { kiosks: null until loaded, over: its activity is over, slot: the day they are for, refresh }.
+ * The kiosks of an activity's organizer, live (staff): their status and, on its days, where they are.
+ * Returns { kiosks: null until loaded, slot: the day they are for }.
  */
 export default function useKiosks(activityId) {
-    const [state, setState] = useState({ kiosks: null, over: false, slot: null });
+    const [state, setState] = useState({ kiosks: null, slot: null });
 
     const refresh = useCallback(
         () =>
             attendanceService.fetchKiosks(activityId).then(
-                (data) => setState({ kiosks: data.kiosks, over: data.closed, slot: data.slot }),
+                (data) => setState({ kiosks: data.kiosks, slot: data.slot }),
                 // (what is shown stays; nothing yet: as without kiosks)
                 () => setState((current) => ({ ...current, kiosks: current.kiosks ?? [] })),
             ),
@@ -26,5 +26,5 @@ export default function useKiosks(activityId) {
         return () => clearInterval(timer);
     }, [refresh]);
 
-    return { ...state, refresh };
+    return state;
 }

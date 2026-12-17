@@ -3,15 +3,17 @@
 namespace App\Models;
 
 use App\Events\KioskScanEvent;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * An attendance kiosk of an activity ("Kiosk K-7QX4MB", by its kiosk code), with its own link (App\Support\KioskLink) and its own QR code for each day, so
+ * An attendance kiosk of an organizer ("Kiosk K-7QX4MB", by its kiosk code), used at all of their activities: it shows the one that is on. It has its own link (App\Support\KioskLink) and its own QR code for each day, so
  * an attendance says which kiosk it was taken at. It runs on one device: the one that started it keeps it, also while
  * it is offline, until an organizer disconnects it. Its QR code changes after each student who submits with it.
  */
@@ -25,14 +27,20 @@ class Kiosk extends Model
 
     private const SCANNED_MINUTES = 10;
 
+    /** How many days ahead it knows its organizer's activities. */
+    private const DAYS_AHEAD = 7;
+
     private const CODE_CHARACTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
     /** The colors of the pins (not the blue of the activity's own pin), in the order they are given. */
     public const COLORS = ['#9333ea', '#ea580c', '#0d9488', '#db2777', '#ca8a04', '#7c2d12', '#16a34a', '#dc2626', '#4b5563', '#65a30d'];
 
+    /** @var Collection<int, ActivitySchedule>|null */
+    private ?Collection $activities = null;
+
     protected $attributes = ['qr_version' => 0, 'qr_used' => false];
 
-    protected $fillable = ['activity_schedule_id', 'qr_version', 'qr_used', 'device_hash', 'last_seen_at', 'latitude', 'longitude', 'accuracy', 'located_at'];
+    protected $fillable = ['organizer_id', 'qr_version', 'qr_used', 'device_hash', 'last_seen_at', 'latitude', 'longitude', 'accuracy', 'located_at'];
 
     protected $hidden = ['device_hash'];
 
@@ -43,7 +51,7 @@ class Kiosk extends Model
     {
         static::creating(function (self $kiosk) {
             $kiosk->kiosk_code ??= self::newKioskCode();
-            $kiosk->color ??= self::newColor($kiosk->activity_schedule_id);
+            $kiosk->color ??= self::newColor($kiosk->organizer_id);
         });
     }
 
@@ -57,17 +65,61 @@ class Kiosk extends Model
         return $code;
     }
 
-    /** The color for a new kiosk of this activity: the first one its other kiosks use least. */
-    public static function newColor(int $activityId): string
+    /** The color for a new kiosk of this organizer: the first one their other kiosks use least. */
+    public static function newColor(int $organizerId): string
     {
-        $used = static::query()->where('activity_schedule_id', $activityId)->pluck('color')->countBy(fn (?string $color) => (string) $color);
+        $used = static::query()->where('organizer_id', $organizerId)->pluck('color')->countBy(fn (?string $color) => (string) $color);
 
         return collect(self::COLORS)->sortBy(fn (string $color) => $used->get($color, 0))->first();
     }
 
-    public function activity(): BelongsTo
+    /** The titles of the activities it takes attendance for today. */
+    public function today(): array
     {
-        return $this->belongsTo(ActivitySchedule::class, 'activity_schedule_id');
+        return $this->activities()
+            ->filter(fn (ActivitySchedule $activity) => $activity->days()->contains(fn (ActivityDay $day) => $day->date->isToday() && $day->status !== 'cancelled' && $day->servedBy($this->id)))
+            ->pluck('title')->values()->all();
+    }
+
+    /** The kiosks a user can open in Kiosk Management: their own, and for activity organizers also the administrators' (to check the attendance there). */
+    public function scopeOpenTo(Builder $query, User $user): Builder
+    {
+        return $query->where(fn (Builder $kiosks) => $kiosks->where('organizer_id', $user->id)
+            ->when($user->hasRole('Activity Organizer'), fn (Builder $kiosks) => $kiosks->orWhereHas('organizer.roles', fn (Builder $roles) => $roles->where('name', 'Administrator'))));
+    }
+
+    /** Whose it is (users: an activity organizer, a program head or an administrator). */
+    public function organizer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'organizer_id');
+    }
+
+    /**
+     * The activities it takes attendance for: its organizer's (those with a day it is assigned to, ActivityDay::servedBy), from today to a week ahead (so it goes on with the next day's when
+     * it is offline), the first to start first. Read once.
+     *
+     * @return Collection<int, ActivitySchedule>
+     */
+    public function activities(): Collection
+    {
+        return $this->activities ??= self::activitiesOf($this->organizer_id)
+            ->filter(fn (ActivitySchedule $activity) => $activity->days()->contains(fn (ActivityDay $day) => $day->servedBy($this->id) && $day->closesAt()->gte(now())))
+            ->values();
+    }
+
+    /** @return Collection<int, ActivitySchedule> */
+    public static function activitiesOf(int $organizerId): Collection
+    {
+        return ActivitySchedule::query()
+            ->notArchived()
+            ->organizedBy($organizerId)
+            ->whereHas('activityDays', fn ($days) => $days->where('status', '!=', 'cancelled')
+                ->whereDate('date', '>=', today()->subDay())
+                ->whereDate('date', '<=', today()->addDays(self::DAYS_AHEAD)))
+            ->orderByStart()
+            ->get()
+            ->reject(fn (ActivitySchedule $activity) => $activity->attendanceOver())
+            ->values();
     }
 
     protected function name(): Attribute
@@ -83,19 +135,27 @@ class Kiosk extends Model
             : null;
     }
 
-    /** Its QR codes now, by the day's slot. */
+    /** Its QR codes now: by activity (its route key), then by the day's slot. */
     public function codes(): array
     {
-        return $this->activity->days()->mapWithKeys(fn (ActivityDay $day) => [$day->slot() => $this->codeFor($day)])->all();
+        return $this->activities()->mapWithKeys(fn (ActivitySchedule $activity) => [
+            $activity->getRouteKey() => $activity->days()->filter(fn (ActivityDay $day) => $day->servedBy($this->id))->mapWithKeys(fn (ActivityDay $day) => [$day->slot() => $this->codeFor($day)])->all(),
+        ])->all();
     }
 
     /** A student scanned this code and goes on to take their photo: it still works for them when it changes meanwhile. */
     public function keepCodeFor(User $user, string $code, ActivityDay $day): void
     {
-        Cache::put(self::codeKey($code, $user->id), ['kiosk' => $this->id, 'slot' => $day->slot()], now()->addMinutes(self::SCANNED_MINUTES));
+        Cache::put(self::codeKey($code, $user->id), $this->codeOf($day), now()->addMinutes(self::SCANNED_MINUTES));
     }
 
-    /** The kiosk and the day of a code that was replaced but still works (for this user), or null. */
+    /** What a code of it is for (replacedCode). */
+    private function codeOf(ActivityDay $day): array
+    {
+        return ['kiosk' => $this->id, 'activity' => (int) $day->activity_schedule_id, 'slot' => $day->slot()];
+    }
+
+    /** The kiosk, the activity and the day of a code that was replaced but still works (for this user), or null. */
     public static function replacedCode(string $code, ?int $userId): ?array
     {
         return Cache::get(self::codeKey($code)) ?? ($userId ? Cache::get(self::codeKey($code, $userId)) : null);
@@ -131,9 +191,9 @@ class Kiosk extends Model
             return;
         }
 
-        foreach ($this->activity->days() as $day) {
+        foreach ($this->activities()->flatMap(fn (ActivitySchedule $activity) => $activity->days()) as $day) {
             if ($code = $this->codeFor($day)) {
-                Cache::put(self::codeKey($code), ['kiosk' => $this->id, 'slot' => $day->slot()], self::REPLACED_SECONDS);
+                Cache::put(self::codeKey($code), $this->codeOf($day), self::REPLACED_SECONDS);
             }
         }
         $this->update(['qr_version' => $this->qr_version + 1, 'qr_used' => false]);
@@ -156,15 +216,10 @@ class Kiosk extends Model
         ];
     }
 
-    /** "completed", "cancelled" or "archived" (its activity is over: kept as it is), "active" (running), "offline" (on a device that has not been heard from), "free" (no device). */
+    /** "active" (running), "offline" (on a device that has not been heard from), "free" (no device). */
     public function status(): string
     {
         return match (true) {
-            $this->activity->kiosksClosed() => match (true) {
-                $this->activity->status === 'cancelled' => 'cancelled',
-                $this->activity->isArchived() && $this->activity->status !== 'completed' => 'archived',
-                default => 'completed',
-            },
             $this->device_hash === null => 'free',
             (bool) $this->last_seen_at?->gte(now()->subSeconds(self::ACTIVE_SECONDS)) => 'active',
             default => 'offline',
@@ -203,7 +258,7 @@ class Kiosk extends Model
     /** Attendance was taken at it (recorded or requested): it is kept, so the records still say where. */
     public function hasRecords(): bool
     {
-        return Attendance::where('kiosk_id', $this->id)->orWhere('kiosk_out_id', $this->id)->exists()
+        return Attendance::where('kiosk_id', $this->id)->exists()
             || AttendanceRequest::where('kiosk_id', $this->id)->exists();
     }
 }

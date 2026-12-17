@@ -16,11 +16,11 @@ use App\Http\Controllers\Modules\DashboardController;
 use App\Http\Controllers\Modules\Participant\ParticipantController;
 use App\Http\Controllers\Modules\ProgramHead\ProgramHeadController;
 use App\Http\Controllers\Modules\Shared\ActivityController;
-use App\Http\Controllers\Modules\Shared\ActivityKioskController;
 use App\Http\Controllers\Modules\Shared\ActivitySeriesController;
 use App\Http\Controllers\Modules\Shared\AttendanceController;
 use App\Http\Controllers\Modules\Shared\AttendanceRequestController;
 use App\Http\Controllers\Modules\Shared\KioskController;
+use App\Http\Controllers\Modules\Shared\KioskManagementController;
 use App\Http\Controllers\Modules\Shared\NotificationController;
 use App\Http\Controllers\Modules\Shared\Report\AnalyticsController;
 use App\Http\Controllers\Modules\Shared\Report\RecordReportController;
@@ -42,18 +42,18 @@ Route::prefix('maintenance')->group(function () {
 });
 
 // The attendance kiosk: a screen at the venue, without signing in, by its signed link only (App\Support\KioskLink:
-// staff get it from "Kiosks" on the activity page; it cannot be guessed, and the kiosk closes with its activity)
-Route::middleware('signed')->prefix('kiosk/{activity}')->name('kiosk.')->group(function () {
-    // one of the activity's kiosks: its screen, starting it on a device, its feed
-    Route::prefix('terminals/{kiosk}')->group(function () {
+// its organizer gets it from Kiosk Management; it cannot be guessed)
+Route::middleware('signed')->prefix('kiosk')->name('kiosk.')->group(function () {
+    // a kiosk: its screen, starting it on a device, its feed
+    Route::prefix('terminals/{kiosk}')->whereNumber('kiosk')->group(function () {
         Route::get('/', [KioskController::class, 'show'])->name('show');
         Route::post('/', [KioskController::class, 'start'])->name('start');
         Route::get('feed', [KioskController::class, 'feed'])->middleware('throttle:live-feeds')->name('feed');
         Route::post('location', [KioskController::class, 'locate'])->name('location');
     });
-    Route::get('photos/{attendance}/{type?}', [KioskController::class, 'photo'])->whereIn('type', ['in', 'out'])->name('photo');
+    Route::get('{activity}/photos/{attendance}/{type?}', [KioskController::class, 'photo'])->whereIn('type', ['in', 'out'])->name('photo');
     // a student without internet on their phone: their ID number and photo, for an organizer to approve
-    Route::post('attendance', [KioskController::class, 'submit'])->name('submit');
+    Route::post('{activity}/attendance', [KioskController::class, 'submit'])->name('submit');
 });
 
 // one's own profile picture (API): students on My Profile, and every new account on the account setup page
@@ -157,17 +157,21 @@ Route::middleware(['auth', 'verified'])->prefix('admin')->name('admin.')->group(
             Route::post('complete', [ActivityController::class, 'complete'])->name('complete');
             Route::post('cancel', [ActivityController::class, 'cancel'])->name('cancel');
 
-            // its kiosks, each with its signed link (KioskLink)
-            Route::prefix('kiosks')->name('kiosks.')->group(function () {
-                Route::get('/', [ActivityKioskController::class, 'index'])->name('index');
-                Route::post('/', [ActivityKioskController::class, 'store'])->name('store');
-                Route::post('{kiosk}/disconnect', [ActivityKioskController::class, 'disconnect'])->name('disconnect');
-                Route::delete('{kiosk}', [ActivityKioskController::class, 'destroy'])->name('destroy');
-            });
+            // its organizer's kiosks, for its map and attendance log (Kiosk Management: below)
+            Route::get('kiosks', [KioskManagementController::class, 'activity'])->name('kiosks');
             Route::get('attendance/updates', [AttendanceController::class, 'updates'])->middleware('throttle:live-feeds')->name('attendance.updates');
             Route::get('attendance/{attendance}/photo/{type?}', [AttendanceController::class, 'photo'])->name('attendance.photo');
             Route::get('analytics', [AnalyticsController::class, 'activity'])->name('analytics');
         });
+    });
+
+    // Kiosk Management: one's own kiosks, used at all of one's activities (who can create activities)
+    Route::middleware('can:viewOrganizerAccess')->prefix('kiosks')->name('kiosks.')->group(function () {
+        Route::get('/', [KioskManagementController::class, 'index'])->name('index');
+        Route::post('/', [KioskManagementController::class, 'store'])->name('store');
+        Route::get('{kiosk}/attendance', [KioskManagementController::class, 'attendance'])->whereNumber('kiosk')->name('attendance');
+        Route::post('{kiosk}/disconnect', [KioskManagementController::class, 'disconnect'])->whereNumber('kiosk')->name('disconnect');
+        Route::delete('{kiosk}', [KioskManagementController::class, 'destroy'])->whereNumber('kiosk')->name('destroy');
     });
 
     // the attendance sent at the kiosk by ID number: approved, or rejected with a reason (organizers; the controller checks)

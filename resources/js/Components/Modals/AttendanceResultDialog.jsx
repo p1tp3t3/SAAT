@@ -27,6 +27,7 @@ export default function AttendanceResultDialog({ result, doneHref }) {
                 <Typography sx={{ fontWeight: 700 }} variant="h6">
                     {isOut ? 'TIME OUT SUCCESSFUL' : 'TIME IN SUCCESSFUL'}
                 </Typography>
+                {result?.activity && <Typography sx={{ color: 'text.secondary' }}>{result.activity}</Typography>}
 
                 <Box sx={{ mt: 2.5, p: 2, borderRadius: '5px', bgcolor: 'action.hover', textAlign: 'left' }}>
                     <Stack spacing={0.75}>
@@ -43,6 +44,11 @@ export default function AttendanceResultDialog({ result, doneHref }) {
                                 </Typography>
                             </>
                         )}
+                        {result?.kiosk && (
+                            <Typography sx={{ color: 'text.secondary' }} variant="body2">
+                                <strong>Kiosk:</strong> {result.kiosk}
+                            </Typography>
+                        )}
                         <Typography sx={{ color: 'text.secondary' }} variant="body2">
                             <strong>Distance from Venue:</strong> {meters(result?.distance)}
                         </Typography>
@@ -51,6 +57,12 @@ export default function AttendanceResultDialog({ result, doneHref }) {
                         </Typography>
                     </Stack>
                 </Box>
+
+                {!isOut && result?.kiosk && (
+                    <Typography variant="body2" sx={{ mt: 2 }}>
+                        Time Out at this same kiosk, <strong>{result.kiosk}</strong>.
+                    </Typography>
+                )}
 
                 <Button component={Link} href={doneHref} fullWidth size="large" variant="contained" sx={{ mt: 2.5, borderRadius: 3, bgcolor: '#2563eb' }}>
                     Done

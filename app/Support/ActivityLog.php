@@ -6,6 +6,7 @@ use App\Models\Activity;
 use App\Models\ActivityLog as Entry;
 use App\Models\ActivitySchedule;
 use App\Models\AttendanceRequest;
+use App\Models\Kiosk;
 use App\Models\Program;
 use App\Models\SchoolYear;
 use App\Models\User;
@@ -26,6 +27,7 @@ class ActivityLog
         'imports' => 'Imports',
         'activities' => 'Activities',
         'attendance' => 'Attendance',
+        'kiosks' => 'Kiosks',
         'programs' => 'Programs',
         'settings' => 'Settings',
         'profile' => 'Profile',
@@ -49,9 +51,9 @@ class ActivityLog
         'admin.activities.force-stop' => ['activities', 'Force-stopped activity'],
         'admin.activities.complete' => ['activities', 'Completed activity'],
         'admin.activities.cancel' => ['activities', 'Cancelled activity'],
-        'admin.activities.kiosks.store' => ['activities', 'Added a kiosk to activity'],
-        'admin.activities.kiosks.disconnect' => ['activities', 'Disconnected a kiosk of activity'],
-        'admin.activities.kiosks.destroy' => ['activities', 'Deleted a kiosk of activity'],
+        'admin.kiosks.store' => ['kiosks', 'Added a kiosk'],
+        'admin.kiosks.disconnect' => ['kiosks', 'Disconnected'],
+        'admin.kiosks.destroy' => ['kiosks', 'Deleted'],
         'activities.attendance.scan' => ['attendance', 'Recorded attendance at'],
         'admin.activities.attendance.scan' => ['attendance', 'Recorded attendance at'],
         'admin.attendance-requests.approve' => ['attendance', 'Approved the attendance request of'],
@@ -169,7 +171,7 @@ class ActivityLog
         return match (true) {
             $subject instanceof ActivitySchedule, $subject instanceof Activity => '"'.$subject->title.'"',
             $subject instanceof AttendanceRequest => "{$subject->user?->name} ({$subject->modeLabel()}) at \"{$subject->activity?->title}\"",
-            $subject instanceof User => $subject->name,
+            $subject instanceof Kiosk, $subject instanceof User => $subject->name,
             $subject instanceof Program => $subject->abbreviation,
             $subject instanceof SchoolYear => 'SY '.$subject->name,
             default => class_basename($subject).' #'.$subject->getKey(),

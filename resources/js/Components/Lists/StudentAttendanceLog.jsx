@@ -32,13 +32,9 @@ function groupByActivity(list) {
         .sort((a, b) => String(b.records[b.records.length - 1].date_value).localeCompare(String(a.records[a.records.length - 1].date_value)));
 }
 
-/** "K-7QX4MB", or "In: K-7QX4MB / Out: K-M3RT9A"; null when it was not taken at a kiosk. */
-const kioskOf = ({ kiosk, kiosk_out: out, time_out: timeOut }) =>
-    kiosk && (kiosk === out || timeOut === '—') ? kiosk : [kiosk && `In: ${kiosk}`, out && `Out: ${out}`].filter(Boolean).join(' / ') || null;
-
 /** "9:01 AM – 11:13 AM · K-7QX4MB · 8.5 m from the venue" */
 const details = (record) =>
-    [`${record.time_in} – ${record.time_out === '—' ? 'no Time Out' : record.time_out}`, kioskOf(record), record.distance !== '—' ? `${record.distance} from the venue` : null]
+    [`${record.time_in} – ${record.time_out === '—' ? 'no Time Out' : record.time_out}`, record.kiosk, record.distance !== '—' ? `${record.distance} from the venue` : null]
         .filter(Boolean)
         .join(' · ');
 

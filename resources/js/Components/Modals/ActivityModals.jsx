@@ -76,7 +76,7 @@ export function SeriesFormModal({ show, onClose, series = null, date = null }) {
  * The form of a schedule (ActivityWizard), on the activity's page: to edit one (activity), or a new one of series, filled in from
  * its latest one (latest) and starting on initialDate. The header and buttons stay in view; the form scrolls between them.
  */
-export function ActivityListModal({ show, onClose, activity, programs, scheduleActivities, initialDate = null, series = null, latest = null }) {
+export function ActivityListModal({ show, onClose, activity, programs, kiosks, scheduleActivities, initialDate = null, series = null, latest = null }) {
     return (
         <DialogShell show={show} onClose={onClose} maxWidth="lg" fixedHeight={1000} labelledBy="activityModalTitle">
             {/* key remounts the wizard so each opening starts fresh */}
@@ -87,6 +87,7 @@ export function ActivityListModal({ show, onClose, activity, programs, scheduleA
                 series={series}
                 latest={latest}
                 programs={programs}
+                kiosks={kiosks}
                 scheduleActivities={scheduleActivities}
                 onCancel={onClose}
                 onSaved={onClose}
@@ -101,12 +102,13 @@ export function ActivityListModal({ show, onClose, activity, programs, scheduleA
 /**
  * Edit wizard in the modal on the activity details page.
  */
-export function ActivityEditModal({ show, onClose, activity, programs, scheduleActivities }) {
+export function ActivityEditModal({ show, onClose, activity, programs, kiosks, scheduleActivities }) {
     return (
         <DialogShell show={show} onClose={onClose} maxWidth="lg" fixedHeight={1000} labelledBy="activityEditModalTitle">
             <ActivityWizard
                 activity={activity}
                 programs={programs}
+                kiosks={kiosks}
                 scheduleActivities={scheduleActivities}
                 onCancel={onClose}
                 onSaved={onClose}

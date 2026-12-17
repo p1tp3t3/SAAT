@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -44,8 +45,8 @@ class ActivityDay extends Model
 
     protected $fillable = ['activity_schedule_id', 'date', 'session', 'starts_at', 'ends_at', 'registration_minutes', 'qr_code', 'status', 'program_scope', 'location', 'venue_photo', 'latitude', 'longitude', 'geofence_radius'];
 
-    /** Its own participants come with it (none when the day is for the activity's). */
-    protected $with = ['programs', 'yearLevels'];
+    /** Its own participants come with it (none when the day is for the activity's), and its kiosks. */
+    protected $with = ['programs', 'yearLevels', 'kiosks:id,kiosk_code'];
 
     protected $casts = [
         'date' => 'date:Y-m-d',
@@ -76,6 +77,24 @@ class ActivityDay extends Model
         return $this->hasMany(ActivityDayYearLevel::class)->orderBy('year_level');
     }
 
+    /** The kiosks that take its attendance (none: every kiosk of its organizer). */
+    public function kiosks(): BelongsToMany
+    {
+        return $this->belongsToMany(Kiosk::class, 'activity_day_kiosk')->orderBy('kiosks.id');
+    }
+
+    /** Whether this kiosk (one of its organizer's) takes its attendance. */
+    public function servedBy(?int $kioskId): bool
+    {
+        return $this->kiosks->isEmpty() || $this->kiosks->contains('id', $kioskId);
+    }
+
+    /** What a student is told at a kiosk that does not take their day's attendance, or null when it does. */
+    public function refusalAt(?int $kioskId): ?string
+    {
+        return $this->servedBy($kioskId) ? null : "This kiosk is not for {$this->activity->title}. Go to kiosk ".$this->kiosks->pluck('kiosk_code')->join(', ', ' or ').'.';
+    }
+
     /** The day has its own participants (else it is for the activity's). */
     public function hasOwnAudience(): bool
     {
@@ -96,6 +115,31 @@ class ActivityDay extends Model
             $this->yearLevels()->createMany(array_map(fn (int $level) => ['year_level' => $level], array_values(array_unique(array_map('intval', $yearLevels)))));
         }
         $this->unsetRelation('programs')->unsetRelation('yearLevels');
+    }
+
+    /**
+     * The day a student is checked in on at a kiosk that shows this one. A kiosk takes attendance for all of its organizer's
+     * activities of the date (e.g. one for the 1st Year and one for the 2nd Year at the same time), so a student this day is not
+     * for gets their own: the latest that has opened, else the first to. This day itself when there is none.
+     * (A date has one activity at most for a student: App\Support\AudienceConflicts.)
+     */
+    public function forStudent(User $student, CarbonInterface $at): self
+    {
+        if ($this->activity->isEligibleOn($student, $this)) {
+            return $this;
+        }
+
+        $theirs = ActivitySchedule::query()
+            ->notArchived()
+            ->organizedBy((int) $this->activity->organizer_id)
+            ->whereHas('activityDays', fn ($days) => $days->whereDate('date', $this->dateString()))
+            ->get()
+            ->flatMap(fn (ActivitySchedule $activity) => $activity->days()
+                ->filter(fn (self $day) => $day->dateString() === $this->dateString() && $day->status !== 'cancelled' && $activity->isEligibleOn($student, $day))
+                ->each(fn (self $day) => $day->setRelation('activity', $activity)))
+            ->sortBy('starts_at');
+
+        return $theirs->last(fn (self $day) => $day->opensAt()->lte($at)) ?? $theirs->first() ?? $this;
     }
 
     /** The day as 'Y-m-d' (the attendance records' attendance_date). */

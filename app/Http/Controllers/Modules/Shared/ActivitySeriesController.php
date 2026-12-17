@@ -40,6 +40,7 @@ class ActivitySeriesController extends Controller
             'activities' => ActivityResource::many($series->schedules),
             'scheduleActivities' => $this->scheduleActivities(),
             'programs' => $this->programOptions(),
+            'kiosks' => $this->kioskOptions($series->organizer_id),
         ]);
     }
 

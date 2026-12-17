@@ -11,8 +11,8 @@ import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-/** A kiosk's link on a device that does not run it: start it here, unless its activity is over (closed) or it runs on another device (inUse). */
-export default function KioskStart({ kiosk, activity, closed, inUse, startUrl }) {
+/** A kiosk's link on a device that does not run it: start it here, unless it runs on another device (inUse). */
+export default function KioskStart({ kiosk, organizer, inUse, startUrl }) {
     const [busy, setBusy] = useState(false);
     const events = { onStart: () => setBusy(true), onFinish: () => setBusy(false) };
 
@@ -30,13 +30,9 @@ export default function KioskStart({ kiosk, activity, closed, inUse, startUrl })
                         <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
                             {kiosk}
                         </Typography>
-                        <Typography sx={{ color: 'text.secondary' }}>{activity}</Typography>
+                        <Typography sx={{ color: 'text.secondary' }}>{organizer}</Typography>
                     </Box>
-                    {closed ? (
-                        <Alert severity="info" sx={{ textAlign: 'left' }}>
-                            This kiosk is closed because the activity is over.
-                        </Alert>
-                    ) : inUse ? (
+                    {inUse ? (
                         <>
                             <Alert severity="error" sx={{ textAlign: 'left' }}>
                                 {kiosk} is already in use on another device. Use the link of another kiosk, or ask the organizer to disconnect this one.
@@ -48,7 +44,8 @@ export default function KioskStart({ kiosk, activity, closed, inUse, startUrl })
                     ) : (
                         <>
                             <Typography variant="body2">
-                                Once started, it only works on this device. Allow its location, so organizers and students can find it on the map.
+                                Once started, it only works on this device, and shows the organizer's activity of the day. Allow its location, so organizers and students can find
+                                it on the map.
                             </Typography>
                             <PrimaryButton loading={busy} onClick={() => router.post(startUrl, {}, events)}>
                                 Start Kiosk

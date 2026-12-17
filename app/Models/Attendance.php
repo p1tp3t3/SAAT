@@ -28,7 +28,6 @@ class Attendance extends Model
         'agreed_at',
         'agreed_out_at',
         'kiosk_id',
-        'kiosk_out_id',
         'marked_at',
     ];
 
@@ -120,30 +119,23 @@ class Attendance extends Model
         return $this->belongsTo(ActivitySchedule::class, 'activity_schedule_id');
     }
 
-    /** The kiosk of the Time In, or null when it was not taken at one. */
+    /** The kiosk it was taken at, the Time In and the Time Out, or null when it was not at one. */
     public function kiosk(): BelongsTo
     {
         return $this->belongsTo(Kiosk::class);
     }
 
-    /** The kiosk of the Time Out. */
-    public function kioskOut(): BelongsTo
+    /**
+     * A Time Out is taken at the kiosk of the Time In: the code of that kiosk when this is another one (or none), else null.
+     * A Time In that was not taken at a kiosk can Time Out anywhere.
+     */
+    public static function otherKiosk(?int $timeInKioskId, ?int $kioskId): ?string
     {
-        return $this->belongsTo(Kiosk::class, 'kiosk_out_id');
+        return $timeInKioskId && $timeInKioskId !== $kioskId ? Kiosk::whereKey($timeInKioskId)->value('kiosk_code') : null;
     }
 
-    /** The kiosks for a record: what every list, analytics and report loads (with / load), their kiosk codes only. */
-    public const KIOSKS = ['kiosk:id,kiosk_code', 'kioskOut:id,kiosk_code'];
-
-    /** Where it was taken, for the reports: its kiosk code, "In: K-7QX4MB · Out: K-M3RT9A", or null when not at a kiosk. */
-    public function kioskLabel(): ?string
-    {
-        [$in, $out] = [$this->kiosk?->kiosk_code, $this->kioskOut?->kiosk_code];
-
-        return $in !== null && ($in === $out || ! $this->check_out_time)
-            ? $in
-            : (collect(['In' => $in, 'Out' => $out])->filter()->map(fn (string $name, string $when) => "{$when}: {$name}")->implode(' · ') ?: null);
-    }
+    /** The kiosk of a record: what every list, analytics and report loads (with / load), its kiosk code only. */
+    public const KIOSK = 'kiosk:id,kiosk_code';
 
     public function user(): BelongsTo
     {

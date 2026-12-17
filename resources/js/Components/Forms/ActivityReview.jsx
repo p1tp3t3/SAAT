@@ -84,7 +84,7 @@ function Picture({ source, field, alt }) {
 const hasPicture = (source, field) => Boolean(source[field] || (source[`${field}_url`] && !source[`remove_${field}`]));
 
 /** One place: venue, check-in area, photo and map. days: which days it is for; with several places the map is opened. */
-function Place({ place, days, collapsible }) {
+function Place({ place, days, kiosks, collapsible }) {
     const [map, setMap] = useState(!collapsible);
     const radius = Number(place.geofence_radius) || DEFAULT_RADIUS;
 
@@ -94,6 +94,12 @@ function Place({ place, days, collapsible }) {
             <Item label="Venue / Location">{place.location?.trim()}</Item>
             <Item label="Venue photo">{hasPicture(place, 'venue_photo') && <Picture source={place} field="venue_photo" alt="Venue" />}</Item>
             <Item label="Check-in area">Within {radius} meters of the pin</Item>
+            <Item label="Kiosks" empty="All kiosks">
+                {kiosks
+                    .filter((kiosk) => place.kiosk_ids?.includes(kiosk.id))
+                    .map((kiosk) => kiosk.code)
+                    .join(', ')}
+            </Item>
             {collapsible && (
                 <Button size="small" onClick={() => setMap(!map)} aria-expanded={map} sx={{ alignSelf: 'flex-start' }}>
                     {map ? 'Hide map' : 'Show map'}
@@ -109,10 +115,11 @@ function Place({ place, days, collapsible }) {
  *
  * data: the form's values; days: the schedule [{ date, session, startTime, endTime, registrationMinutes }];
  * describeAudience(day): who can attend, in words (a day's, or the activity's when they are the same every day);
+ * kiosks: the organizer's ([{ id, code }]);
  * placeOf(slot): a day's place, or null when every day is held at the same one (then it is in data);
  * onEdit(step): back to that step (1 to 3).
  */
-export default function ActivityReview({ data, days, describeAudience, placeOf = null, onEdit }) {
+export default function ActivityReview({ data, days, kiosks = [], describeAudience, placeOf = null, onEdit }) {
     const [all, setAll] = useState(false);
     const dates = datesOf(days);
     const listed = all ? dates : dates.slice(0, LISTED);
@@ -124,10 +131,12 @@ export default function ActivityReview({ data, days, describeAudience, placeOf =
     if (placeOf) {
         days.forEach((day) => {
             const place = placeOf(slotOf(day));
-            const same = places.find((entry) =>
-                ['location', 'latitude', 'longitude', 'geofence_radius', 'venue_photo', 'venue_photo_url', 'remove_venue_photo'].every(
-                    (field) => (entry.place[field] || null) === (place[field] || null),
-                ),
+            const same = places.find(
+                (entry) =>
+                    [...(entry.place.kiosk_ids ?? [])].sort().join() === [...(place.kiosk_ids ?? [])].sort().join() &&
+                    ['location', 'latitude', 'longitude', 'geofence_radius', 'venue_photo', 'venue_photo_url', 'remove_venue_photo'].every(
+                        (field) => (entry.place[field] || null) === (place[field] || null),
+                    ),
             );
             if (same) same.days.push(day);
             else places.push({ place, days: [day] });
@@ -198,12 +207,13 @@ export default function ActivityReview({ data, days, describeAudience, placeOf =
                         <Place
                             key={slotOf(entry.days[0])}
                             place={entry.place}
+                            kiosks={kiosks}
                             days={entry.days.length === days.length ? null : entry.days.map((day) => dayTitle(day, days)).join(', ')}
                             collapsible={places.length > 1}
                         />
                     ))
                 ) : (
-                    <Place place={data} />
+                    <Place place={data} kiosks={kiosks} />
                 )}
             </Section>
         </Stack>

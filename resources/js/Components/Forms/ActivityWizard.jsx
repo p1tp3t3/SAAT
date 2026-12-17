@@ -40,6 +40,7 @@ const placeFrom = (source) => ({
     ...(source?.latitude !== null && source?.latitude !== undefined ? { latitude: source.latitude, longitude: source.longitude } : {}),
     geofence_radius: source?.geofence_radius ?? 100,
     venue_photo_url: source?.venue_photo_url ?? null,
+    kiosk_ids: source?.kiosk_ids ?? [],
 });
 
 /** A form error that belongs to the Schedule step (dates and times), not to a day's place. */
@@ -171,6 +172,7 @@ function DayTabs({ days, value, onChange }) {
 export default function ActivityWizard({
     activity = null,
     programs,
+    kiosks = [],
     scheduleActivities,
     onCancel,
     cancelHref = null,
@@ -192,7 +194,7 @@ export default function ActivityWizard({
             (key) =>
                 !isScheduleError(key) &&
                 !isAudienceError(key) &&
-                (key.startsWith('schedule.') || ['location', 'latitude', 'longitude', 'geofence_radius', 'venue_photo'].includes(key)),
+                (key.startsWith('schedule.') || key.startsWith('kiosk_ids') || ['location', 'latitude', 'longitude', 'geofence_radius', 'venue_photo'].includes(key)),
         );
     const [step, setStep] = useState(() => (scheduleErrorKeys(errors).length ? 2 : 1));
     const [programError, setProgramError] = useState(false);
@@ -573,12 +575,12 @@ export default function ActivityWizard({
                     <Box sx={{ border: 1, borderColor: 'divider', borderRadius: '5px', px: 2, py: 1.5 }}>
                         <FormControlLabel
                             control={<Switch checked={Boolean(data.separate_locations)} onChange={toggleSeparate} />}
-                            label={`Different location ${eachDay(datedDays)}`}
+                            label={`Different location or kiosks ${eachDay(datedDays)}`}
                             slotProps={{ typography: { sx: { fontWeight: 600 } } }}
                         />
                         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                             {separate
-                                ? `Set the venue, photo and check-in area of ${eachDay(datedDays)}.`
+                                ? `Set the venue, photo, check-in area and kiosks of ${eachDay(datedDays)}.`
                                 : `All ${datedDays.length} ${eachDay(datedDays) === 'each day' ? 'days' : 'time slots'} are held at the same place. Turn this on to set a place for ${eachDay(datedDays)}.`}
                         </Typography>
                     </Box>
@@ -600,6 +602,7 @@ export default function ActivityWizard({
                                     key={slotOf(day)}
                                     idPrefix={`activityDay${index}`}
                                     place={placeOf(slotOf(day))}
+                                    kiosks={kiosks}
                                     setPlace={setPlaceOf(slotOf(day))}
                                     errors={errors}
                                     errorPrefix={`schedule.${index}.`}
@@ -611,13 +614,21 @@ export default function ActivityWizard({
                         )}
                     </>
                 ) : (
-                    <PlaceFields place={data} setPlace={setData} errors={errors} onSurface={setSurface} error={geofenceError} onChange={() => setGeofenceError(null)} />
+                    <PlaceFields
+                        place={data}
+                        setPlace={setData}
+                        kiosks={kiosks}
+                        errors={errors}
+                        onSurface={setSurface}
+                        error={geofenceError}
+                        onChange={() => setGeofenceError(null)}
+                    />
                 )}
             </Stack>
 
             {/* only while it is shown: it has its own map(s) */}
             {step === STEPS.length ? (
-                <ActivityReview data={data} days={datedDays} describeAudience={describeAudience} placeOf={separate ? placeOf : null} onEdit={setStep} />
+                <ActivityReview data={data} days={datedDays} kiosks={kiosks} describeAudience={describeAudience} placeOf={separate ? placeOf : null} onEdit={setStep} />
             ) : (
                 <Box />
             )}

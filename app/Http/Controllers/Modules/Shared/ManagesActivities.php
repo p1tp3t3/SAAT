@@ -6,6 +6,7 @@ use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\ScheduleActivityResource;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
+use App\Models\Kiosk;
 use App\Models\Program;
 use Illuminate\Support\Facades\Storage;
 
@@ -74,6 +75,13 @@ trait ManagesActivities
             ->flatMap(fn (ActivitySchedule $activity) => $activity->days()->map(fn ($day) => ScheduleActivityResource::day($activity, $day)))
             ->values()
             ->all();
+    }
+
+    /** The kiosks that can be assigned to an organizer's activities. */
+    protected function kioskOptions(?int $organizerId): array
+    {
+        return Kiosk::where('organizer_id', $organizerId)->orderBy('id')->get()
+            ->map(fn (Kiosk $kiosk) => ['id' => $kiosk->id, 'code' => $kiosk->kiosk_code])->all();
     }
 
     /** The programs an activity can be opened to (a program head: only the programs they hold). */

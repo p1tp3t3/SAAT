@@ -29,7 +29,7 @@ class AnalyticsController extends Controller
         $this->authorizeActivity($activity);
         $activity->load('organizer');
 
-        $attendances = Attendance::with('user.program', 'user.userProgram', 'user.roles', 'user.enrollments', ...Attendance::KIOSKS)
+        $attendances = Attendance::with('user.program', 'user.userProgram', 'user.roles', 'user.enrollments', Attendance::KIOSK)
             ->where('activity_schedule_id', $activity->id)
             ->latest('check_in_time')
             ->get()
@@ -208,7 +208,7 @@ class AnalyticsController extends Controller
                 'missed' => $stats['missed'],
                 'attendance_rate' => $stats['attendance_rate'],
             ],
-            'history' => AnalyticsAttendanceResource::many($stats['history']->load(Attendance::KIOSKS), true),
+            'history' => AnalyticsAttendanceResource::many($stats['history']->load(Attendance::KIOSK), true),
             'analysis' => RollingAverageResource::one($analysis),
             // the activities the rolling-average pipeline used, oldest first
             'analysisWindow' => $analysis['window'],

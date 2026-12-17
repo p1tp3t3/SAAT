@@ -295,7 +295,7 @@ class AttendanceAnalyticsService
      */
     public function participantDays(User $user): Collection
     {
-        $records = $user->attendances()->with(Attendance::KIOSKS)->whereIn('status', Attendance::ATTENDED)->get()->keyBy(fn (Attendance $item) => $item->activity_schedule_id.'|'.$item->slot());
+        $records = $user->attendances()->with(Attendance::KIOSK)->whereIn('status', Attendance::ATTENDED)->get()->keyBy(fn (Attendance $item) => $item->activity_schedule_id.'|'.$item->slot());
 
         return ActivitySchedule::query()->with('activityDays')->availableTo($user)->get()->toBase()
             ->filter(fn (ActivitySchedule $activity) => $this->heldDays($activity) > 0)

@@ -17,7 +17,7 @@ import { useEffect, useState } from 'react';
  * A reusable activity (ActivitySeriesController): its schedules, each time it is held, the latest first. A new schedule is filled
  * in from the latest one; ?new=1 opens its form (&date=Y-m-d: on that date). Archived once it is no longer used.
  */
-export default function Series({ series, activities, programs, scheduleActivities }) {
+export default function Series({ series, activities, programs, kiosks, scheduleActivities }) {
     const { auth } = usePage().props;
     const usable = series.can_manage && !series.archived;
     // the form: { activity } to edit a schedule, { activity: null } for a new one
@@ -123,6 +123,7 @@ export default function Series({ series, activities, programs, scheduleActivitie
                 latest={activities[0] ?? null}
                 initialDate={modal?.date ?? null}
                 programs={programs}
+                kiosks={kiosks}
                 scheduleActivities={scheduleActivities}
             />
             <SeriesFormModal show={renaming} onClose={() => setRenaming(false)} series={series} />

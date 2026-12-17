@@ -2,20 +2,24 @@ import { attendanceService } from '@/Services/Attendance/AttendanceService';
 import { useEffect, useState } from 'react';
 
 const POLL = 30000;
+const NONE = { kiosks: [], timeOutAt: null };
 
-/** A student's map: the activity's kiosks running now, and where they are. [{ id, code, status, location }] */
+/**
+ * A student's map: { kiosks: the activity's kiosks running now and where they are [{ id, code, color, status, location }],
+ * timeOutAt: the code of the kiosk they timed in at and have to Time Out at, or null }.
+ */
 export default function useStandbyKiosks(activityId) {
-    const [kiosks, setKiosks] = useState([]);
+    const [state, setState] = useState(NONE);
 
     useEffect(() => {
-        setKiosks([]);
+        setState(NONE);
         if (!activityId) {
             return undefined;
         }
         let stopped = false;
         const refresh = () =>
             attendanceService.fetchStandbyKiosks(activityId).then(
-                (data) => !stopped && setKiosks(data.kiosks),
+                (data) => !stopped && setState({ kiosks: data.kiosks, timeOutAt: data.time_out_at }),
                 // (what is shown stays)
                 () => {},
             );
@@ -27,5 +31,5 @@ export default function useStandbyKiosks(activityId) {
         };
     }, [activityId]);
 
-    return kiosks;
+    return state;
 }

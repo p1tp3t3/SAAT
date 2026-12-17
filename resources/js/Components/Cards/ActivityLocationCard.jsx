@@ -37,7 +37,7 @@ export default function ActivityLocationCard({ activities, maxGpsAccuracy = 100,
 
     const activity = sites.find((item) => item.id === selectedId) ?? sites[0];
 
-    const kiosks = useStandbyKiosks(activity?.id);
+    const { kiosks, timeOutAt } = useStandbyKiosks(activity?.id);
 
     const stopWatch = useCallback(() => {
         if (watchId.current !== null && navigator.geolocation) {
@@ -151,7 +151,7 @@ export default function ActivityLocationCard({ activities, maxGpsAccuracy = 100,
                         <Typography variant="body2" sx={{ color: error ? 'error.main' : 'text.secondary', mt: 0.25 }}>
                             {detail}
                         </Typography>
-                        <StandbyKiosks kiosks={kiosks} />
+                        <StandbyKiosks kiosks={kiosks} timeOutAt={timeOutAt} />
                     </Box>
                     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                         {site && <DirectionsButton origin={me} destination={site} />}

@@ -19,7 +19,7 @@ class AttendanceLog
      */
     public static function forUser(User $user, bool $attendedOnly = false): array
     {
-        $records = Attendance::with(['activity.activityDays', 'user.program', ...Attendance::KIOSKS])
+        $records = Attendance::with(['activity.activityDays', 'user.program', Attendance::KIOSK])
             ->where('user_id', $user->id)
             ->whereHas('activity')
             ->when($attendedOnly, fn ($query) => $query->whereIn('status', Attendance::ATTENDED))

@@ -25,10 +25,9 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * The attendance kiosk: a full screen for a display at the venue (the QR code of the day that applies now, a clock
- * and the day's check-ins). It opens without signing in, by its signed link (App\Support\KioskLink): staff get the
- * link from "Kiosks" on the activity page (ActivityKioskController), one per kiosk, each on one device; it cannot be guessed or made from the activity's own address, and
- * it closes with its activity (finished, cancelled or archived), not at a set time.
+ * The attendance kiosk: a full screen for a display at the venue (the QR code of its organizer's activity that is on now, a clock
+ * and the day's check-ins). It opens without signing in, by its signed link (App\Support\KioskLink), which its organizer gets from
+ * Kiosk Management (KioskManagementController); each runs on one device. The link cannot be guessed and has no expiry time.
  */
 class KioskController extends Controller
 {
@@ -38,15 +37,12 @@ class KioskController extends Controller
      * The kiosk screen (signed link, no sign-in), on the device that started it. Any other device gets the start page: a button to
      * start it there, or that it is already in use. (Opening the link alone takes nothing: a chat app's link preview opens it too.)
      */
-    public function show(Request $request, ActivitySchedule $activity, Kiosk $kiosk): Response
+    public function show(Request $request, Kiosk $kiosk): Response
     {
-        $this->belongs($activity, $kiosk);
-
         if (! $kiosk->runsOn($request->cookie($kiosk->cookieName()))) {
             return Inertia::render('Shared/Attendance/KioskStart', [
                 'kiosk' => $kiosk->name,
-                'activity' => $activity->title,
-                'closed' => $activity->kiosksClosed(),
+                'organizer' => $kiosk->organizer->name,
                 'inUse' => $kiosk->device_hash !== null,
                 'startUrl' => KioskLink::startUrl($kiosk),
             ]);
@@ -54,85 +50,87 @@ class KioskController extends Controller
         $kiosk->seen();
 
         return Inertia::render('Shared/Attendance/Kiosk', [
-            'activity' => $this->withKioskCodes(ActivityResource::one($this->syncStatusBySchedule($activity)), $activity, $kiosk),
+            // its organizer's activities of today and the coming days: the screen shows the one that is on
+            'activities' => $kiosk->activities()->map(fn (ActivitySchedule $activity) => $this->onKiosk($this->syncStatusBySchedule($activity), $kiosk))->all(),
             'kiosk' => $kiosk->name,
             'feedUrl' => KioskLink::feedUrl($kiosk),
-            'submitUrl' => KioskLink::submitUrl($kiosk),
             'locationUrl' => KioskLink::locationUrl($kiosk),
-            // its public broadcast channel (a secret name): the feed refreshes as soon as someone checks in
-            'channel' => KioskLink::channel($activity),
+            // the public broadcast channel of their kiosks (a secret name): the feed refreshes as soon as someone checks in
+            'channel' => KioskLink::channel((int) $kiosk->organizer_id),
         ]);
     }
 
     /** Starts the kiosk on this device (its cookie), unless another device has it: then the kiosk's link says so. */
-    public function start(ActivitySchedule $activity, Kiosk $kiosk): RedirectResponse
+    public function start(Kiosk $kiosk): RedirectResponse
     {
-        $this->belongs($activity, $kiosk);
-
         $redirect = redirect()->away(KioskLink::url($kiosk));
-        $token = $activity->kiosksClosed() ? null : $kiosk->start();
+        $token = $kiosk->start();
 
         return $token ? $redirect->withCookie(cookie()->forever($kiosk->cookieName(), $token)) : $redirect;
     }
 
-    /** The activity with this kiosk's own QR codes in place of the days'. */
-    private function withKioskCodes(array $data, ActivitySchedule $activity, Kiosk $kiosk): array
+    /** An activity on the kiosk: with the kiosk's own QR codes in place of the days', and where its attendance by ID number is sent. */
+    private function onKiosk(ActivitySchedule $activity, Kiosk $kiosk): array
     {
+        $data = ActivityResource::one($activity);
         $code = fn (?ActivityDay $day) => $day ? $kiosk->codeFor($day) : null;
 
         return [
             ...$data,
             'qr_code' => $code($activity->placeDay()),
-            'schedule' => collect($data['schedule'])->map(fn (array $day) => [...$day, 'qr_code' => $code($activity->dayOfSlot($day['slot']))])->all(),
+            // (the days it is assigned to)
+            'schedule' => collect($data['schedule'])
+                ->filter(fn (array $day) => $activity->dayOfSlot($day['slot'])->servedBy($kiosk->id))
+                ->map(fn (array $day) => [...$day, 'qr_code' => $code($activity->dayOfSlot($day['slot']))])
+                ->values()->all(),
+            'submit_url' => KioskLink::submitUrl($kiosk, $activity),
         ];
     }
 
-    private function belongs(ActivitySchedule $activity, Kiosk $kiosk): void
+    /** The kiosk's live feed: the latest check-ins of today's activities, their photos by signed links too. 409: it no longer runs on this device. */
+    public function feed(Request $request, Kiosk $kiosk): JsonResponse
     {
-        abort_unless((int) $kiosk->activity_schedule_id === (int) $activity->id, 404);
-    }
-
-    /** The kiosk's live feed: the latest check-ins, their photos by signed links too. 409: it no longer runs on this device. */
-    public function feed(Request $request, ActivitySchedule $activity, Kiosk $kiosk): JsonResponse
-    {
-        $this->belongs($activity, $kiosk);
         if (! $kiosk->runsOn($request->cookie($kiosk->cookieName()))) {
             return response()->json(['message' => "{$kiosk->name} was disconnected from this device."], 409);
         }
         $kiosk->seen();
         $kiosk->renewCodes();
 
-        // a closed kiosk does not show the students any more
-        $attendances = $activity->kiosksClosed() ? collect() : Attendance::query()
-            ->where('activity_schedule_id', $activity->id)
-            ->with(['user:id,email', ...Attendance::KIOSKS])
+        return response()->json([
+            // its QR codes: new ones after a student submitted with the one it showed
+            'codes' => (object) $kiosk->codes(),
+            'attendances' => $kiosk->activities()
+                ->filter(fn (ActivitySchedule $activity) => $activity->isHeldToday())
+                ->flatMap(fn (ActivitySchedule $activity) => $this->latestAttendance($activity))
+                ->values(),
+        ]);
+    }
+
+    /** An activity's latest check-ins, for the kiosk. */
+    private function latestAttendance(ActivitySchedule $activity): array
+    {
+        $attendances = $activity->attendances()
+            ->with(['user:id,email', Attendance::KIOSK])
             ->latest('check_in_time')
             ->latest('id')
             ->limit(15)
             ->get();
 
-        return response()->json([
-            // its QR codes: new ones after a student submitted with the one it showed
-            'codes' => $kiosk->codes(),
-            'attendances' => collect(AttendanceLogResource::many($attendances))->map(fn (array $row, int $index) => [
-                ...$row,
-                'photo_url' => $row['photo_url'] ? KioskLink::photoUrl($activity, $attendances[$index]) : null,
-                'time_out_photo_url' => $row['time_out_photo_url'] ? KioskLink::photoUrl($activity, $attendances[$index], 'out') : null,
-            ])->values(),
-        ]);
+        return collect(AttendanceLogResource::many($attendances))->map(fn (array $row, int $index) => [
+            ...$row,
+            'activity_id' => $activity->getRouteKey(),
+            'photo_url' => $row['photo_url'] ? KioskLink::photoUrl($activity, $attendances[$index]) : null,
+            'time_out_photo_url' => $row['time_out_photo_url'] ? KioskLink::photoUrl($activity, $attendances[$index], 'out') : null,
+        ])->all();
     }
 
     /** Where its device is now, for the organizers' and the students' maps. 409: it no longer runs on this device. */
-    public function locate(KioskLocationRequest $request, ActivitySchedule $activity, Kiosk $kiosk): JsonResponse
+    public function locate(KioskLocationRequest $request, Kiosk $kiosk): JsonResponse
     {
-        $this->belongs($activity, $kiosk);
         if (! $kiosk->runsOn($request->cookie($kiosk->cookieName()))) {
             return response()->json(['message' => "{$kiosk->name} was disconnected from this device."], 409);
         }
-        // (once the activity is over it stays where it was)
-        if (! $activity->kiosksClosed()) {
-            $kiosk->update([...$request->safe(['latitude', 'longitude']), 'accuracy' => $request->validated('accuracy'), 'located_at' => now()]);
-        }
+        $kiosk->update([...$request->safe(['latitude', 'longitude']), 'accuracy' => $request->validated('accuracy'), 'located_at' => now()]);
 
         return response()->json(['success' => true]);
     }
@@ -144,7 +142,7 @@ class KioskController extends Controller
      */
     public function submit(KioskAttendanceRequest $request, ActivitySchedule $activity): JsonResponse
     {
-        $sent = fn () => response()->json(['success' => true, 'message' => 'Attendance submitted. It will be recorded once the organizer approves it.']);
+        $sent = fn (?string $title = null) => response()->json(['success' => true, 'message' => 'Attendance '.($title ? "for {$title} " : '').'submitted. It will be recorded once the organizer approves it.']);
         $refuse = fn (string $message, int $status = 422) => response()->json(['message' => $message], $status);
 
         $idNumber = trim($request->validated('id_number'));
@@ -157,12 +155,18 @@ class KioskController extends Controller
         }
 
         // one at a time per student, so two sent together are not both saved
-        return Cache::lock("attendance-request:{$activity->id}:{$student->id}", 30)->block(10, function () use ($request, $activity, $student, $clientId, $at, $sent, $refuse) {
+        return Cache::lock("attendance-request:{$student->id}", 30)->block(10, function () use ($request, $activity, $student, $clientId, $at, $sent, $refuse) {
             if (AttendanceRequest::where('client_id', $clientId)->exists()) {
                 return $sent();
             }
 
-            $day = $activity->dayOfSlot($request->validated('slot'));
+            // the student's own activity of the date, whichever of the day's the kiosk showed
+            $shown = $activity->dayOfSlot($request->validated('slot'))?->setRelation('activity', $activity);
+            $day = $shown?->forStudent($student, $at);
+            $activity = $day?->activity ?? $activity;
+            if ($day !== $shown && $refusal = $day->refusalAt($request->integer('kiosk'))) {
+                return $refuse($refusal);
+            }
             if ($activity->isArchived() || ! $day || $day->status === 'cancelled') {
                 return $refuse('This activity is not taking attendance.');
             }
@@ -199,16 +203,20 @@ class KioskController extends Controller
                 ->whereDate('attendance_date', $day->dateString())
                 ->where('session', $day->session)
                 ->where('status', 'pending')
-                ->pluck('mode');
+                ->pluck('kiosk_id', 'mode');
 
             if ($mode === 'time-in' ? $attendance?->check_in_time : $attendance?->check_out_time) {
                 return $refuse("Your {$record->modeLabel()} is already recorded.", 409);
             }
-            if ($waiting->contains($mode)) {
+            if ($waiting->has($mode)) {
                 return $refuse("Your {$record->modeLabel()} was already submitted. It is waiting for the organizer.", 409);
             }
-            if ($mode === 'time-out' && ! $attendance?->check_in_time && ! $waiting->contains('time-in')) {
+            if ($mode === 'time-out' && ! $attendance?->check_in_time && ! $waiting->has('time-in')) {
                 return $refuse('No Time In was found for you, so you cannot Time Out.');
+            }
+            $timeInKiosk = $attendance?->check_in_time ? $attendance->kiosk_id : $waiting->get('time-in');
+            if ($mode === 'time-out' && $day->servedBy($timeInKiosk) && $code = Attendance::otherKiosk($timeInKiosk, $record->kiosk_id)) {
+                return $refuse("You timed in at kiosk {$code}. Time Out at that same kiosk.");
             }
 
             $photo = $request->file('face_photo')->store(ActivityFiles::logs($activity), 'local');
@@ -223,7 +231,7 @@ class KioskController extends Controller
                 Notifications::attendanceRequested($activity);
             }
 
-            return $sent();
+            return $sent($activity->title);
         });
     }
 

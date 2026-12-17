@@ -339,7 +339,7 @@ class ProgramAttendanceService
     public function roster(ActivitySchedule $activity, Collection $students): Collection
     {
         // the kiosk of each Time In and Time Out
-        EloquentCollection::make($students->flatMap->attendances->where('activity_schedule_id', $activity->id))->loadMissing(Attendance::KIOSKS);
+        EloquentCollection::make($students->flatMap->attendances->where('activity_schedule_id', $activity->id))->loadMissing(Attendance::KIOSK);
 
         return $students
             ->filter(fn (User $student) => $activity->isEligibleFor($student))

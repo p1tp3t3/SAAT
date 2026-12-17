@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 
 /**
  * A row of an activity's attendance log (activity details page and its live updates): who, when,
- * the photos, distance and remarks. Load user, kiosk and kioskOut beforehand.
+ * the photos, distance and remarks. Load user and kiosk beforehand.
  *
  * @mixin Attendance
  */
@@ -46,9 +46,8 @@ class AttendanceLogResource extends Resource
             'latitude' => $this->latitude,
             'longitude' => $this->longitude,
             'accuracy' => $this->accuracy,
-            // the kiosks it was taken at (Time In / Time Out), or null
+            // the kiosk it was taken at, or null
             'kiosk' => $this->kiosk?->kiosk_code,
-            'kiosk_out' => $this->kioskOut?->kiosk_code,
             'remarks' => $this->remarks ?? '—',
         ];
     }
