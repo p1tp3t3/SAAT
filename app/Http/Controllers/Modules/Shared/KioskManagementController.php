@@ -32,7 +32,7 @@ class KioskManagementController extends Controller
 
         return Inertia::render('Shared/Kiosks/Index', [
             // the newest first (an activity organizer's include the administrators')
-            'kiosks' => KioskResource::many(Kiosk::openTo($request->user())->latest('id')->get()),
+            'kiosks' => KioskResource::many(Kiosk::openTo($request->user())->with('organizer.roles')->latest('id')->get()),
             // the activities they show today, and where the first one is held (its check-in area, on the map)
             'today' => $today->pluck('title')->all(),
             'seesAttendance' => $request->user()->seesAttendance(),

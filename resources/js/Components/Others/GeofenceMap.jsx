@@ -3,6 +3,7 @@ import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 import Icon from '@/Components/Others/Icon';
+import { DEFAULT_CENTER } from '@/utils/defaultLocation';
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
@@ -22,9 +23,8 @@ const tileAttribution = '&copy; OpenStreetMap contributors';
 /** Every map zooms with the mouse wheel, a pinch or a double click; past 19 (the closest OpenStreetMap has) its picture is enlarged. */
 const zoomByHand = { scrollWheelZoom: true, touchZoom: true, doubleClickZoom: true, minZoom: 3, maxZoom: 21 };
 
-/** Where new geofences start: Pilar College, R.T. Lim Boulevard, Zamboanga City. */
-export const DEFAULT_CENTER = { lat: 6.9091148, lng: 122.0655222 };
-export const DEFAULT_CENTER_LABEL = 'Pilar College, R.T. Lim Boulevard, Zamboanga City';
+/** Where new geofences start: the default location (Settings; until it is set, the campus). Its name: DEFAULT_CENTER.label. */
+export { DEFAULT_CENTER };
 
 /** Re-measures the map after it becomes visible (modals, hidden steps). */
 function InvalidateOnShow() {
@@ -364,7 +364,7 @@ const messageTone = { info: 'info.main', ok: 'success.main', warning: 'warning.m
  * - Click the map or drag the pin to move the center; points on water are refused.
  * - Drag the white handle on the circle to resize it (the radius field stays optional). The whole circle is
  *   checked for water: partly over water shows a warning; mostly over water is refused (a drag snaps back).
- * - The corner button moves the center back to Pilar College (DEFAULT_CENTER).
+ * - The corner button moves the center back to the default location (DEFAULT_CENTER, set in Settings).
  * onChange(lat, lng) receives values rounded to 7 decimals; onRadiusChange(metres);
  * onSurfaceChange('land' | 'water' | 'area-water' | 'unknown' | 'checking'): 'water' = the center is on water,
  * 'area-water' = most of the circle is.
@@ -486,12 +486,12 @@ export function GeofencePicker({ latitude, longitude, radius, onChange, onRadius
         [onChange],
     );
 
-    /** Moves the center back to the default campus location (Pilar College). */
+    /** Moves the center back to the default location. */
     const goToCampus = async () => {
         setLocating(true);
-        setFlyTarget({ ...DEFAULT_CENTER });
+        setFlyTarget({ lat: DEFAULT_CENTER.lat, lng: DEFAULT_CENTER.lng });
         await tryPick(DEFAULT_CENTER.lat, DEFAULT_CENTER.lng);
-        setMessage({ tone: 'ok', text: `Location set to ${DEFAULT_CENTER_LABEL}.` });
+        setMessage({ tone: 'ok', text: `Location set to ${DEFAULT_CENTER.label}.` });
         setLocating(false);
     };
 
@@ -511,7 +511,7 @@ export function GeofencePicker({ latitude, longitude, radius, onChange, onRadius
                     <ClickToPlace onPick={tryPick} />
                     <ResizeOnChange value={fullscreen} />
                     <MapControls>
-                        <ControlButton title={`Go to ${DEFAULT_CENTER_LABEL}`} icon="locate" onClick={goToCampus} busy={locating} />
+                        <ControlButton title={`Go to ${DEFAULT_CENTER.label}`} icon="locate" onClick={goToCampus} busy={locating} />
                         <ControlButton
                             title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
                             icon={fullscreen ? 'minimize' : 'maximize'}
@@ -520,7 +520,8 @@ export function GeofencePicker({ latitude, longitude, radius, onChange, onRadius
                         />
                     </MapControls>
                     <Marker position={[center.lat, center.lng]} draggable eventHandlers={markerHandlers} ref={markerRef} />
-                    <Circle center={[center.lat, center.lng]} radius={shownRadius} pathOptions={circleStyle} />
+                    {/* radius null: a pin only (the default location) */}
+                    {radius !== null && <Circle center={[center.lat, center.lng]} radius={shownRadius} pathOptions={circleStyle} />}
                     {onRadiusChange && (
                         <ResizeHandle
                             center={center}

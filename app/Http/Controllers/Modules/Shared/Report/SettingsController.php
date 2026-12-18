@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Modules\Shared\Report;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Admin\AdminLoginKeyRequest;
+use App\Http\Requests\Modules\Admin\DefaultLocationRequest;
 use App\Http\Requests\Modules\Admin\MailSettingsRequest;
 use App\Http\Requests\Modules\Admin\MaintenanceRequest;
 use App\Support\AdminLogin;
+use App\Support\DefaultLocation;
 use App\Support\MailSettings;
 use App\Support\Maintenance;
 use Illuminate\Http\JsonResponse;
@@ -39,6 +41,14 @@ class SettingsController extends Controller
             // the administrators' sign-in page: whether it has a key (the key itself is only hashed)
             'adminLogin' => ['configured' => AdminLogin::configured()],
         ]);
+    }
+
+    /** The default location: where the maps start and new activity days are placed (the days saved before keep theirs). */
+    public function location(DefaultLocationRequest $request): RedirectResponse|JsonResponse
+    {
+        DefaultLocation::save($request->validated(), $request->user());
+
+        return $this->done(back(), 'Default location saved.', ['defaultLocation' => DefaultLocation::get()]);
     }
 
     /** Email (SMTP): saved, and used at once for every email the system sends. */

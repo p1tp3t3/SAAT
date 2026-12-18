@@ -6,6 +6,7 @@ use App\Models\Activity;
 use App\Models\Program;
 use App\Models\Role;
 use App\Models\User;
+use App\Support\DefaultLocation;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Config;
@@ -238,8 +239,8 @@ class ImportLegacyData extends Command
                         'status' => $row->status ?? 'pending',
                         'qr_code' => blank($row->qr_code) || str_starts_with((string) $row->qr_code, 'http') ? Str::random(32) : $row->qr_code,
                         'location' => $row->location,
-                        'latitude' => $row->latitude ?? config('geofence.default_latitude'),
-                        'longitude' => $row->longitude ?? config('geofence.default_longitude'),
+                        'latitude' => $row->latitude ?? DefaultLocation::latitude(),
+                        'longitude' => $row->longitude ?? DefaultLocation::longitude(),
                         'geofence_radius' => $row->geofence_radius ?? config('geofence.default_radius_meters', 100),
                         'created_at' => $row->created_at,
                         'updated_at' => $row->updated_at,

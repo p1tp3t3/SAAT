@@ -5,7 +5,8 @@ import ConfirmProvider from '@/Providers/ConfirmProvider';
 import AppThemeProvider from '@/Providers/AppThemeProvider';
 import NoticeProvider from '@/Providers/NoticeProvider';
 import { layoutFor } from '@/Layouts';
-import { createInertiaApp } from '@inertiajs/react';
+import { setDefaultLocation } from '@/utils/defaultLocation';
+import { createInertiaApp, router } from '@inertiajs/react';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { createRoot } from 'react-dom/client';
 import { configureEcho, echo } from '@laravel/echo-react';
@@ -64,6 +65,10 @@ createInertiaApp({
     },
     setup({ el, App, props }) {
         const root = createRoot(el);
+
+        // where the maps start (Settings): from every page, also after a change
+        setDefaultLocation(props.initialPage.props.defaultLocation);
+        router.on('navigate', (event) => setDefaultLocation(event.detail.page.props.defaultLocation));
 
         root.render(
             <AppThemeProvider>

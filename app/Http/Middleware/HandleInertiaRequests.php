@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Http\Resources\Auth\AuthUserResource;
 use App\Models\Semester;
+use App\Support\DefaultLocation;
 use App\Support\Maintenance;
 use App\Support\Notifications;
 use Illuminate\Http\Request;
@@ -42,6 +43,8 @@ class HandleInertiaRequests extends Middleware
             'currentTerm' => fn () => $user ? self::currentTerm() : null,
             'notifications' => fn () => Notifications::forUser($user),
             'notificationsUnread' => fn () => Notifications::unreadCount($user),
+            // where the maps start and new activity days are placed (App\Support\DefaultLocation, set in Settings)
+            'defaultLocation' => fn () => DefaultLocation::get(),
             // maintenance mode (App\Support\Maintenance): every page follows it (MaintenanceWatcher)
             'maintenance' => fn () => Maintenance::props(),
             'flash' => fn () => [

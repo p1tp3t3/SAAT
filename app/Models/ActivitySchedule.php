@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\ActivityFiles;
+use App\Support\DefaultLocation;
 use App\Support\RouteKey;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -542,8 +543,8 @@ class ActivitySchedule extends Model
                 'qr_code' => $day['qr_code'] ?? $before?->qr_code ?? ActivityDay::newQrCode(),
                 'status' => $day['status'] ?? $before?->status ?? 'pending',
                 'registration_minutes' => $day['registration_minutes'] ?? $before?->registration_minutes ?? ActivityDay::DEFAULT_REGISTRATION_MINUTES,
-                'latitude' => $day['latitude'] ?? config('geofence.default_latitude'),
-                'longitude' => $day['longitude'] ?? config('geofence.default_longitude'),
+                'latitude' => $day['latitude'] ?? DefaultLocation::latitude(),
+                'longitude' => $day['longitude'] ?? DefaultLocation::longitude(),
                 'geofence_radius' => $day['geofence_radius'] ?? config('geofence.default_radius_meters', 100),
             ]);
             $saved->kiosks()->sync($day['kiosk_ids'] ?? $before?->kiosks->modelKeys() ?? []);

@@ -1,6 +1,6 @@
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import BrandLogo from '@/Components/Others/BrandLogo';
-import LightTheme from '@/Components/Others/LightTheme';
+import ThemeToggle from '@/Components/Others/ThemeToggle';
 import useConnection from '@/Hooks/useConnection';
 import useKioskAttendance from '@/Hooks/useKioskAttendance';
 import { Head, router } from '@inertiajs/react';
@@ -20,10 +20,22 @@ export default function KioskStart({ kiosk, organizer, inUse, startUrl }) {
     useKioskAttendance({ connection: useConnection().connection });
 
     return (
-        <LightTheme>
+        <>
             <CssBaseline />
             <Head title={kiosk} />
-            <Box sx={{ minHeight: '100vh', bgcolor: 'grey.100', p: 2, display: 'grid', placeItems: 'center' }}>
+            <Box
+                sx={{
+                    minHeight: '100vh',
+                    bgcolor: (theme) => (theme.palette.mode === 'dark' ? theme.palette.background.default : theme.palette.grey[100]),
+                    p: 2,
+                    display: 'grid',
+                    placeItems: 'center',
+                    position: 'relative',
+                }}
+            >
+                <Box sx={{ position: 'absolute', top: 12, right: 12 }}>
+                    <ThemeToggle />
+                </Box>
                 <Paper sx={{ width: '100%', maxWidth: 440, p: { xs: 3, sm: 4 }, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, textAlign: 'center' }}>
                     <BrandLogo size={40} compact />
                     <Box>
@@ -54,6 +66,6 @@ export default function KioskStart({ kiosk, organizer, inUse, startUrl }) {
                     )}
                 </Paper>
             </Box>
-        </LightTheme>
+        </>
     );
 }

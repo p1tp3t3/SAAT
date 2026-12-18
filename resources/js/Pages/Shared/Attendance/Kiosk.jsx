@@ -1,10 +1,10 @@
 import KioskIdCard from '@/Components/Cards/KioskIdCard';
 import FullscreenToggle from '@/Components/Others/FullscreenToggle';
-import LightTheme from '@/Components/Others/LightTheme';
 import { useManilaClock } from '@/Components/Others/LiveClock';
 import PhotoModal, { PhotoThumb } from '@/Components/Modals/PhotoModal';
 import QrCode, { attendanceQrValue } from '@/Components/Others/QrCode';
 import StatusChip from '@/Components/Others/StatusChip';
+import ThemeToggle from '@/Components/Others/ThemeToggle';
 import useConnection from '@/Hooks/useConnection';
 import useKioskLocation from '@/Hooks/useKioskLocation';
 import { attendanceService } from '@/Services/Attendance/AttendanceService';
@@ -199,11 +199,21 @@ export default function Kiosk({ activities, kiosk, feedUrl, locationUrl, channel
     const byId = tab === 'id' && (takesAttendance || Boolean(opensNext));
 
     return (
-        <LightTheme>
+        <>
             <CssBaseline />
             <Head title={`${activity.title} · ${kiosk}`} />
             {/* on a large screen everything fits in it: the panels are as high as it, and only the list scrolls */}
-            <Box sx={{ minHeight: '100vh', height: { md: '100vh' }, bgcolor: 'grey.100', p: { xs: 2, md: 3 }, display: 'flex', flexDirection: 'column', gap: { xs: 2, md: 3 } }}>
+            <Box
+                sx={{
+                    minHeight: '100vh',
+                    height: { md: '100vh' },
+                    bgcolor: (theme) => (theme.palette.mode === 'dark' ? theme.palette.background.default : theme.palette.grey[100]),
+                    p: { xs: 2, md: 3 },
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: { xs: 2, md: 3 },
+                }}
+            >
                 {/* the activity, the mode and the time */}
                 <Paper sx={{ px: { xs: 2, md: 3 }, py: 2, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
                     <Box sx={{ minWidth: 0, flex: { xs: '1 1 100%', md: 1 } }}>
@@ -239,7 +249,10 @@ export default function Kiosk({ activities, kiosk, feedUrl, locationUrl, channel
                         {!located && <StatusChip label="Location off" tone="warning" />}
                     </Stack>
                     <Typography sx={{ fontWeight: 700, fontSize: { xs: '1rem', md: '1.25rem' }, fontVariantNumeric: 'tabular-nums' }}>{clock}</Typography>
-                    <FullscreenToggle />
+                    <Stack direction="row">
+                        <ThemeToggle />
+                        <FullscreenToggle />
+                    </Stack>
                 </Paper>
 
                 <Box
@@ -457,6 +470,6 @@ export default function Kiosk({ activities, kiosk, feedUrl, locationUrl, channel
             </Box>
 
             <PhotoModal photo={photo} onClose={() => setPhoto(null)} />
-        </LightTheme>
+        </>
     );
 }

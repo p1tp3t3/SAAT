@@ -1,13 +1,18 @@
 import Service from '@/Services/Service';
 
 /**
- * Settings (administrators): maintenance mode, email (SMTP), the administrators' sign-in page and the cache. Each call
+ * Settings (administrators): maintenance mode, the default location, email (SMTP), the administrators' sign-in page and the cache. Each call
  * resolves with the server's { message, ... }; a refused one is a ServiceError (422: errors by field).
  */
 export default class SettingsService extends Service {
     /** Maintenance mode: { enabled } (on now / off), or { enabled: true, starts_at, ends_at, reason }. Resolves with { message, maintenance }. */
     maintenance(data) {
         return this.sendPutData('admin.settings.maintenance', {}, data);
+    }
+
+    /** The default location: { label, latitude, longitude }. Resolves with { message, defaultLocation }. */
+    saveLocation(data) {
+        return this.sendPutData('admin.settings.location', {}, data);
     }
 
     /** Email (SMTP): { username, password (empty: keep it), from_address }. Resolves with { message, mailForm }. */

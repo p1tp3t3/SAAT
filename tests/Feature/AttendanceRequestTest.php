@@ -168,6 +168,13 @@ it('runs each kiosk on one device until an organizer disconnects it', function (
     $this->post(KioskLink::startUrl($this->kiosk))->assertRedirect()->assertCookieMissing($cookie);
     $this->getJson(KioskLink::feedUrl($this->kiosk))->assertStatus(409);
 
+    // both are in the activity log, with the device
+    $owner = $this->kiosk->organizer->name;
+    expect(ActivityLog::where('category', 'kiosks')->where('subject_id', $this->kiosk->id)->oldest('id')->get(['action', 'description', 'user_agent'])->map->only('action', 'description')->all())->toBe([
+        ['action' => 'kiosk.started', 'description' => "Started {$this->kiosk->name} ({$owner}) on a device"],
+        ['action' => 'kiosk.refused', 'description' => "A device could not start {$this->kiosk->name} ({$owner}): it is in use on another device"],
+    ])->and(ActivityLog::where('action', 'kiosk.started')->value('user_agent'))->not->toBeNull();
+
     // its own device, also long after (it was offline)
     $this->travel(2)->hours();
     $this->withCookie($cookie, $token);
@@ -436,7 +443,7 @@ it('keeps where a running kiosk is, for the organizers and the students it is op
     $this->actingAs($this->organizer)->getJson($staff)->assertJsonPath('kiosks.0.location', null);
 });
 
-it('opens the administrators\' kiosks to the activity organizers, to check the attendance there', function () {
+it('opens the administrators\' kiosks to the activity organizers, and theirs to the administrators', function () {
     $admin = User::where('email', 'admin@campustrack.test')->firstOrFail();
     $theirs = Kiosk::create(['organizer_id' => $admin->id]);
     $other = User::whereHas('roles', fn ($roles) => $roles->where('name', 'Program Head'))->firstOrFail();
@@ -444,13 +451,23 @@ it('opens the administrators\' kiosks to the activity organizers, to check the a
     $theirs->start();
 
     $this->actingAs($this->organizer)->get(route('admin.kiosks.index'))->assertInertia(fn (Assert $page) => $page
-        ->has('kiosks', 2)->where('kiosks.0.id', $theirs->id)->where('kiosks.0.own', false)->where('kiosks.1.own', true)
+        ->has('kiosks', 2)->where('kiosks.0.id', $theirs->id)->where('kiosks.0.own', false)->where('kiosks.0.handled_by', $admin->name)->where('kiosks.0.handled_by_role', 'Administrator')->where('kiosks.1.handled_by', 'You')->where('kiosks.1.own', true)
         ->where('kiosks.0.url', KioskLink::url($theirs)));
     $this->postJson(route('admin.kiosks.disconnect', $theirs))->assertOk();
     $this->deleteJson(route('admin.kiosks.destroy', $theirs))->assertForbidden();
     $this->postJson(route('admin.kiosks.disconnect', $programHeads))->assertForbidden();
 
-    // not the other way: a program head sees their own only
+    // and the administrators see the activity organizers' and the program heads' kiosks, without deleting them
+    $organizers = Kiosk::where('organizer_id', $this->organizer->id)->firstOrFail();
+    $this->actingAs($admin)->get(route('admin.kiosks.index'))->assertInertia(fn (Assert $page) => $page
+        ->has('kiosks', 3)->where('kiosks.0.id', $programHeads->id)->where('kiosks.0.handled_by', $other->name)->where('kiosks.0.handled_by_role', 'Program Head')
+        ->where('kiosks.1.id', $theirs->id)->where('kiosks.1.own', true)->where('kiosks.2.id', $organizers->id)->where('kiosks.2.own', false)->where('kiosks.2.handled_by', $this->organizer->name)->where('kiosks.2.handled_by_role', 'Activity Organizer'));
+    $this->postJson(route('admin.kiosks.disconnect', $organizers))->assertOk();
+    $this->deleteJson(route('admin.kiosks.destroy', $organizers))->assertForbidden();
+    $this->postJson(route('admin.kiosks.disconnect', $programHeads))->assertOk();
+    $this->deleteJson(route('admin.kiosks.destroy', $programHeads))->assertForbidden();
+
+    // a program head sees their own only
     $this->actingAs($other)->get(route('admin.kiosks.index'))->assertInertia(fn (Assert $page) => $page->has('kiosks', 1)->where('kiosks.0.id', $programHeads->id));
 });
 

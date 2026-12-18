@@ -14,6 +14,7 @@ use App\Models\AttendanceRequest;
 use App\Models\Kiosk;
 use App\Models\User;
 use App\Support\ActivityFiles;
+use App\Support\ActivityLog;
 use App\Support\KioskLink;
 use App\Support\Notifications;
 use App\Support\Present;
@@ -60,11 +61,21 @@ class KioskController extends Controller
         ]);
     }
 
-    /** Starts the kiosk on this device (its cookie), unless another device has it: then the kiosk's link says so. */
-    public function start(Kiosk $kiosk): RedirectResponse
+    /**
+     * Starts the kiosk on this device (its cookie), unless another device has it: then the kiosk's link says so. Both go to the
+     * activity log (Kiosks), with the device's IP address and browser, and who is signed in on it, if anyone.
+     */
+    public function start(Request $request, Kiosk $kiosk): RedirectResponse
     {
         $redirect = redirect()->away(KioskLink::url($kiosk));
         $token = $kiosk->start();
+        ActivityLog::record(
+            $request->user(),
+            'kiosks',
+            $token ? 'kiosk.started' : 'kiosk.refused',
+            $token ? "Started {$kiosk->name} ({$kiosk->organizer?->name}) on a device" : "A device could not start {$kiosk->name} ({$kiosk->organizer?->name}): it is in use on another device",
+            $kiosk,
+        );
 
         return $token ? $redirect->withCookie(cookie()->forever($kiosk->cookieName(), $token)) : $redirect;
     }

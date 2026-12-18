@@ -3,6 +3,7 @@
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Support\AdminLogin;
+use App\Support\DefaultLocation;
 use App\Support\MailSettings;
 use App\Support\Maintenance;
 use Database\Seeders\DatabaseSeeder;
@@ -105,4 +106,20 @@ it('changes the key of the administrators\' sign-in page: the current key first,
     $this->get('/admin/login/second-key-123')->assertOk();
 
     File::deleteDirectory($dir);
+});
+
+it('sets the default location: where the maps start and new days without a pin are placed', function () {
+    $this->actingAs($this->admin)->get(route('admin.settings.index'))
+        ->assertInertia(fn (Assert $page) => $page->where('defaultLocation.label', DefaultLocation::CAMPUS)->where('defaultLocation.latitude', (float) config('geofence.default_latitude')));
+
+    $place = ['latitude' => 6.91234567, 'longitude' => 122.0712345];
+    $this->actingAs($this->organizer)->putJson(route('admin.settings.location'), $place)->assertForbidden();
+    $this->actingAs($this->admin)->putJson(route('admin.settings.location'), [...$place, 'latitude' => 95])
+        ->assertStatus(422)->assertJsonValidationErrors(['latitude']);
+    $this->putJson(route('admin.settings.location'), $place)->assertOk()->assertJsonPath('defaultLocation.label', 'the default location');
+
+    // every page has it (the maps start there)
+    $this->actingAs($this->organizer)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('defaultLocation', ['latitude' => 6.9123457, 'longitude' => 122.0712345, 'label' => 'the default location']));
+    $day = makeActivity(['title' => 'Without a pin', 'organizer_id' => $this->organizer->id, 'start_date' => now()->addDay(), 'end_date' => now()->addDay()->addHour()])->days()->first();
+    expect((float) $day->latitude)->toBe(6.9123457)->and((float) $day->longitude)->toBe(122.0712345);
 });

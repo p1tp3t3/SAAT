@@ -30,10 +30,10 @@ export default function KioskTable({ list, busy, filter, onOpen, onLocate, onCop
                             ) : (
                                 row.code
                             )}
-                            {!row.own && <StatusChip status="admin" label="Admin" tone="secondary" />}
                         </Box>
                     ),
                 },
+                { key: 'handled_by', label: 'Handled By', render: (row) => <StackedCell primary={row.handled_by ?? '—'} secondary={row.handled_by_role} /> },
                 { key: 'status', label: 'Status', render: (row) => <StatusChip status={row.status} {...KIOSK_STATUS[row.status]} /> },
                 { key: 'today', label: 'Today', render: (row) => row.today || '—' },
                 { key: 'last_seen', label: 'Last Online', sortable: false, render: (row) => (row.status === 'active' ? 'Now' : (row.last_seen ?? '—')) },

@@ -290,6 +290,8 @@ Route::middleware(['auth', 'verified'])->prefix('admin')->name('admin.')->group(
             // email (SMTP): the server, the account and the sender; a test email
             Route::put('/mail', [SettingsController::class, 'mail'])->name('mail');
             Route::post('/mail/test', [SettingsController::class, 'testMail'])->middleware('throttle:6,1')->name('mail.test');
+            // the default location: where the maps start and new activity days are placed
+            Route::put('/location', [SettingsController::class, 'location'])->name('location');
             // the administrators' sign-in page: its key
             Route::put('/admin-login', [SettingsController::class, 'adminLogin'])->name('admin-login');
             Route::get('logs', [SettingsController::class, 'logs'])->name('logs');

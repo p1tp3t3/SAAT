@@ -1,6 +1,6 @@
 import PageMeta from '@/Components/Others/PageMeta';
 import { useConfirm } from '@/Providers/ConfirmProvider';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import DangerButton from '@/Components/Buttons/DangerButton';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import ActionCard from '@/Components/Cards/ActionCard';
@@ -12,7 +12,7 @@ import RichTextEditor from '@/Components/Inputs/RichTextEditor';
 import { useLiveMaintenance } from '@/Components/Others/MaintenanceWatcher';
 import PageHeader from '@/Components/Others/PageHeader';
 import { settingsService } from '@/Services/Settings/SettingsService';
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -21,11 +21,16 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
+import Tab from '@mui/material/Tab';
+import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 
 /** The page's data after a change (the forms start from it). */
-const refresh = () => router.reload({ only: ['maintenanceForm', 'mailForm', 'adminLogin', 'maintenance'] });
+const refresh = () => router.reload({ only: ['maintenanceForm', 'mailForm', 'adminLogin', 'maintenance', 'defaultLocation'] });
+
+// Leaflet is only loaded with this page's map.
+const GeofencePicker = lazy(() => import('@/Components/Others/GeofenceMap').then((module) => ({ default: module.GeofencePicker })));
 
 /**
  * A form of this page sent as an API call (SettingsService): its values, the errors by field (from a 422), whether it
@@ -427,7 +432,63 @@ function AdminLoginCard({ configured }) {
     );
 }
 
+/**
+ * The default location (App\Support\DefaultLocation): where every map starts and new activity days are placed, and where the map's
+ * corner button goes. The days saved before keep their own place.
+ */
+function LocationCard({ initial }) {
+    const { data, setData, submit, processing, errors } = useApiForm({ latitude: initial.latitude, longitude: initial.longitude });
+
+    return (
+        <SettingsCard
+            title="Default Location"
+            description="Where the maps start and new activity days are placed. Activities already saved keep their own place."
+            onSubmit={(event) => {
+                event.preventDefault();
+                submit(() => settingsService.saveLocation(data));
+            }}
+        >
+            <Typography variant="caption" component="p" sx={{ color: 'text.secondary', mb: 1 }}>
+                Click the map or drag the pin to set it (on land).
+            </Typography>
+            <Suspense fallback={<Box sx={{ height: 320, borderRadius: '5px', bgcolor: 'action.hover' }} />}>
+                <GeofencePicker
+                    latitude={data.latitude}
+                    longitude={data.longitude}
+                    radius={null}
+                    className="h-80"
+                    onChange={(latitude, longitude) => setData({ latitude, longitude })}
+                />
+            </Suspense>
+            {(errors.latitude || errors.longitude) && (
+                <Typography variant="caption" color="error">
+                    {errors.latitude || errors.longitude}
+                </Typography>
+            )}
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, mt: 2, flexWrap: 'wrap' }}>
+                <Typography variant="body2" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+                    {Number(data.latitude).toFixed(7)}, {Number(data.longitude).toFixed(7)}
+                </Typography>
+                <PrimaryButton type="submit" loading={processing} loadingText="Saving...">
+                    Save Location
+                </PrimaryButton>
+            </Box>
+        </SettingsCard>
+    );
+}
+
+/** The page's tabs: [value, label]. */
+const TABS = [
+    ['maintenance', 'Maintenance'],
+    ['location', 'Default Location'],
+    ['email', 'Email'],
+    ['sign-in', 'Sign-in Page'],
+    ['system', 'Logs & Cache'],
+];
+
 export default function Index({ maintenanceForm, mailForm, adminLogin }) {
+    const { defaultLocation } = usePage().props;
+    const [tab, setTab] = useState('maintenance');
     const confirm = useConfirm();
     const notify = useNotice();
     const [clearing, setClearing] = useState(false);
@@ -454,42 +515,54 @@ export default function Index({ maintenanceForm, mailForm, adminLogin }) {
     return (
         <>
             <PageMeta title="System - Settings" />
-            <PageHeader title="System - Settings" subtitle="Maintenance mode, email, the administrators' sign-in page, logs and the cache" />
+            <PageHeader title="System - Settings" subtitle="Maintenance mode, the default location, email, the administrators' sign-in page, logs and the cache" />
+
+            {/* one tab for each setting */}
+            <Tabs
+                value={tab}
+                onChange={(_, value) => setTab(value)}
+                variant="scrollable"
+                scrollButtons="auto"
+                aria-label="Settings"
+                sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}
+            >
+                {TABS.map(([value, label]) => (
+                    <Tab key={value} value={value} label={label} sx={{ textTransform: 'none', fontWeight: 600 }} />
+                ))}
+            </Tabs>
 
             <Stack spacing={3} sx={{ mb: 4 }}>
-                {/* maintenance: the whole width */}
-                <MaintenanceCard initial={maintenanceForm} />
+                {tab === 'maintenance' && <MaintenanceCard initial={maintenanceForm} />}
 
-                {/* then two columns: email (and its test) | the sign-in page, logs and the cache */}
-                <Box sx={{ display: 'grid', gap: 3, alignItems: 'start', gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' } }}>
-                    <Stack spacing={3}>
-                        <MailCard key={JSON.stringify(mailForm)} initial={mailForm} />
-                    </Stack>
-                    <Stack spacing={3}>
-                        <AdminLoginCard configured={Boolean(adminLogin?.configured)} />
-                        <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
-                            {/* A full page load (not an Inertia visit): the logs page is a Laravel error page. */}
-                            <ActionCard
-                                title="System Logs"
-                                description="View application logs and debug information"
-                                action={
-                                    <Button variant="contained" size="small" href={route('admin.settings.logs')}>
-                                        View Logs
-                                    </Button>
-                                }
-                            />
-                            <ActionCard
-                                title="Cache & Performance"
-                                description="Clears the cached config, routes, views, events and data (php artisan optimize:clear)"
-                                action={
-                                    <DangerButton size="small" onClick={clearCache} loading={clearing} loadingText="Clearing...">
-                                        Optimize Clear
-                                    </DangerButton>
-                                }
-                            />
-                        </Box>
-                    </Stack>
-                </Box>
+                {tab === 'location' && defaultLocation && <LocationCard key={JSON.stringify(defaultLocation)} initial={defaultLocation} />}
+
+                {tab === 'email' && <MailCard key={JSON.stringify(mailForm)} initial={mailForm} />}
+
+                {tab === 'sign-in' && <AdminLoginCard configured={Boolean(adminLogin?.configured)} />}
+
+                {tab === 'system' && (
+                    <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
+                        {/* A full page load (not an Inertia visit): the logs page is a Laravel error page. */}
+                        <ActionCard
+                            title="System Logs"
+                            description="View application logs and debug information"
+                            action={
+                                <Button variant="contained" size="small" href={route('admin.settings.logs')}>
+                                    View Logs
+                                </Button>
+                            }
+                        />
+                        <ActionCard
+                            title="Cache & Performance"
+                            description="Clears the cached config, routes, views, events and data (php artisan optimize:clear)"
+                            action={
+                                <DangerButton size="small" onClick={clearCache} loading={clearing} loadingText="Clearing...">
+                                    Optimize Clear
+                                </DangerButton>
+                            }
+                        />
+                    </Box>
+                )}
             </Stack>
         </>
     );

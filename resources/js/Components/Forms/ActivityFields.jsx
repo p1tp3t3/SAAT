@@ -2,7 +2,7 @@ import RichTextEditor from '@/Components/Inputs/RichTextEditor';
 import { useFormBusy } from '@/Components/Forms/FormBusy';
 import ImageField, { imageFieldProps } from '@/Components/Inputs/ImageField';
 import TextInput from '@/Components/Inputs/TextInput';
-import { DEFAULT_CENTER, DEFAULT_CENTER_LABEL, GeofencePicker, MAX_RADIUS, MIN_RADIUS } from '@/Components/Others/GeofenceMap';
+import { DEFAULT_CENTER, GeofencePicker, MAX_RADIUS, MIN_RADIUS } from '@/Components/Others/GeofenceMap';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -204,7 +204,7 @@ export function AudienceFields({ data, setData, programs, errors = {}, programEr
     );
 }
 
-/** An empty place for a day: on the campus, with the default radius. */
+/** An empty place for a day: at the default location (Settings), with the default radius. */
 export function emptyPlace() {
     return {
         location: '',
@@ -278,7 +278,7 @@ export function PlaceFields({ place, setPlace, kiosks = [], errors = {}, errorPr
                     <Box>
                         <FormLabel sx={{ display: 'block', mb: 0.5 }}>Map Picker</FormLabel>
                         <Typography sx={{ color: 'text.secondary' }} variant="caption" component="p">
-                            Click the map to set the venue (it must be on land) and drag the marker to adjust it. Starts at {DEFAULT_CENTER_LABEL}; the button in the map corner
+                            Click the map to set the venue (it must be on land) and drag the marker to adjust it. Starts at {DEFAULT_CENTER.label}; the button in the map corner
                             brings you back there.
                         </Typography>
                         <Box sx={{ mt: 1, transition: 'opacity 0.2s', ...(busy ? { opacity: 0.55, pointerEvents: 'none', filter: 'grayscale(0.4)' } : {}) }}>

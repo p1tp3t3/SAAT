@@ -81,11 +81,12 @@ class Kiosk extends Model
             ->pluck('title')->values()->all();
     }
 
-    /** The kiosks a user can open in Kiosk Management: their own, and for activity organizers also the administrators' (to check the attendance there). */
+    /** The kiosks a user can open in Kiosk Management: their own; for activity organizers also the administrators' (to check the attendance there), and for administrators also the activity organizers' and the program heads'. */
     public function scopeOpenTo(Builder $query, User $user): Builder
     {
         return $query->where(fn (Builder $kiosks) => $kiosks->where('organizer_id', $user->id)
-            ->when($user->hasRole('Activity Organizer'), fn (Builder $kiosks) => $kiosks->orWhereHas('organizer.roles', fn (Builder $roles) => $roles->where('name', 'Administrator'))));
+            ->when($user->hasRole('Activity Organizer'), fn (Builder $kiosks) => $kiosks->orWhereHas('organizer.roles', fn (Builder $roles) => $roles->where('name', 'Administrator')))
+            ->when($user->hasRole('Administrator'), fn (Builder $kiosks) => $kiosks->orWhereHas('organizer.roles', fn (Builder $roles) => $roles->whereIn('name', ['Activity Organizer', 'Program Head']))));
     }
 
     /** Whose it is (users: an activity organizer, a program head or an administrator). */
