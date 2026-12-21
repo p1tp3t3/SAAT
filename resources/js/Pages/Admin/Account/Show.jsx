@@ -9,18 +9,10 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 
-/**
- * A row of the page (a form): its title and a line of text on the left, the fields and the button on the right
- * (one above the other on a phone).
- */
+/** A card of the page (a form): its title and a line of text, then the fields and the button. */
 function Section({ title, description, onSubmit, button, children }) {
     return (
-        <Paper
-            component="form"
-            onSubmit={onSubmit}
-            noValidate
-            sx={{ p: { xs: 2.5, sm: 3 }, boxShadow: 3, display: 'grid', gap: { xs: 2, md: 4 }, gridTemplateColumns: { xs: '1fr', md: '280px 1fr' } }}
-        >
+        <Paper component="form" onSubmit={onSubmit} noValidate sx={{ p: { xs: 2.5, sm: 3 }, boxShadow: 3, display: 'flex', flexDirection: 'column', gap: 2.5, height: '100%' }}>
             <Box>
                 <Typography variant="h6" sx={{ fontWeight: 700, fontSize: '1rem' }}>
                     {title}
@@ -29,9 +21,9 @@ function Section({ title, description, onSubmit, button, children }) {
                     {description}
                 </Typography>
             </Box>
-            <Stack spacing={2} sx={{ maxWidth: 520, width: '100%' }}>
+            <Stack spacing={2} sx={{ flexGrow: 1 }}>
                 {children}
-                <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>{button}</Box>
+                <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 'auto !important', pt: 2 }}>{button}</Box>
             </Stack>
         </Paper>
     );
@@ -85,7 +77,7 @@ export default function Show({ account }) {
             <PageMeta title="Account Settings" />
             <PageHeader title="Account Settings" subtitle="Your email and password" />
 
-            <Stack spacing={3} sx={{ mb: 4 }}>
+            <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, alignItems: 'stretch', mb: 4 }}>
                 <Section
                     title="Email"
                     description="The email you sign in with."
@@ -113,7 +105,7 @@ export default function Show({ account }) {
                     {field(password, 'password', 'New password', { type: 'password', required: true, autoComplete: 'new-password' })}
                     {field(password, 'password_confirmation', 'Confirm new password', { type: 'password', required: true, autoComplete: 'new-password' })}
                 </Section>
-            </Stack>
+            </Box>
         </>
     );
 }

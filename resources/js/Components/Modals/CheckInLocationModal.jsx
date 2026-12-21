@@ -52,7 +52,7 @@ export default function CheckInLocationModal({ record, day, onClose }) {
                     </Suspense>
                 )}
                 <Typography variant="caption" component="p" sx={{ mt: 1, color: 'text.secondary' }}>
-                    The blue circle is the check-in area; the dot is where the participant's phone placed them, with its GPS accuracy around it.
+                    The blue circle is the check-in area; the dot is where the student's phone placed them, with its GPS accuracy around it.
                 </Typography>
             </ModalBody>
         </DialogShell>

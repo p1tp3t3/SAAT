@@ -15,8 +15,8 @@ export default function ActivityReportTable({ list, ...props }) {
                 { key: 'title', label: 'Title', render: (activity) => <StackedCell primary={activity.title} secondary={activity.activity_number} /> },
                 { key: 'organizer', label: 'Activity Organizer' },
                 { key: 'status', label: 'Status', render: (activity) => <StatusChip status={activity.status} /> },
-                { key: 'expected', label: 'No. of Expected Participants' },
-                { key: 'attendances_count', label: 'No. of Attended Participants' },
+                { key: 'expected', label: 'No. of Expected Students' },
+                { key: 'attendances_count', label: 'No. of Attended Students' },
                 { key: 'rate', label: 'Rate', render: (activity) => <StackedCell primary={pct(activity.attendance_rate)} secondary={activity.check_ins} /> },
                 {
                     key: 'actions',

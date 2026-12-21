@@ -133,10 +133,12 @@ Route::middleware(['auth', 'verified'])->prefix('admin')->name('admin.')->group(
     // scanning: the controller checks who may
     Route::post('activities/{activity}/attendance/scan', [AttendanceController::class, 'scan'])->name('activities.attendance.scan');
 
-    // Activities and their attendance: activity organizers + administrators
     Route::middleware('can:viewOrganizerAccess')->group(function () {
         Route::redirect('/', '/dashboard')->name('dashboard');
+    });
 
+    // Activities and their attendance: activity organizers and program heads, not administrators (system administrators)
+    Route::middleware('can:viewActivities')->group(function () {
         // a reusable activity and its schedules (each schedule: the routes below)
         Route::post('activities/series', [ActivitySeriesController::class, 'store'])->name('activities.series.store');
         Route::prefix('activities/series/{series}')->name('activities.series.')->group(function () {

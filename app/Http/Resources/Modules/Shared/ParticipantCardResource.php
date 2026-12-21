@@ -31,7 +31,7 @@ class ParticipantCardResource extends Resource
 
         return [
             'id' => $user?->id,
-            'name' => $user?->name ?? 'Unknown participant',
+            'name' => $user?->name ?? 'Unknown student',
             'email' => $user?->email,
             'avatar_url' => null,
             'initials' => Present::initials($user?->name),

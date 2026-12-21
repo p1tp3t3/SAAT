@@ -62,8 +62,10 @@ class ProgramController extends Controller
             ->sortByDesc(fn (Activity $item) => $item->schedules->max('start_date'))
             ->values();
         $byYear = $students->countBy(fn (User $student) => $student->currentEnrollment?->year_level ?? 0);
+        // administrators (system administrators) see no activities nor attendance: no Activities and Analytics tabs
+        $admin = Gate::allows('viewAdmin');
         // Analytics tab: the same as a program head's analytics page, for this program only
-        $analytics = $attendance->analytics($attendance->students([$program->id]), $attendance->activities([$program->id]));
+        $analytics = $admin ? null : $attendance->analytics($attendance->students([$program->id]), $attendance->activities([$program->id]));
 
         return Inertia::render('Admin/Programs/Show', [
             'program' => ProgramDetailResource::one($program),
@@ -77,10 +79,10 @@ class ProgramController extends Controller
                 ['level' => null, 'label' => 'Not enrolled this semester', 'count' => $byYear->get(0, 0)],
             ],
             'students' => ProgramStudentResource::many($students),
-            'activities' => ActivitySeriesResource::many($series),
+            'activities' => $admin ? null : ActivitySeriesResource::many($series),
             'programHead' => ProgramHeadResource::one($head),
-            'analytics' => [...$analytics, 'analyses' => RollingAverageResource::many($analytics['analyses'])],
-            'canManage' => Gate::allows('viewAdmin'),
+            'analytics' => $analytics ? [...$analytics, 'analyses' => RollingAverageResource::many($analytics['analyses'])] : null,
+            'canManage' => $admin,
         ]);
     }
 

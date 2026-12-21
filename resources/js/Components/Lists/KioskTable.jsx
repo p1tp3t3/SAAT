@@ -46,14 +46,14 @@ export default function KioskTable({ list, busy, filter, onOpen, onLocate, onCop
                             actions={[
                                 { label: 'View Attendance Log', icon: 'eye', hidden: !onOpen, onClick: () => onOpen(row) },
                                 { label: row.location ? 'View Location' : 'No location yet', icon: 'location', disabled: !row.location, onClick: () => onLocate(row) },
-                                { label: 'Copy Link', icon: 'copy', onClick: () => onCopy(row) },
+                                { label: 'Copy Link', icon: 'copy', hidden: !onCopy || !row.url, onClick: () => onCopy(row) },
                                 { label: 'Disconnect', icon: 'x', danger: true, disabled: busy, hidden: row.status === 'free', onClick: () => onDisconnect(row) },
                                 {
                                     label: row.has_records ? 'It has attendance, so it is kept' : 'Delete',
                                     icon: 'trash',
                                     danger: true,
                                     disabled: busy || row.has_records,
-                                    hidden: row.status !== 'free' || !row.own,
+                                    hidden: !onDelete || row.status !== 'free' || !row.own,
                                     onClick: () => onDelete(row),
                                 },
                             ]}

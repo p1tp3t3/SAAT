@@ -390,7 +390,7 @@ abstract class ActivityRequest extends FormRequest
                 foreach ($slots->slice($index + 1) as $other) {
                     $overlap = $slot['start_time'] < $other['end_time'] && $other['start_time'] < $slot['end_time'];
                     if ($overlap && $this->shareStudents($this->dayAudience($slot) ?: $shared, $this->dayAudience($other) ?: $shared)) {
-                        $validator->errors()->add('schedule', "{$name}: two time slots for the same students share a time. Change their times or their participants.");
+                        $validator->errors()->add('schedule', "{$name}: two time slots for the same students share a time. Change their times or their students.");
 
                         break 2;
                     }

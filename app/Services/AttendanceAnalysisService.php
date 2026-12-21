@@ -82,7 +82,7 @@ class AttendanceAnalysisService
     public function dashboardAnalyses(?int $organizerId = null): Collection
     {
         $students = User::query()
-            ->with(['program', 'roles', 'userProgram', 'currentEnrollment', 'enrollments', 'attendances'])
+            ->with(['program', 'roles', 'latestEnrollment', 'currentEnrollment', 'enrollments', 'attendances'])
             ->whereHas('roles', fn ($roles) => $roles->where('name', 'Participant'))
             ->orderByName()
             ->get();

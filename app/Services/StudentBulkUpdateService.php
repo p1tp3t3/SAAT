@@ -138,7 +138,7 @@ class StudentBulkUpdateService
             } elseif (! $student) {
                 $errors[] = 'No account has this ID number.';
             } elseif (! $student->hasRole('Participant')) {
-                $errors[] = 'This account is not a student (participant).';
+                $errors[] = 'This account is not a student.';
             }
             if ($code === '') {
                 $errors[] = 'The program is missing.';

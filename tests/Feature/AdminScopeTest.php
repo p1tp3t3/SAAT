@@ -232,10 +232,9 @@ it('shows a program to administrators and activity organizers, and lets only adm
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('Admin/Programs/Show', false)
             ->where('program.abbreviation', 'BSIT')->where('canManage', true)
-            ->has('stats')->has('yearLevels', 5)->has('students')->has('activities')->has('programHead')
-            // its Analytics tab: this program only
-            ->has('analytics.summary')->has('analytics.analyses')->has('analytics.yearLevelRolling')
-            ->where('analytics.programRolling', fn ($groups) => collect($groups)->pluck('label')->every(fn ($label) => $label === 'BSIT')));
+            ->has('stats')->has('yearLevels', 5)->has('students')->has('programHead')
+            // no Activities nor Analytics tab for administrators (system administrators)
+            ->where('activities', null)->where('analytics', null));
 
     // activity organizers: the list and the view, without the changes
     $this->actingAs($this->organizer)->get(route('admin.programs.index'))
@@ -244,7 +243,11 @@ it('shows a program to administrators and activity organizers, and lets only adm
     $this->actingAs($this->organizer)->get(route('admin.programs.index', ['view' => 'archived']))
         ->assertOk()->assertInertia(fn (Assert $page) => $page->where('view', 'active'));
     $this->actingAs($this->organizer)->get(route('admin.programs.show', $program))
-        ->assertOk()->assertInertia(fn (Assert $page) => $page->where('canManage', false)->where('stats.students', fn ($count) => $count >= 0));
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->where('canManage', false)->where('stats.students', fn ($count) => $count >= 0)
+        ->has('activities')
+            // its Analytics tab: this program only
+        ->has('analytics.summary')->has('analytics.analyses')->has('analytics.yearLevelRolling')
+        ->where('analytics.programRolling', fn ($groups) => collect($groups)->pluck('label')->every(fn ($label) => $label === 'BSIT')));
 
     $this->actingAs($this->organizer)->get(route('admin.programs.create'))->assertForbidden();
     $this->actingAs($this->organizer)->postJson(route('admin.programs.store'), ['program_name' => 'New', 'abbreviation' => 'NEW'])->assertForbidden();
@@ -283,7 +286,12 @@ it('keeps the name and the ID number when an account is edited', function () {
     $this->actingAs($this->admin)->put(route('admin.users.update', $student), [
         'first_name' => 'Changed', 'last_name' => 'Name', 'id_number' => 'X-0000',
         'email' => 'participant-new@campustrack.test', 'role' => 'Participant',
+        'program_id' => $student->program_id, 'year_level' => 1,
     ])->assertSessionHasNoErrors();
+
+    // a student always has a program
+    $this->put(route('admin.users.update', $student), ['email' => 'participant-new@campustrack.test', 'role' => 'Participant'])
+        ->assertSessionHasErrors(['program_id' => 'Choose the program of this student.']);
 
     $fresh = $student->fresh();
     expect($fresh->name)->toBe($before['name'])

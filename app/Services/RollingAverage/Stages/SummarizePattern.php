@@ -28,7 +28,7 @@ class SummarizePattern
 
         $context->reason = $count === 0
             ? 'Insufficient attendance data for the rolling average.'
-            : ($count < $context->window ? 'Limited attendance history.' : "Based on the participant's last {$context->window} activities.")
+            : ($count < $context->window ? 'Limited attendance history.' : "Based on the student's last {$context->window} activities.")
                 .' Attendance trend is '.$context->trend.'.';
 
         return $next($context);

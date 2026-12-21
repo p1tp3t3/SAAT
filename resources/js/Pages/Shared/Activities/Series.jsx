@@ -43,6 +43,7 @@ export default function Series({ series, activities, programs, kiosks, scheduleA
             <PageMeta title={series.title} />
             <PageHeader
                 title={series.title}
+                subtitle="The schedules of this activity"
                 action={
                     <>
                         {series.can_manage && series.archived && (

@@ -532,7 +532,7 @@ export default function ScheduleCalendar({
                         </Box>
 
                         <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap', rowGap: 0.5, mt: 1.5 }}>
-                            {[['primary.main', 'Selected'], ['warning.light', 'Has activities'], ...(audience ? [['error.main', 'Taken for these participants']] : [])].map(
+                            {[['primary.main', 'Selected'], ['warning.light', 'Has activities'], ...(audience ? [['error.main', 'Taken for these students']] : [])].map(
                                 ([color, label]) => (
                                     <Typography key={label} variant="caption" sx={{ color: 'text.secondary', display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
                                         <Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: color }} />

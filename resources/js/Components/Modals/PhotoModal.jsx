@@ -12,7 +12,7 @@ import { useState } from 'react';
  */
 export default function PhotoModal({ photo, onClose }) {
     const details = [
-        ['Participant', photo?.participant],
+        ['Student', photo?.participant],
         ['Activity', photo?.activity],
         ['Capture', photo?.capture],
         ['Attendance', photo?.time],

@@ -54,7 +54,7 @@ class ProgramAttendanceService
         return User::query()
             ->withRole('Participant')
             ->when($programIds !== null, fn ($query) => $query->inPrograms($programIds))
-            ->with(['roles', 'userProgram', 'program', 'currentEnrollment', 'enrollments', 'attendances.activity.activityDays'])
+            ->with(['roles', 'latestEnrollment', 'program', 'currentEnrollment', 'enrollments', 'attendances.activity.activityDays'])
             ->orderByName()
             ->get();
     }

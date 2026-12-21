@@ -6,8 +6,8 @@ import MuiLink from '@mui/material/Link';
 
 /**
  * The reusable activities (ActivitySeriesResource), each with its schedule running now, else the next or the last one.
- * archived: the archived ones, which can be viewed and restored. showAttended: the Attended column (not for administrators, who
- * do not see attendance). onAction: { type: 'archive' | 'delete', series }; onCreate: opens the create form.
+ * archived: the archived ones, which can be viewed and restored. showAttended: the Attended column (not for administrators, who see no attendance; "—" for an activity whose attendance one does not see).
+ * onAction: { type: 'archive' | 'delete', series }; onCreate: opens the create form.
  */
 export default function ActivityTable({ list, onAction, onCreate, filter, archived = false, showAttended = true }) {
     const restore = useRestoreSeries();
@@ -31,7 +31,7 @@ export default function ActivityTable({ list, onAction, onCreate, filter, archiv
                     render: (series) =>
                         series.schedule ? <StackedCell primary={series.schedule.title} secondary={`${series.schedule.schedule_no} · ${series.schedule.dates}`} /> : 'None yet',
                 },
-                ...(showAttended ? [{ key: 'attendances_count', label: 'Attended' }] : []),
+                ...(showAttended ? [{ key: 'attendances_count', label: 'Attended', render: (row) => row.attendances_count ?? '—' }] : []),
                 {
                     key: 'status',
                     label: 'Status',

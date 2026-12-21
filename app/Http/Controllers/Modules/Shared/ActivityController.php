@@ -131,8 +131,8 @@ class ActivityController extends Controller
         $activity = $this->syncStatusBySchedule($activity);
         $activity->load('organizer');
 
-        // the attendance (its count and log): activity organizers and program heads, not administrators
-        $seesAttendance = request()->user()->seesAttendance();
+        // the attendance (its count and log): the one who created it (an administrator's: the activity organizers)
+        $seesAttendance = (bool) $activity->series?->attendanceSeenBy(request()->user());
         $attendanceLogs = $seesAttendance
             ? Attendance::where('activity_schedule_id', $activity->id)->with(['user', Attendance::KIOSK])->latest('check_in_time')->get()
             : collect();

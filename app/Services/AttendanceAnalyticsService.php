@@ -24,7 +24,7 @@ class AttendanceAnalyticsService
     public function scopedAttendances(?int $organizerId = null): Collection
     {
         return Attendance::query()
-            ->with(['user.program', 'user.userProgram', 'user.roles', 'user.enrollments', 'activity.organizer', 'activity.activityDays'])
+            ->with(['user.program', 'user.latestEnrollment', 'user.roles', 'user.enrollments', 'activity.organizer', 'activity.activityDays'])
             ->when($organizerId !== null, fn ($query) => $query->whereHas('activity', fn ($activity) => $activity->organizedBy($organizerId)))
             ->get();
     }
@@ -205,7 +205,7 @@ class AttendanceAnalyticsService
      */
     private function audienceIds(ActivitySchedule $activity, ActivityDay $day, ?int $programId = null): array
     {
-        $this->participants ??= User::query()->withRole('Participant')->with(['userProgram', 'enrollments', 'profile', 'program'])->get();
+        $this->participants ??= User::query()->withRole('Participant')->with(['latestEnrollment', 'enrollments', 'profile', 'program'])->get();
 
         return $this->audienceIds[json_encode([$activity->audienceOf($day), Semester::idOn($day->dateString()), $programId])] ??= $this->participants
             ->filter(fn (User $user) => ($programId === null || $user->program_id === $programId) && $activity->isEligibleOn($user, $day))
@@ -216,7 +216,7 @@ class AttendanceAnalyticsService
     public function programPerformance(?int $organizerId = null): Collection
     {
         $programs = Program::query()
-            ->with(['users.roles', 'users.userProgram', 'users.enrollments', 'users.attendances'])
+            ->with(['users.roles', 'users.latestEnrollment', 'users.enrollments', 'users.attendances'])
             ->orderBy('abbreviation')
             ->get();
         $activities = ActivitySchedule::query()

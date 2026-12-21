@@ -21,7 +21,7 @@ export default function RollingAverageTable({ list, title, action, note, sx }) {
                     idNumberColumn(),
                     {
                         key: 'participant',
-                        label: 'Participant',
+                        label: 'Student',
                         render: (analysis) => (
                             <Tooltip title={analysis.reason ?? ''} placement="top-start">
                                 <span>
@@ -54,7 +54,7 @@ export default function RollingAverageTable({ list, title, action, note, sx }) {
                 ]}
                 rows={list}
                 getRowKey={(analysis) => analysis.user_id}
-                searchPlaceholder="Search participants..."
+                searchPlaceholder="Search students..."
                 empty="Not enough attendance data for the rolling average yet."
             />
             {note && (

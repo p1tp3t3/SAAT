@@ -7,12 +7,12 @@ import { SeriesActionModal, SeriesFormModal } from '@/Components/Modals/Activity
 import FlashMessages from '@/Components/Others/FlashMessages';
 import Icon from '@/Components/Others/Icon';
 import PageHeader from '@/Components/Others/PageHeader';
-import { usePage } from '@inertiajs/react';
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import { usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 /**
@@ -90,7 +90,7 @@ export default function Index({ series, activities, legend = [], view = 'active'
                 <ActivityTable
                     list={series}
                     archived={view === 'archived'}
-                    showAttended={!auth?.user?.is_admin}
+                    showAttended={!auth.user.is_admin}
                     filter={termFilter}
                     onAction={setAction}
                     onCreate={() => setModal({})}

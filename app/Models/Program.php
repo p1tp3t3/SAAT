@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 
 class Program extends Model
 {
@@ -43,15 +44,15 @@ class Program extends Model
      */
     public function linkedRecordsCount(): int
     {
-        return $this->users()->count()
-            + Enrollment::where('program_id', $this->id)->count()
+        return Enrollment::where('program_id', $this->id)->count()
             + $this->activities()->count()
             + $this->activitySchedules()->count();
     }
 
-    public function users(): BelongsToMany
+    /** The students in it now: those whose newest enrollment is in it. */
+    public function users(): HasManyThrough
     {
-        return $this->belongsToMany(User::class, 'user_program')->withTimestamps();
+        return $this->hasManyThrough(User::class, Enrollment::class, 'program_id', 'id', 'id', 'user_id')->where('enrollments.id', Enrollment::newestId());
     }
 
     /**

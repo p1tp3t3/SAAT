@@ -39,7 +39,7 @@ export default function Attendance({ attendances, absences, rates, activities, p
         { key: 'attended', label: 'Attended', value: summary.present, icon: 'check', description: 'Checked in (on time or late)' },
         { key: 'late', label: 'Late', value: summary.late ?? 0, icon: 'clock', description: 'Timed in within 15 minutes after the start' },
         { key: 'absent', label: 'Absent', value: summary.absent, icon: 'x', description: 'No Time In within 15 minutes after the start' },
-        { key: 'rate', label: 'Rate', value: pct(summary.attendance_rate), icon: 'chart', description: 'Expected participants who attended' },
+        { key: 'rate', label: 'Rate', value: pct(summary.attendance_rate), icon: 'chart', description: 'Expected students who attended' },
     ];
     // the table of the card picked (key: its search, sort and page start over)
     const tableKey = view ?? 'all';

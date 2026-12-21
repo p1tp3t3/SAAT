@@ -20,7 +20,7 @@ class AttendanceLogResource extends Resource
     {
         return [
             'id' => $this->id,
-            'name' => $this->user?->name ?? 'Unknown participant',
+            'name' => $this->user?->name ?? 'Unknown student',
             'id_number' => $this->user?->id_number,
             'email' => $this->user?->email ?? '—',
             'photo_url' => $this->face_photo

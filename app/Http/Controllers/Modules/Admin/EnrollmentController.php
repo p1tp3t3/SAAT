@@ -18,7 +18,7 @@ class EnrollmentController extends Controller
     /** Adds the enrollment for a semester, or updates it when the student already has one there. */
     public function store(StoreEnrollmentRequest $request, User $user, EnrollmentService $enrollments): RedirectResponse
     {
-        abort_unless($user->hasRole('Participant'), 422, 'Only participants are enrolled.');
+        abort_unless($user->hasRole('Participant'), 422, 'Only students are enrolled.');
 
         $data = $request->validated();
 

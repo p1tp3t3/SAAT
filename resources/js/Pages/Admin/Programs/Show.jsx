@@ -62,8 +62,9 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
             >
                 <Tab value="overview" label="Overview" />
                 <Tab value="students" label={`Students (${stats.students})`} />
-                <Tab value="activities" label={`Activities (${stats.activities})`} />
-                <Tab value="analytics" label="Analytics" />
+                {/* (not for administrators: they see no activities nor attendance) */}
+                {activities && <Tab value="activities" label={`Activities (${stats.activities})`} />}
+                {analytics && <Tab value="analytics" label="Analytics" />}
             </Tabs>
 
             {tab === 'overview' && (
@@ -102,15 +103,17 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                         )}
                     </Paper>
 
-                    <Box sx={{ mb: 3, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' } }}>
-                        <StatCard label="Students" value={stats.students} icon="users" description="Students (participants) in this program." onClick={() => setTab('students')} />
-                        <StatCard
-                            label="Activities"
-                            value={stats.activities}
-                            icon="calendar"
-                            description={`Activities open to this program, for all programs or chosen for it (${stats.schedules} schedules).`}
-                            onClick={() => setTab('activities')}
-                        />
+                    <Box sx={{ mb: 3, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: activities ? 'repeat(2, 1fr)' : '1fr' } }}>
+                        <StatCard label="Students" value={stats.students} icon="users" description="Students in this program." onClick={() => setTab('students')} />
+                        {activities && (
+                            <StatCard
+                                label="Activities"
+                                value={stats.activities}
+                                icon="calendar"
+                                description={`Activities open to this program, for all programs or chosen for it (${stats.schedules} schedules).`}
+                                onClick={() => setTab('activities')}
+                            />
+                        )}
                     </Box>
 
                     <Box sx={{ mb: 3, display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' } }}>
@@ -160,7 +163,7 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                 />
             )}
 
-            {tab === 'activities' && (
+            {tab === 'activities' && activities && (
                 <DataTable
                     title="Activities"
                     columns={[
@@ -190,7 +193,7 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                 />
             )}
 
-            {tab === 'analytics' && (
+            {tab === 'analytics' && analytics && (
                 <AnalyticsOverview {...analytics} showPrograms={false} studentHref={(student) => route('students.profile', { user: student.id, tab: 'analytics' })} />
             )}
 

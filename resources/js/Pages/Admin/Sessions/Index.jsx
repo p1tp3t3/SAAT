@@ -34,11 +34,11 @@ export default function Index({ sessions }) {
     return (
         <>
             <PageMeta title="Sessions" />
-            <PageHeader title="Session Management" subtitle="Participants can be signed in on one device at a time" />
+            <PageHeader title="Session Management" subtitle="Students can be signed in on one device at a time" />
 
             <SessionTable list={sessions} onSignOut={setRevoking} />
 
-            <ConfirmDialog open={!!revoking} title="Sign out participant" confirmLabel="Sign Out" onConfirm={revoke} onClose={() => setRevoking(null)} busy={busy}>
+            <ConfirmDialog open={!!revoking} title="Sign out student" confirmLabel="Sign Out" onConfirm={revoke} onClose={() => setRevoking(null)} busy={busy}>
                 Sign <strong>{revoking?.user.name}</strong> out of every device? They can then sign in again on one device.
             </ConfirmDialog>
         </>

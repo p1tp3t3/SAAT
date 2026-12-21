@@ -86,7 +86,7 @@ export default function ImportPreview({ token, fileName, programs, yearLevels, r
         const count = selected.size;
         const ok = await confirm({
             title: `Create ${count} user account${count === 1 ? '' : 's'}?`,
-            message: `${count} participant account${count === 1 ? '' : 's'} will be created, each in their own program and year level. Duplicate and invalid rows are skipped.`,
+            message: `${count} student account${count === 1 ? '' : 's'} will be created, each in their own program and year level. Duplicate and invalid rows are skipped.`,
             confirmLabel: 'Create Accounts',
         });
         if (!ok) {
@@ -131,7 +131,7 @@ export default function ImportPreview({ token, fileName, programs, yearLevels, r
                     </Typography>
                     <Typography sx={{ fontWeight: 600, mt: 0.5 }}>Each in their row&apos;s program and year level</Typography>
                     <Typography sx={{ color: 'text.secondary' }} variant="caption">
-                        Accounts get the Participant role and the password <code>{defaultPassword}</code>.
+                        Accounts get the Student role and the password <code>{defaultPassword}</code>.
                     </Typography>
                 </Paper>
                 <MetricTile label="Ready" value={counts.ready} color="success" />

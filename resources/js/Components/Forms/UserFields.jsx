@@ -218,7 +218,7 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
                         value={form.data.year_level ?? ''}
                         onChange={set('year_level')}
                         error={form.errors.year_level}
-                        helperText="Saved as the participant's enrollment in the current semester."
+                        helperText="Saved as the student's enrollment in the current semester."
                         options={yearLevelOptions}
                     />
                 )}

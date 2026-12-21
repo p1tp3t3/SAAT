@@ -112,7 +112,8 @@ class ActivityResource extends Resource
                 'venue_photo_url' => ActivityImageService::url($this->resource, 'venue', $day),
             ])->all(),
             'created_at' => Present::date($this->created_at),
-            'attendances_count' => $this->attendances_count ?? null,
+            // (the one who created it; an administrator's: the activity organizers)
+            'attendances_count' => $request->user() && $this->resource->series?->attendanceSeenBy($request->user()) ? ($this->attendances_count ?? null) : null,
             ...$this->extra,
         ];
     }

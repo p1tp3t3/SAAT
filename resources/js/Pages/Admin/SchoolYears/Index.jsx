@@ -126,7 +126,7 @@ export default function Index({ schoolYears, current }) {
                     label="Enrolled"
                     value={currentYear ? currentYear.enrolled : 0}
                     icon="group"
-                    description="Participants enrolled in the current school year"
+                    description="Students enrolled in the current school year"
                     href={currentYear ? route('admin.users.index', { school_year: currentYear.id }) : undefined}
                 />
                 <StatCard

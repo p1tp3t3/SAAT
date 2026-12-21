@@ -33,7 +33,8 @@ class ActivitySeriesResource extends Resource
             'archived' => $this->resource->isArchived(),
             'archived_at' => Present::date($this->archived_at),
             'schedules_count' => $this->schedules->count(),
-            'attendances_count' => (int) $this->schedules->sum('attendances_count'),
+            // (the one who created it; an administrator's: the activity organizers)
+            'attendances_count' => $request->user() && $this->resource->attendanceSeenBy($request->user()) ? (int) $this->schedules->sum('attendances_count') : null,
             'schedule' => $shown ? [
                 'id' => $shown->getRouteKey(),
                 'schedule_no' => $shown->schedule_no,

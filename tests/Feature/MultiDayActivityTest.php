@@ -359,7 +359,7 @@ it('expects and checks in only the participants of each day', function () {
     $url = route('activities.attendance.scan', $activity);
     $this->actingAs($nurse)->post($url, [...$scan, 'face_photo' => UploadedFile::fake()->image('face.jpg')], ['Accept' => 'application/json'])
         ->assertForbidden()
-        ->assertJson(['message' => 'You are not a participant on Day 2 ('.now()->format('M d').'). It is for: BSIT · every year level.']);
+        ->assertJson(['message' => 'You are not a student on Day 2 ('.now()->format('M d').'). It is for: BSIT · every year level.']);
     $this->actingAs($student)->post($url, [...$scan, 'face_photo' => UploadedFile::fake()->image('face.jpg')], ['Accept' => 'application/json'])->assertOk();
 
     // the analytics: each day out of its own participants, and the report prints

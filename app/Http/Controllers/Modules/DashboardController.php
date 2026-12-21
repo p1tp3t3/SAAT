@@ -87,7 +87,7 @@ class DashboardController extends Controller
         $activities = ActivitySchedule::query()->organizedBy($user->id)->get();
 
         $eligibleParticipantCount = User::query()
-            ->with('roles', 'userProgram', 'enrollments')
+            ->with('roles', 'latestEnrollment', 'enrollments')
             ->withRole('Participant')
             ->get()
             ->filter(fn (User $participant) => $activities->contains(

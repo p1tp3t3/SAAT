@@ -166,7 +166,7 @@ export default function Login({ status, adminKey = null, signedIn = null }) {
                 blurb={
                     adminKey
                         ? 'For administrators only. This page stays open during maintenance.'
-                        : "Participants check in by scanning the activity's QR code. Activity organizers, program heads and administrators review attendance and reports in one system."
+                        : "Students check in by scanning the activity's QR code. Activity organizers, program heads and administrators review attendance and reports in one system."
                 }
                 formTitle={adminKey ? 'Sign in as an administrator' : 'Sign in to your account'}
             />

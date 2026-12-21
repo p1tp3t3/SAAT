@@ -364,7 +364,7 @@ class ReportGeneratorController extends Controller
 
     private function studentList(User $user, ?int $programId): Collection
     {
-        return $this->students(User::query(), $user, $programId)->with(['program', 'userProgram', 'currentEnrollment', 'enrollments', 'roles'])->get();
+        return $this->students(User::query(), $user, $programId)->with(['program', 'latestEnrollment', 'currentEnrollment', 'enrollments', 'roles'])->get();
     }
 
     /** The programs the user can report on (a program head: theirs). */

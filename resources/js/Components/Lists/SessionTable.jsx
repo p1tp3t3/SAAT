@@ -9,7 +9,7 @@ export default function SessionTable({ list, onSignOut }) {
                 idNumberColumn((row) => row.user?.id_number),
                 {
                     key: 'user',
-                    label: 'Participant',
+                    label: 'Student',
                     render: (row) => <StackedCell primary={row.user.name} secondary={[row.user.program, row.user.email].filter(Boolean).join(' · ')} />,
                 },
                 { key: 'device', label: 'Device', render: (row) => <StackedCell primary={row.device} secondary={row.ip_address} /> },
@@ -23,8 +23,8 @@ export default function SessionTable({ list, onSignOut }) {
                 },
             ]}
             rows={list}
-            searchPlaceholder="Search participants..."
-            empty="No participant is signed in."
+            searchPlaceholder="Search students..."
+            empty="No student is signed in."
         />
     );
 }

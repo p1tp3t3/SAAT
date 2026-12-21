@@ -17,7 +17,7 @@ const GUIDELINES = [
     'Use the CSV template (see the sample below). The first row must be exactly: ID Number, Program, Year Level (three columns, first sheet only).',
     'Put one student per row. Empty rows are ignored.',
     "Every row needs the student's ID number (as on their account), the program (its abbreviation, e.g. BSIT) and the year level (1, 2, 3 or 4).",
-    'Only students (participant accounts) can be updated. An ID number may be in the file only once.',
+    'Only student accounts can be updated. An ID number may be in the file only once.',
     "The new program and year level are saved as the student's enrollment in the current semester (their earlier semesters stay as they were).",
     'Files may be CSV, XLSX or XLS, up to 5 MB.',
     'You review every row (the current and the new program and year level) before anything is saved.',

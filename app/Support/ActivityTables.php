@@ -134,7 +134,7 @@ class ActivityTables
         // a day can have its own participants (with activity_day_program and activity_day_year_level)
         if (! Schema::hasColumn('activity_days', 'program_scope')) {
             Schema::table('activity_days', fn ($table) => $table->string('program_scope', 16)->nullable()->after('reminded_at'));
-            $command->info('The days of an activity can now have their own participants.');
+            $command->info('The days of an activity can now have their own students.');
         }
         // how long before its start registration (Time In) opens, for each day and time slot (it was one for all of them)
         if (! Schema::hasColumn('activity_days', 'registration_minutes')) {

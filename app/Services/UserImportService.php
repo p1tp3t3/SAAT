@@ -236,7 +236,6 @@ class UserImportService
                 ]);
 
                 $user->saveName($row);
-                $user->setProgram($programId);
                 $user->addRole($participantRole);
                 app(EnrollmentService::class)->enrollCurrent($user, $programId, $yearLevel);
             });

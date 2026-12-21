@@ -31,7 +31,7 @@ import { checkForm, required } from '@/utils/validation';
 
 export { AudienceFields };
 
-const STEPS = ['Schedule Details', 'Schedule & Participants', 'Location', 'Review'];
+const STEPS = ['Schedule Details', 'Schedule & Students', 'Location', 'Review'];
 
 /** The place fields of an activity day from the server (or the activity's current place). */
 const placeFrom = (source) => ({
@@ -285,7 +285,7 @@ export default function ActivityWizard({
             ),
     );
     const overlapStatus = overlapping
-        ? { tone: 'error', text: `${shortDate(overlapping.date)}: two times for the same students overlap. Change the times or the participants.` }
+        ? { tone: 'error', text: `${shortDate(overlapping.date)}: two times for the same students overlap. Change the times or the students.` }
         : null;
     const daysStatus = scheduleDaysStatus(schedule);
     const liveStatus = clashStatus ?? (daysStatus?.tone === 'error' ? daysStatus : (overlapStatus ?? daysStatus));
@@ -507,11 +507,11 @@ export default function ActivityWizard({
                     onCopy={copyDay}
                     options={
                         <Box id="activityParticipants" sx={{ border: 1, borderColor: 'divider', borderRadius: '5px', p: 2 }}>
-                            <Typography sx={{ fontWeight: 600, fontSize: '0.95rem' }}>Participants</Typography>
+                            <Typography sx={{ fontWeight: 600, fontSize: '0.95rem' }}>Students</Typography>
                             {(schedule.multi || datedDays.length > 1) && (
                                 <FormControlLabel
                                     control={<Switch checked={separateAudiences} onChange={toggleAudiences} />}
-                                    label={`Different participants ${eachDay(datedDays)}`}
+                                    label={`Different students ${eachDay(datedDays)}`}
                                 />
                             )}
                             {separateAudiences ? (

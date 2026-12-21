@@ -58,8 +58,11 @@ class AppServiceProvider extends ServiceProvider
         // the programs (list and view): administrators manage them, activity organizers only view them
         Gate::define('viewPrograms', fn (User $user) => $user->hasRole(['Administrator', 'Activity Organizer']));
 
-        // activities (and their attendance): administrators, activity organizers, and program heads (for their programs)
+        // the staff's pages (Kiosk Management, the attendance requests): administrators, activity organizers and program heads
         Gate::define('viewOrganizerAccess', fn (User $user) => $user->hasRole(['Administrator', 'Activity Organizer', 'Program Head']));
+
+        // the activities (and their attendance): activity organizers and program heads, not administrators (system administrators)
+        Gate::define('viewActivities', fn (User $user) => $user->hasRole(['Activity Organizer', 'Program Head']));
 
         // participants and analytics: activity organizers only (administrators run the system:
         // users, programs, security, maintenance and logs)

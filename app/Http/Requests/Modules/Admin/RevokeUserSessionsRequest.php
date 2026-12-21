@@ -24,7 +24,7 @@ class RevokeUserSessionsRequest extends FormRequest
                 $user = $this->route('user');
 
                 if (! $user instanceof User || ! UserSessions::limitedToOneDevice($user)) {
-                    $validator->errors()->add('user', 'Only participant sessions are managed here.');
+                    $validator->errors()->add('user', 'Only student sessions are managed here.');
                 } elseif (! UserSessions::hasActive($user)) {
                     $validator->errors()->add('user', "{$user->name} is not signed in on any device.");
                 }

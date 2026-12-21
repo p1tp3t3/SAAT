@@ -54,7 +54,7 @@ class StudentAttendanceSeeder extends Seeder
         $this->call([StudentSeeder::class, ActivitySeeder::class]);
 
         $students = User::where('email', 'like', 'student%@campustrack.test')
-            ->with(['program', 'userProgram', 'currentEnrollment'])
+            ->with(['program', 'latestEnrollment', 'currentEnrollment'])
             ->orderBy('email')
             ->get();
         $activities = ActivitySchedule::whereHas('activityDays', fn ($days) => $days->where('qr_code', 'like', ActivitySeeder::QR_PREFIX.'%'))

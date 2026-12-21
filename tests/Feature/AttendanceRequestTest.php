@@ -139,11 +139,12 @@ it('lets the organizer reject with a reason, after which the student can send an
     expect(AttendanceRequest::where('status', 'pending')->count())->toBe(1);
 });
 
-it('keeps the requests from students, administrators and the program heads of other activities', function () {
+it('keeps the requests from students, administrators, and everyone but the one who created the activity', function () {
     ($this->submit)()->assertOk();
     $request = AttendanceRequest::sole();
     $head = User::factory()->programHead()->create(['already_updated_profile' => true, 'already_updated_password' => true]);
 
+    // students and administrators (system administrators) review none
     foreach ([$this->participant, User::where('email', 'admin@campustrack.test')->first()] as $user) {
         $this->actingAs($user)->get(route('admin.attendance-requests.index'))->assertForbidden();
         $this->actingAs($user)->postJson(route('admin.attendance-requests.approve', $request))->assertForbidden();
@@ -151,6 +152,10 @@ it('keeps the requests from students, administrators and the program heads of ot
     $this->actingAs($head)->get(route('admin.attendance-requests.index'))->assertOk()->assertInertia(fn (Assert $page) => $page->has('requests', 0));
     $this->actingAs($head)->postJson(route('admin.attendance-requests.approve', $request))->assertForbidden();
     $this->actingAs($head)->get(route('admin.attendance-requests.photo', $request))->assertForbidden();
+    // nor another activity organizer: only the one who created the activity
+    $other = User::factory()->organizer()->create(['already_updated_profile' => true, 'already_updated_password' => true]);
+    $this->actingAs($other)->get(route('admin.attendance-requests.index'))->assertOk()->assertInertia(fn (Assert $page) => $page->has('requests', 0));
+    $this->actingAs($other)->postJson(route('admin.attendance-requests.approve', $request))->assertForbidden();
 });
 
 it('runs each kiosk on one device until an organizer disconnects it', function () {
@@ -466,6 +471,13 @@ it('opens the administrators\' kiosks to the activity organizers, and theirs to 
     $this->deleteJson(route('admin.kiosks.destroy', $organizers))->assertForbidden();
     $this->postJson(route('admin.kiosks.disconnect', $programHeads))->assertOk();
     $this->deleteJson(route('admin.kiosks.destroy', $programHeads))->assertForbidden();
+
+    // read only: no adding, deleting (not even their own) or link
+    $this->get(route('admin.kiosks.index'))->assertInertia(fn (Assert $page) => $page->where('kiosks.0.url', null)->where('kiosks.1.url', null));
+    $this->postJson(route('admin.kiosks.store'))->assertForbidden();
+    $theirs->disconnect();
+    $this->deleteJson(route('admin.kiosks.destroy', $theirs))->assertForbidden();
+    expect(Kiosk::where('organizer_id', $admin->id)->count())->toBe(1);
 
     // a program head sees their own only
     $this->actingAs($other)->get(route('admin.kiosks.index'))->assertInertia(fn (Assert $page) => $page->has('kiosks', 1)->where('kiosks.0.id', $programHeads->id));

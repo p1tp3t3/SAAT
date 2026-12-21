@@ -71,13 +71,13 @@ function Analytics({ analytics, studentId }) {
  * for activity organizers and program heads, Analytics (their attendance and rolling average). The same design as
  * My Profile (ProfileSections). ?tab=enrollments / ?tab=log / ?tab=analytics opens that tab.
  */
-export default function Profile({ student, enrollments, attendanceLog = [], analytics = null, manageEnrollments = null }) {
+export default function Profile({ student, enrollments, attendanceLog = null, analytics = null, manageEnrollments = null }) {
     const { auth } = usePage().props;
 
     return (
         <>
             <PageMeta title={`${student.name} - Profile`} />
-            <PageHeader title="Student Profile" action={<BackButton href={backHref(auth.user)} />} />
+            <PageHeader title="Student Profile" subtitle="Their details, enrollment and attendance" action={<BackButton href={backHref(auth.user)} />} />
 
             <FlashMessages keys={['success']} />
 
@@ -113,7 +113,7 @@ export default function Profile({ student, enrollments, attendanceLog = [], anal
                         // administrators add, change and remove enrollments; the others only see them
                         content: manageEnrollments ? <EnrollmentHistory {...manageEnrollments} /> : <EnrollmentHistoryTable enrollments={enrollments} />,
                     },
-                    { value: 'log', label: 'Attendance Log', content: <StudentAttendanceLog list={attendanceLog} studentName={student.name} /> },
+                    ...(attendanceLog ? [{ value: 'log', label: 'Attendance Log', content: <StudentAttendanceLog list={attendanceLog} studentName={student.name} /> }] : []),
                     ...(analytics ? [{ value: 'analytics', label: 'Analytics', content: <Analytics analytics={analytics} studentId={student.id} /> }] : []),
                 ]}
             />

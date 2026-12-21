@@ -159,8 +159,8 @@ export default function ActivityReview({ data, days, kiosks = [], describeAudien
                     <Item label="Poster">{hasPicture(data, 'poster') && <Picture source={data} field="poster" alt="Poster" />}</Item>
                 </Section>
 
-                <Section title="Schedule & Participants" onEdit={() => onEdit(2)}>
-                    {!separateAudiences && <Item label="Participants">{describeAudience({ date: null })}</Item>}
+                <Section title="Schedule & Students" onEdit={() => onEdit(2)}>
+                    {!separateAudiences && <Item label="Students">{describeAudience({ date: null })}</Item>}
                     <Item label="Late">From the start up to {LATE_MINUTES} minutes after it</Item>
                     <Item label="Absent">No Time In within {LATE_MINUTES} minutes after the start</Item>
                     {listed.map((date, index) => (
@@ -186,7 +186,7 @@ export default function ActivityReview({ data, days, kiosks = [], describeAudien
                                         </Typography>
                                         {separateAudiences && (
                                             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                                                Participants: {describeAudience(day)}
+                                                Students: {describeAudience(day)}
                                             </Typography>
                                         )}
                                     </Box>

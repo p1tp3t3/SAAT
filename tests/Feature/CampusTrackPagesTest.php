@@ -122,10 +122,6 @@ it('renders every administrator page', function () {
     $pages = [
         route('dashboard') => 'Admin/Dashboard',
         route('admin.activity-logs.index') => 'Admin/ActivityLogs/Index',
-        route('admin.activities.index') => 'Shared/Activities/Index',
-        route('admin.activities.series.show', $this->activity->series) => 'Shared/Activities/Series',
-        route('admin.activities.show', $this->activity) => 'Shared/Activities/Show',
-        route('admin.activities.edit', $this->activity) => 'Shared/Activities/Edit',
         route('admin.programs.index') => 'Admin/Programs/Index',
         route('admin.programs.create') => 'Admin/Programs/Form',
         route('admin.users.index') => 'Admin/Users/Index',
@@ -143,6 +139,11 @@ it('renders every administrator page', function () {
         $this->actingAs($this->admin)->get($url)
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component($component, false));
+    }
+
+    // no activities: they are the activity organizers' and program heads' (administrators are system administrators)
+    foreach ([route('admin.activities.index'), route('admin.activities.series.show', $this->activity->series), route('admin.activities.show', $this->activity), route('admin.activities.edit', $this->activity)] as $url) {
+        $this->actingAs($this->admin)->get($url)->assertForbidden();
     }
 
     // participants, analytics and the attendance / activity reports are the activity organizers'
@@ -348,8 +349,6 @@ it('lets activity organizers see every activity but change only their own', func
     $this->actingAs($this->organizer)->delete(route('admin.activities.destroy', $other))->assertForbidden();
     expect($other->fresh())->not->toBeNull();
 
-    $this->actingAs($this->admin)->get(route('admin.activities.show', $this->activity))
-        ->assertInertia(fn (Assert $page) => $page->where('activity.can_manage', true));
 });
 
 it('renders the participant pages', function () {
@@ -634,7 +633,7 @@ it('bulk updates students\' program and year level from a CSV: upload, review, t
             ->where('rows.0.current_program', 'BSIT')->where('rows.0.program', 'BSHM')->where('rows.0.year_level', 2)
             ->where('rows.1.errors', ['This ID number is in the file more than once.'])
             ->where('rows.2.errors', ['No account has this ID number.'])
-            ->where('rows.3.errors', ['This account is not a student (participant).'])
+            ->where('rows.3.errors', ['This account is not a student.'])
             ->where('rows.4.errors', ['The ID number is missing.'])
             ->where('rows.5.errors', ['This ID number is in the file more than once.', 'There is no program "XYZ" (use its abbreviation, e.g. BSIT).', 'The year level must be 1, 2, 3 or 4.']));
 
@@ -713,7 +712,7 @@ it('narrows the lists to a school year or one of its semesters', function () {
     expect(Route::has('admin.reports.participation'))->toBeFalse();
 });
 
-it('shows a student profile: About for administrators, About and Analytics for organizers and program heads', function () {
+it('shows a student profile: About for administrators, About, Attendance Log and Analytics for organizers and program heads', function () {
     $head = User::where('email', 'programhead@campustrack.test')->firstOrFail();
     $bshm = Program::where('abbreviation', 'BSHM')->firstOrFail();
     $hmStudent = User::factory()->participant()->inProgram($bshm)->create();
@@ -725,14 +724,14 @@ it('shows a student profile: About for administrators, About and Analytics for o
             ->where('student.email', $this->participant->email)
             ->where('student.program', 'BSIT')
             ->has('enrollments')
-            // the attendance log is for every viewer (each check-in with where it was made); the analytics are not for administrators
-            ->has('attendanceLog')
+            // no attendance for administrators: no attendance log, no analytics
+            ->where('attendanceLog', null)
             ->where('analytics', null)
             ->has('manageEnrollments.list')->has('manageEnrollments.semesters'));
 
     // activity organizers: the students of their activities, with the Analytics tab
     $this->actingAs($this->organizer)->get($url)->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->has('analytics.stats')->has('analytics.analysis.rolling_attendance')->has('analytics.analysisWindow')->missing('analytics.history')->where('manageEnrollments', null));
+        ->assertInertia(fn (Assert $page) => $page->has('attendanceLog')->has('analytics.stats')->has('analytics.analysis.rolling_attendance')->has('analytics.analysisWindow')->missing('analytics.history')->where('manageEnrollments', null));
 
     // program heads: the students of the programs they head
     $this->actingAs($head)->get(route('students.profile', $hmStudent))->assertOk()->assertInertia(fn (Assert $page) => $page->has('analytics.stats'));
@@ -847,7 +846,7 @@ it('generates a student report and an activity report as PDF from their pages, w
     $this->actingAs($this->organizer)->get(route('reports.activity.pdf', ['activity' => $this->activity, 'download' => 1]))->assertDownload();
 });
 
-it('manages users through profiles and the user_program table', function () {
+it('manages users through profiles and their enrollments', function () {
     $this->travelTo('2026-10-01 09:00'); // inside the seeded 1st semester of SY 2026-2027
 
     $ana = [
@@ -862,8 +861,8 @@ it('manages users through profiles and the user_program table', function () {
     ];
     // a participant needs a program and a year level
     $this->actingAs($this->admin)->post(route('admin.users.store'), [...$ana, 'program_id' => null])
-        ->assertSessionHasErrors(['program_id' => 'Choose the program of this participant.', 'year_level' => 'Choose the year level of this participant.']);
-    $this->actingAs($this->admin)->post(route('admin.users.store'), $ana)->assertSessionHasErrors(['year_level' => 'Choose the year level of this participant.']);
+        ->assertSessionHasErrors(['program_id' => 'Choose the program of this student.', 'year_level' => 'Choose the year level of this student.']);
+    $this->actingAs($this->admin)->post(route('admin.users.store'), $ana)->assertSessionHasErrors(['year_level' => 'Choose the year level of this student.']);
     $this->actingAs($this->admin)->post(route('admin.users.store'), [...$ana, 'year_level' => 2])->assertRedirect(route('admin.users.index'));
 
     $ana = User::where('email', 'ana@example.com')->firstOrFail();
@@ -1471,7 +1470,7 @@ it('notifies about activity days starting within 24 hours, once per day', functi
     expect(Notifications::remindUpcoming())->toBe(1);
     $titles = fn (User $user) => $user->notifications()->pluck('title');
     expect($titles($this->organizer))->toContain('Evening Forum starts soon')
-        ->and($titles($this->admin))->toContain('Evening Forum starts soon')
+        ->and($titles($this->admin))->not->toContain('Evening Forum starts soon')
         ->and($titles($this->participant))->toContain('Evening Forum starts soon')
         ->and($titles($outsider))->not->toContain('Evening Forum starts soon');
 
@@ -1757,14 +1756,24 @@ it('gives administrators a report of the users, and no attendance', function () 
     $this->actingAs($this->organizer)->get(route('admin.system-reports.users'))->assertForbidden();
     $this->actingAs($this->organizer)->get(route('admin.activity-logs.index'))->assertForbidden();
 
-    // no attendance for administrators: not on an activity's page, nor its live log or photos
+    // an activity's attendance: the one who created it, not administrators (system administrators) nor the other organizers
     $attendance = Attendance::create(['activity_schedule_id' => $this->activity->id, 'user_id' => $this->participant->id, 'check_in_time' => now(), 'status' => 'present']);
-    $this->actingAs($this->admin)->get(route('admin.activities.show', $this->activity))
-        ->assertOk()->assertInertia(fn (Assert $page) => $page->where('attendanceLogs', null)->where('activity.attendances_count', null));
+    $this->actingAs($this->admin)->get(route('admin.activities.show', $this->activity))->assertForbidden();
     $this->actingAs($this->admin)->getJson(route('admin.activities.attendance.updates', $this->activity))->assertForbidden();
     $this->actingAs($this->admin)->get(route('admin.activities.attendance.photo', [$this->activity, $attendance]))->assertForbidden();
     $this->actingAs($this->organizer)->get(route('admin.activities.show', $this->activity))
         ->assertInertia(fn (Assert $page) => $page->has('attendanceLogs', 1)->where('activity.attendances_count', 1));
+    $other = User::factory()->organizer()->create(['already_updated_profile' => true, 'already_updated_password' => true]);
+    $this->actingAs($other)->get(route('admin.activities.show', $this->activity))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->where('attendanceLogs', null)->where('activity.attendances_count', null));
+    $this->actingAs($other)->getJson(route('admin.activities.attendance.updates', $this->activity))->assertForbidden();
+    $this->actingAs($other)->get(route('admin.activities.attendance.photo', [$this->activity, $attendance]))->assertForbidden();
+
+    // an administrator's activity: its attendance is the activity organizers' (not the administrator's)
+    $theirs = makeActivity(['title' => 'Flag Ceremony', 'organizer_id' => $this->admin->id, 'start_date' => now()->subMinutes(10), 'end_date' => now()->addHour(), 'status' => 'active', 'qr_code' => 'adm1', 'program_scope' => 'all']);
+    Attendance::create(['activity_schedule_id' => $theirs->id, 'user_id' => $this->participant->id, 'check_in_time' => now(), 'status' => 'present']);
+    $this->actingAs($other)->get(route('admin.activities.show', $theirs))->assertInertia(fn (Assert $page) => $page->has('attendanceLogs', 1)->where('activity.attendances_count', 1));
+
 });
 
 it('lets administrators generate their own reports: user accounts, and activity logs', function () {

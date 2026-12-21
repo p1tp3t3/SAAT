@@ -47,7 +47,7 @@ export default function Form({ program }) {
     return (
         <>
             <PageMeta title={heading} />
-            <PageHeader title={heading} action={<BackButton href={route('admin.programs.index')} />} />
+            <PageHeader title={heading} subtitle={isEdit ? "Change this program's details" : 'Add a new program'} action={<BackButton href={route('admin.programs.index')} />} />
             <ContentCard maxWidth={672} component="form" onSubmit={submit} noValidate busy={form.processing}>
                 <Stack spacing={3}>
                     <ProgramFields form={form} />

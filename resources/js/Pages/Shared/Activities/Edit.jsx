@@ -7,7 +7,11 @@ export default function Edit({ activity, programs, kiosks, scheduleActivities })
     return (
         <>
             <PageMeta title={`${activity.title} - Edit`} />
-            <PageHeader title={`${activity.title} - Edit`} action={<BackButton href={route('admin.activities.show', activity.id)} />} />
+            <PageHeader
+                title={`${activity.title} - Edit`}
+                subtitle="Change this schedule's details, time and location"
+                action={<BackButton href={route('admin.activities.show', activity.id)} />}
+            />
 
             <ActivityWizard
                 activity={activity}

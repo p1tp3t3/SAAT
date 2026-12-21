@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\Program;
 use App\Models\User;
+use App\Services\EnrollmentService;
 use Illuminate\Database\Seeder;
 
 /**
@@ -26,6 +27,9 @@ class UserSeeder extends Seeder
         ['programhead.blis@campustrack.test', 'BLIS', 'Head', 'Program Head', 'EMP-0005'],
         ['programhead.bsit@campustrack.test', 'BSIT', 'Head', 'Program Head', 'EMP-0006'],
     ];
+
+    /** The demo student's program and year level (every student has a program: their enrollment in the current semester). */
+    private const STUDENT_PROGRAM = ['BSIT', 1];
 
     /** The programs each demo Program Head holds (each program head also has a colour of their own). */
     public const PROGRAM_HEAD_PROGRAMS = [
@@ -73,6 +77,11 @@ class UserSeeder extends Seeder
             // a Program Head can hold several programs
             if ($role === 'Program Head' && $user->headedPrograms()->doesntExist()) {
                 $user->headedPrograms()->sync(Program::whereIn('abbreviation', self::PROGRAM_HEAD_PROGRAMS[$email] ?? [])->pluck('id'));
+            }
+
+            // a student has a program
+            if ($role === 'Participant' && $user->enrollments()->doesntExist() && ($program = Program::where('abbreviation', self::STUDENT_PROGRAM[0])->value('id'))) {
+                app(EnrollmentService::class)->enrollCurrent($user, $program, self::STUDENT_PROGRAM[1]);
             }
         }
     }

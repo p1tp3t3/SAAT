@@ -256,7 +256,7 @@ export function PlaceFields({ place, setPlace, kiosks = [], errors = {}, errorPr
                     Check-in Area
                 </Typography>
                 <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
-                    Participants can only check in inside this circle.
+                    Students can only check in inside this circle.
                 </Typography>
 
                 <Stack spacing={2.5} sx={{ mt: 2 }}>

@@ -48,9 +48,9 @@ class StoreUserRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'program_id.required_if' => 'Choose the program of this participant.',
+            'program_id.required_if' => 'Choose the program of this student.',
             'program_ids.required_if' => 'Choose at least one program for this Program Head.',
-            'year_level.required' => 'Choose the year level of this participant.',
+            'year_level.required' => 'Choose the year level of this student.',
             'color.regex' => 'Choose a colour (a hex code such as #2563eb).',
         ];
     }

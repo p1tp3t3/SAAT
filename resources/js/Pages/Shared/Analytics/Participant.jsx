@@ -17,9 +17,9 @@ export default function Participant({ participant, stats, history, analysis, ana
 
     return (
         <>
-            <PageMeta title={`${participant.name} - Analytics`} />
+            <PageMeta title={`${student.name} - Analytics`} />
             <PageHeader
-                title={`${participant.name} - Analytics`}
+                title={`${student.name} - Analytics`}
                 subtitle={participant.program?.abbreviation ?? 'Program not assigned'}
                 // opened from the program head's Students, or the activity organizer's Participants
                 action={<BackButton href={route().current('program-head.*') ? route('program-head.students') : route('admin.participants.index')} />}

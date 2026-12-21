@@ -18,26 +18,12 @@ import Typography from '@mui/material/Typography';
  * A user's details page (participants and program heads): one profile card (photo, name, role, and a program head's
  * programs), then the numbers that fit their role, a student's enrollment history and the activities they organized.
  */
-export default function Show({
-    user,
-    organizedCount,
-    organizedActivities,
-    eligibleActivitiesCount,
-    attendancesCount,
-    headedPrograms = [],
-    programs,
-    enrollments,
-    semesters,
-    yearLevels,
-}) {
+export default function Show({ user, organizedCount, organizedActivities, eligibleActivitiesCount, headedPrograms = [], programs, enrollments, semesters, yearLevels }) {
     const isParticipant = user.roles.some((role) => role.name === 'Participant');
     const isHead = user.roles.some((role) => role.name === 'Program Head');
 
     const metrics = isParticipant
-        ? [
-              { label: 'Eligible Activities', value: eligibleActivitiesCount },
-              { label: 'Total Attendances', value: attendancesCount },
-          ]
+        ? [{ label: 'Eligible Activities', value: eligibleActivitiesCount }]
         : [{ label: 'Activities Organized', value: organizedCount }, ...(isHead ? [{ label: 'Programs Handled', value: headedPrograms.length }] : [])];
 
     return (

@@ -30,11 +30,11 @@ export default function Dashboard({ stats, analyticsSummary, analyses, attendanc
                     value={stats.total_activities}
                     icon="calendar"
                 />
-                <StatCard label="Participants" href={route('admin.participants.index')} description="Accounts with the Participant role" value={stats.participants} icon="group" />
+                <StatCard label="Students" href={route('admin.participants.index')} description="Accounts with the Student role" value={stats.participants} icon="group" />
                 <StatCard
                     label="Attendance Rate"
                     href={route('admin.analytics')}
-                    description="Share of expected participants who attended"
+                    description="Share of expected students who attended"
                     value={pct(stats.attendance_rate)}
                     icon="chart"
                 />
@@ -48,14 +48,14 @@ export default function Dashboard({ stats, analyticsSummary, analyses, attendanc
                 <StatCard
                     label="Absence Rate"
                     href={route('admin.analytics')}
-                    description="Share of expected participants who did not attend"
+                    description="Share of expected students who did not attend"
                     value={pct(analyticsSummary.absence_rate)}
                     icon="x"
                 />
                 <StatCard
                     label={`Below ${alertThreshold(analyses)}% Attendance`}
                     onClick={() => setShowBelow(true)}
-                    description={`Participants whose moving average attendance is below ${alertThreshold(analyses)}% (rolling-average pipeline)`}
+                    description={`Students whose moving average attendance is below ${alertThreshold(analyses)}% (rolling-average pipeline)`}
                     value={belowThreshold(analyses).length}
                     icon="warning"
                 />
@@ -64,7 +64,7 @@ export default function Dashboard({ stats, analyticsSummary, analyses, attendanc
             <Box sx={{ ...grid({ xs: '1fr', lg: '2fr 1fr' }), mt: 4 }}>
                 <SectionCard
                     title="Attendance Trend"
-                    subtitle="Share of expected participants who attended each of your latest activities, oldest first · hover a point for details"
+                    subtitle="Share of expected students who attended each of your latest activities, oldest first · hover a point for details"
                 >
                     <TrendLine
                         points={attendanceTrend.map((item) => ({
@@ -72,7 +72,7 @@ export default function Dashboard({ stats, analyticsSummary, analyses, attendanc
                             label: item.date,
                             value: item.attendance_rate,
                             title: item.title,
-                            detail: `${item.present} of ${item.expected} participants attended`,
+                            detail: `${item.present} of ${item.expected} students attended`,
                         }))}
                     />
                 </SectionCard>

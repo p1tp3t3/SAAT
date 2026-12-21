@@ -44,7 +44,7 @@ export default function Summary({ totals, recentActivities, topActivities, analy
                         <StatusChip label={`${belowThreshold(analyses).length} below ${alertThreshold(analyses)}%`} tone="error" />
                     </Stack>
                 }
-                note={`Each participant's moving average attendance over their last ${rollingWindow} activities (missed activities count as absences; late counts as attended). It describes attendance so far, not academic performance.`}
+                note={`Each student's moving average attendance over their last ${rollingWindow} activities (missed activities count as absences; late counts as attended). It describes attendance so far, not academic performance.`}
                 sx={{ mt: 4 }}
             />
 

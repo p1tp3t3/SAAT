@@ -67,7 +67,7 @@ class KioskSeeder extends Seeder
 
             // (once)
             if (AttendanceRequest::whereIn('activity_schedule_id', $activities->pluck('id'))->doesntExist()) {
-                $students = User::where('email', 'like', 'student%@campustrack.test')->with(['program', 'userProgram', 'enrollments'])->orderBy('email')->get();
+                $students = User::where('email', 'like', 'student%@campustrack.test')->with(['program', 'latestEnrollment', 'enrollments'])->orderBy('email')->get();
                 $activities->filter(fn (ActivitySchedule $activity) => $activity->status === 'completed' && ! $activity->isArchived() && $activity->attendances()->exists())
                     ->take(self::ACTIVITIES)
                     ->each(fn (ActivitySchedule $activity) => $this->addRequests($activity, $students));

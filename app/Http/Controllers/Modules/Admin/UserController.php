@@ -122,7 +122,6 @@ class UserController extends Controller
             'enrollments' => EnrollmentResource::many($user->enrollments),
             'semesters' => SemesterOptionResource::many(Semester::query()->with('schoolYear')->get()->sortByDesc(fn (Semester $semester) => $semester->start_date)),
             'yearLevels' => collect(Enrollment::YEAR_LEVELS)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
-            'attendancesCount' => $user->attendances()->count(),
             // a program head's programs, each linking to its page
             'headedPrograms' => HeadedProgramResource::many($user->headedPrograms),
             'roles' => $this->roleOptions(),
@@ -181,12 +180,10 @@ class UserController extends Controller
     private function savePrograms(User $user, array $validated): void
     {
         if ($validated['role'] === 'Program Head') {
-            $user->setProgram(null);
             $user->headedPrograms()->sync(array_map('intval', $validated['program_ids'] ?? []));
         } else {
             $user->headedPrograms()->detach();
             $programId = $validated['role'] === 'Participant' && isset($validated['program_id']) ? (int) $validated['program_id'] : null;
-            $user->setProgram($programId);
 
             // a participant's program and year level are their enrollment in the current semester
             if ($validated['role'] === 'Participant' && $programId !== null) {
@@ -365,7 +362,7 @@ class UserController extends Controller
 
         $participantRole = Role::where('name', 'Participant')->first();
         if (! $participantRole) {
-            return back()->with('error', 'The Participant role is not configured. Contact your system administrator.');
+            return back()->with('error', 'The Student role is not configured. Contact your system administrator.');
         }
 
         // Pull first so a double click cannot import the same file twice.

@@ -17,7 +17,8 @@ use Inertia\Response;
 
 /**
  * Kiosk Management: the signed-in organizer's own kiosks, used at all of their activities. Adding one, its link, disconnecting its
- * device (another one can then start it) and deleting one that took no attendance. The kiosk's own screen: KioskController.
+ * device (another one can then start it) and deleting one that took no attendance. Administrators only view the organizers' kiosks
+ * and disconnect them (no adding, deleting or link). The kiosk's own screen: KioskController.
  */
 class KioskManagementController extends Controller
 {
@@ -42,6 +43,7 @@ class KioskManagementController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        abort_if($request->user()->hasRole('Administrator'), 403, 'Administrators cannot add kiosks.');
         if (Kiosk::where('organizer_id', $request->user()->id)->count() >= self::LIMIT) {
             return response()->json(['message' => 'You can have at most '.self::LIMIT.' kiosks.'], 422);
         }
@@ -72,7 +74,7 @@ class KioskManagementController extends Controller
 
     /**
      * A kiosk's attendance log, for one activity: those it took attendance for or takes it for now (the dropdown, newest first), and the
-     * attendance taken at it for the chosen one (?activity=, else the one held today, else the newest). Not for administrators: they see no attendance.
+     * attendance taken at it for the chosen one (?activity=, else the one held today, else the newest).
      */
     public function attendance(Request $request, Kiosk $kiosk): JsonResponse
     {
@@ -80,6 +82,8 @@ class KioskManagementController extends Controller
 
         $activities = ActivitySchedule::query()
             ->whereIn('id', Attendance::where('kiosk_id', $kiosk->id)->distinct()->pluck('activity_schedule_id')->merge($kiosk->activities()->modelKeys()))
+            // the activities whose attendance they see (their own; an administrator's for activity organizers)
+            ->whereHas('series', fn ($series) => $series->attendanceSeenBy($request->user()))
             ->orderByStart('desc')
             ->get();
         $chosen = $activities->first(fn (ActivitySchedule $activity) => $activity->getRouteKey() === $request->query('activity'))
@@ -112,6 +116,6 @@ class KioskManagementController extends Controller
 
     private function authorizeKiosk(Kiosk $kiosk): void
     {
-        abort_unless((int) $kiosk->organizer_id === (int) auth()->id(), 403, 'You can only manage your own kiosks.');
+        abort_unless((int) $kiosk->organizer_id === (int) auth()->id() && ! auth()->user()->hasRole('Administrator'), 403, 'You can only manage your own kiosks.');
     }
 }

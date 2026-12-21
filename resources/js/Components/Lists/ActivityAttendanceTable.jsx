@@ -13,7 +13,7 @@ export default function ActivityAttendanceTable({ list }) {
             empty="No attendance data available."
             columns={[
                 idNumberColumn(),
-                { key: 'participant', label: 'Participant', cellSx: { fontWeight: 500 } },
+                { key: 'participant', label: 'Student', cellSx: { fontWeight: 500 } },
                 { key: 'program', label: 'Program' },
                 { key: 'time_in', label: 'Time In' },
                 { key: 'time_out', label: 'Time Out' },

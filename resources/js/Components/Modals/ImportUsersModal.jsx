@@ -19,7 +19,7 @@ const GUIDELINES = [
     "Every row needs the student's ID number (e.g. 2026-00101), a first name, a last name, a valid email address, the program (its abbreviation, e.g. BSIT) and the year level (1, 2, 3 or 4).",
     'Middle name and suffix (e.g. Jr., Sr., III) are optional: leave the cell blank when there is none.',
     'Each ID number and email must be unique: ones repeated in the file or already registered are flagged and not imported.',
-    "Each user is added as a Participant to their own row's program and year level, enrolled in the current semester.",
+    "Each user is added as a Student to their own row's program and year level, enrolled in the current semester.",
     'New accounts start with a default password, shown on the review screen. On their first sign-in, users add their photo and contact number and choose their own password.',
     'Files may be CSV, XLSX or XLS, up to 5 MB.',
     'You review every row before any account is created; the accounts are then created in the background, with a progress bar.',

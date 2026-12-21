@@ -27,7 +27,7 @@
 
 <h2>By Day</h2>
 <table class="records">
-    <thead><tr><th>Day</th><th>Date</th><th>Time</th><th>Venue</th>@if ($separateAudiences)<th>Participants</th>@endif<th>Status</th><th class="right">Expected</th><th class="right">Attended</th><th class="right">Late</th><th class="right">Rate</th></tr></thead>
+    <thead><tr><th>Day</th><th>Date</th><th>Time</th><th>Venue</th>@if ($separateAudiences)<th>Students</th>@endif<th>Status</th><th class="right">Expected</th><th class="right">Attended</th><th class="right">Late</th><th class="right">Rate</th></tr></thead>
     <tbody>
         @foreach ($byDay as $day)
             <tr>

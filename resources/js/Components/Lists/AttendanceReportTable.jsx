@@ -38,7 +38,7 @@ export default function AttendanceReportTable({ list, onPhoto, ...props }) {
             columns={[
                 { key: 'activity', label: 'Activity', cellSx: { fontWeight: 500 } },
                 idNumberColumn(),
-                { key: 'participant', label: 'Participant' },
+                { key: 'participant', label: 'Student' },
                 { key: 'photo_in', label: 'Time In Photo', render: (row) => photoCell(row, 'in') },
                 { key: 'check_in', label: 'Time In' },
                 { key: 'photo_out', label: 'Time Out Photo', render: (row) => photoCell(row, 'out') },

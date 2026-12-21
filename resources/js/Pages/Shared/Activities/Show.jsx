@@ -37,7 +37,7 @@ export default function Show({ activity, attendanceLogs, programs, kiosks: kiosk
     const [photo, setPhoto] = useState(null);
     // a log row whose check-in location is shown on the map
     const [located, setLocated] = useState(null);
-    // administrators see no attendance (attendanceLogs is null)
+    // the attendance log: for the one who created it (an administrator's: the activity organizers); null for the others, also administrators
     const seesAttendance = attendanceLogs !== null && attendanceLogs !== undefined;
     const [rows, setRows] = useState(attendanceLogs ?? []);
     const [count, setCount] = useState(activity.attendances_count);
@@ -125,7 +125,7 @@ export default function Show({ activity, attendanceLogs, programs, kiosks: kiosk
         ['Time', multiDay ? differs(days) : [activity.start_time, activity.end_time].filter(Boolean).join(' – ') || 'Not set'],
         ['Registration', registrationText(activity)],
         ['Location', activity.separate_locations ? differs(days) : activity.location || 'Not specified'],
-        ['Participants', activity.separate_audiences ? differs(days) : targetLabel(activity)],
+        ['Students', activity.separate_audiences ? differs(days) : targetLabel(activity)],
         ...(seesAttendance ? [['Attended', count]] : []),
     ];
 

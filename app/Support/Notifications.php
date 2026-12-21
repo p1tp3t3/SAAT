@@ -70,14 +70,17 @@ class Notifications
     }
 
     /**
-     * Attendance sent at the kiosk by ID number is waiting: to the activity organizers and the program head whose activity it is.
-     * Only for the first one waiting at an activity (many students can send theirs at once).
+     * Attendance sent at the kiosk by ID number is waiting: to the one who created the activity (they review it); an
+     * administrator's, to the activity organizers. Only for the first one waiting at an activity (many students can send theirs at once).
      */
     public static function attendanceRequested(ActivitySchedule $activity): void
     {
-        $reviewers = self::active()->where(fn ($query) => $query
-            ->whereHas('roles', fn ($roles) => $roles->where('name', 'Activity Organizer'))
-            ->orWhere(fn ($own) => $own->whereKey($activity->organizer_id)->whereHas('roles', fn ($roles) => $roles->where('name', 'Program Head'))))->get(['id']);
+        $byAdministrator = (bool) $activity->series?->organizer?->hasRole('Administrator');
+        $reviewers = self::active()
+            ->when($byAdministrator,
+                fn ($query) => $query->whereHas('roles', fn ($roles) => $roles->where('name', 'Activity Organizer')),
+                fn ($query) => $query->whereKey($activity->organizer_id))
+            ->get(['id']);
 
         self::send($reviewers, 'attendance', 'Attendance requests to review', $activity->title, route('admin.attendance-requests.index'));
     }
@@ -102,7 +105,8 @@ class Notifications
             $title = $activity->title.' starts soon';
             $when = 'Starts '.$day->starts_at->format('M d, g:i A');
 
-            $staff = self::active()->where(fn ($query) => $query->whereHas('roles', fn ($roles) => $roles->where('name', 'Administrator'))->orWhereKey($activity->organizer_id))->get();
+            // its organizer (not the administrators: system administrators, who see no activities)
+            $staff = self::active()->whereKey($activity->organizer_id)->whereDoesntHave('roles', fn ($roles) => $roles->where('name', 'Administrator'))->get();
             $programIds = $activity->audienceOf($day)['program_ids'];
             $heads = self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Program Head'))
                 ->when($programIds !== [], fn ($query) => $query->whereHas('headedPrograms', fn ($programs) => $programs->whereIn('program.id', $programIds)))

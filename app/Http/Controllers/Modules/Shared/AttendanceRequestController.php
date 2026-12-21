@@ -33,7 +33,7 @@ class AttendanceRequestController extends Controller
         return Inertia::render('Shared/Attendance/Requests', [
             'requests' => AttendanceRequestResource::many(AttendanceRequest::query()
                 ->reviewableBy($request->user())
-                ->with(['user.userProgram.program', 'activity', 'kiosk', 'reviewer'])
+                ->with(['user.latestEnrollment.program', 'activity', 'kiosk', 'reviewer'])
                 ->orderByRaw("status = 'pending' desc")
                 ->latest('submitted_at')
                 ->latest('id')

@@ -9,12 +9,12 @@ import PageMeta from '@/Components/Others/PageMeta';
  */
 export default function Participants({ programs, selectedProgram, selectedYearLevel, schoolYears, selectedSchoolYear, selectedSemester, activityCount, participants }) {
     const program = programs.find((item) => item.id === selectedProgram);
-    const subtitle = `Participants of the ${activityCount} ${activityCount === 1 ? 'activity' : 'activities'} you manage · ${program ? program.abbreviation : 'all programs'}`;
+    const subtitle = `Students of the ${activityCount} ${activityCount === 1 ? 'activity' : 'activities'} you manage · ${program ? program.abbreviation : 'all programs'}`;
 
     return (
         <>
-            <PageMeta title="Participants" />
-            <PageHeader title="Participants" subtitle={subtitle} />
+            <PageMeta title="Students" />
+            <PageHeader title="Students" subtitle={subtitle} />
             <StudentAttendanceTable
                 filter={
                     <>
@@ -24,9 +24,9 @@ export default function Participants({ programs, selectedProgram, selectedYearLe
                     </>
                 }
                 list={participants}
-                label="Participant"
-                searchPlaceholder="Search participants..."
-                empty="No participants for your activities yet."
+                label="Student"
+                searchPlaceholder="Search students..."
+                empty="No students for your activities yet."
             />
         </>
     );

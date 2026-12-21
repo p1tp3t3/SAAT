@@ -103,4 +103,22 @@ class Activity extends Model
         return $user->hasRole('Administrator')
             || ($user->organizesActivities() && (int) $this->organizer_id === (int) $user->id);
     }
+
+    /**
+     * Whether the user sees its attendance (and reviews its attendance requests): the one who created it; an administrator's
+     * (administrators see no attendance) by the activity organizers. See scopeAttendanceSeenBy.
+     */
+    public function attendanceSeenBy(User $user): bool
+    {
+        return $user->seesAttendance()
+            && ((int) $this->organizer_id === (int) $user->id || ($user->hasRole('Activity Organizer') && (bool) $this->organizer?->hasRole('Administrator')));
+    }
+
+    /** The ones whose attendance the user sees (attendanceSeenBy). */
+    public function scopeAttendanceSeenBy(Builder $query, User $user): Builder
+    {
+        return $query->where(fn (Builder $series) => $series->where('organizer_id', $user->id)
+            ->when($user->hasRole('Activity Organizer'), fn (Builder $series) => $series->orWhereHas('organizer.roles', fn (Builder $roles) => $roles->where('name', 'Administrator'))))
+            ->when(! $user->seesAttendance(), fn (Builder $series) => $series->whereRaw('1 = 0'));
+    }
 }

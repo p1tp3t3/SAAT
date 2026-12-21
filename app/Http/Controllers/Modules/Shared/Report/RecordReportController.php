@@ -30,7 +30,7 @@ class RecordReportController extends Controller
 
         $user->load(['program', 'currentEnrollment']);
         $stats = $analytics->participantStats($user);
-        $analysis = $analyses->analyzeUser($user->fresh()->load(['program', 'userProgram', 'currentEnrollment', 'attendances.activity']));
+        $analysis = $analyses->analyzeUser($user->fresh()->load(['program', 'latestEnrollment', 'currentEnrollment', 'attendances.activity']));
 
         return $this->pdf($request, 'reports.student', 'student_analytics_'.($user->id_number ?: $user->id), [
             'student' => [
@@ -58,7 +58,7 @@ class RecordReportController extends Controller
         // the students it is open to (a program head: of their programs) and their check-ins
         $students = User::query()->withRole('Participant')
             ->when($headOnly, fn ($query) => $query->inPrograms($viewer->headedProgramIds()))
-            ->with(['program', 'userProgram', 'currentEnrollment', 'enrollments', 'roles'])
+            ->with(['program', 'latestEnrollment', 'currentEnrollment', 'enrollments', 'roles'])
             ->get()
             ->filter(fn (User $student) => $activity->isEligibleFor($student))
             ->values();
@@ -118,7 +118,7 @@ class RecordReportController extends Controller
             'activity' => $activity,
             // with participants per day, they are in the table of the days
             'separateAudiences' => $days->count() > 1 && $activity->hasSeparateAudiences(),
-            'audience' => $days->count() > 1 && $activity->hasSeparateAudiences() ? 'Different participants each '.(count($activity->dayDates()) > 1 ? 'day' : 'time slot').' (see By Day)' : $activity->audienceLabel(),
+            'audience' => $days->count() > 1 && $activity->hasSeparateAudiences() ? 'Different students each '.(count($activity->dayDates()) > 1 ? 'day' : 'time slot').' (see By Day)' : $activity->audienceLabel(),
             'scope' => $headOnly ? 'Students of '.$viewer->headedPrograms()->pluck('abbreviation')->implode(', ') : 'Every student it is open to',
             'totals' => [
                 'students' => $students->count(),

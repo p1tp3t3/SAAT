@@ -577,7 +577,8 @@ function FitKiosks({ center, radius, kiosks }) {
 
     useEffect(() => {
         if (shown) {
-            const bounds = L.latLng(center).toBounds(radius * 2);
+            // (no check-in area: around the kiosks only)
+            const bounds = center ? L.latLng(center).toBounds(radius * 2) : L.latLngBounds([]);
             kiosks.forEach((kiosk) => bounds.extend([kiosk.location.lat, kiosk.location.lng]));
             map.fitBounds(bounds, { padding: [30, 30], maxZoom: 18 });
         }
@@ -600,7 +601,7 @@ export function GeofencePreview({ latitude, longitude, radius, kiosks = [], focu
     return (
         <FullscreenFrame frameRef={frameRef} fullscreen={fullscreen} fallback={fallback} portalTarget={portalTarget}>
             <MapContainer
-                center={focus ? [focus.lat, focus.lng] : center}
+                center={focus ? [focus.lat, focus.lng] : (center ?? [DEFAULT_CENTER.lat, DEFAULT_CENTER.lng])}
                 zoom={focus ? 18 : 15}
                 {...zoomByHand}
                 className={`z-0 w-full rounded-[5px] border border-slate-300 bg-slate-50 dark:border-slate-600 dark:bg-slate-800/50 ${className}`}

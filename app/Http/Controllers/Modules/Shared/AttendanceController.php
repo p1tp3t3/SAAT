@@ -30,8 +30,8 @@ class AttendanceController extends Controller
     public function updates(ActivitySchedule $activity): JsonResponse
     {
         $this->authorizeActivityView($activity);
-        // administrators do not see attendance
-        abort_unless(request()->user()->seesAttendance(), 403);
+        // the one who created the activity (an administrator's: the activity organizers)
+        abort_unless((bool) $activity->series?->attendanceSeenBy(request()->user()), 403);
 
         $attendances = Attendance::query()
             ->where('activity_schedule_id', $activity->id)
@@ -50,7 +50,8 @@ class AttendanceController extends Controller
     public function photo(ActivitySchedule $activity, Attendance $attendance, string $type = 'in')
     {
         $this->authorizeActivityView($activity);
-        abort_unless(request()->user()->seesAttendance(), 403);
+        // the one who created the activity (an administrator's: the activity organizers)
+        abort_unless((bool) $activity->series?->attendanceSeenBy(request()->user()), 403);
         abort_unless((int) $attendance->activity_schedule_id === (int) $activity->id, 404);
 
         return $this->attendancePhoto($attendance, $type);
@@ -98,7 +99,7 @@ class AttendanceController extends Controller
         // the kiosk whose QR code was scanned (none: the activity's own code)
         $kiosk = $needsQr ? $request->kiosk() : null;
 
-        $attendanceUser = User::with('userProgram')->find($userId);
+        $attendanceUser = User::with('latestEnrollment')->find($userId);
 
         if (! $attendanceUser || ! $activity->isEligibleFor($attendanceUser)) {
             return response()->json(['message' => 'You are not eligible for this activity because your program is not included.'], 403);
@@ -118,7 +119,7 @@ class AttendanceController extends Controller
         // the day can have its own participants
         if (! $activity->isEligibleOn($attendanceUser, $day)) {
             return response()->json([
-                'message' => 'You are not a participant on '.($dayLabel ?? 'this day').'. It is for: '.$activity->audienceLabel($day).'.',
+                'message' => 'You are not a student on '.($dayLabel ?? 'this day').'. It is for: '.$activity->audienceLabel($day).'.',
             ], 403);
         }
         $activityEnd = $day->ends_at->copy()->timezone(config('app.timezone'));

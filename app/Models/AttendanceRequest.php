@@ -88,11 +88,9 @@ class AttendanceRequest extends Model
         return ActivityFiles::logs($this->activity).'/'.basename($this->face_photo);
     }
 
-    /** The ones this user reviews: activity organizers every activity's, program heads those of their own activities. */
+    /** The ones this user reviews: those of the activities they created (an administrator's: the activity organizers). */
     public function scopeReviewableBy(Builder $query, User $user): Builder
     {
-        return $user->hasRole('Activity Organizer')
-            ? $query
-            : $query->whereHas('activity', fn (Builder $activities) => $activities->organizedBy($user->id));
+        return $query->whereHas('activity.series', fn (Builder $series) => $series->attendanceSeenBy($user));
     }
 }

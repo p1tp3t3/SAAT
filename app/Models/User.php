@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\EnrollmentService;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -156,17 +157,16 @@ class User extends Authenticatable
         $this->unsetRelation('profile');
     }
 
-    public function userProgram(): HasOne
+    /** Their newest enrollment (of the latest semester they were enrolled in): their program now. */
+    public function latestEnrollment(): HasOne
     {
-        return $this->hasOne(UserProgram::class);
+        return $this->hasOne(Enrollment::class)->where('enrollments.id', Enrollment::newestId());
     }
 
-    /**
-     * The user's program, reached through the user_program table.
-     */
+    /** Their program now: the one of their newest enrollment. */
     public function program(): HasOneThrough
     {
-        return $this->hasOneThrough(Program::class, UserProgram::class, 'user_id', 'id', 'id', 'program_id');
+        return $this->hasOneThrough(Program::class, Enrollment::class, 'user_id', 'id', 'id', 'program_id')->where('enrollments.id', Enrollment::newestId());
     }
 
     /** The activities they created. */
@@ -186,7 +186,10 @@ class User extends Authenticatable
         return $this->hasMany(Attendance::class);
     }
 
-    /** Sees attendance (counts, logs, check-in photos): activity organizers and program heads, not administrators. */
+    /**
+     * Sees attendance (counts, logs, check-in photos): activity organizers and program heads, not administrators (system
+     * administrators). Of which activities: Activity::attendanceSeenBy.
+     */
     public function seesAttendance(): bool
     {
         return $this->hasRole(['Activity Organizer', 'Program Head']);
@@ -214,11 +217,11 @@ class User extends Authenticatable
      */
     public function getProgramIdAttribute(): ?int
     {
-        $programId = $this->relationLoaded('userProgram')
-            ? $this->userProgram?->program_id
+        $programId = $this->relationLoaded('latestEnrollment')
+            ? $this->latestEnrollment?->program_id
             : ($this->relationLoaded('program')
                 ? $this->program?->id
-                : $this->userProgram()->value('program_id'));
+                : $this->latestEnrollment()->value('program_id'));
 
         return $programId === null ? null : (int) $programId;
     }
@@ -285,16 +288,21 @@ class User extends Authenticatable
         return $this->roles()->value('name');
     }
 
+    /** Enrolls them in this program in the current semester (keeping their year level); null changes nothing. */
     public function setProgram(?int $programId): void
     {
-        if ($programId === null) {
-            $this->userProgram()->delete();
-        } else {
-            $this->userProgram()->updateOrCreate(['user_id' => $this->id], ['program_id' => $programId]);
+        if ($programId !== null) {
+            app(EnrollmentService::class)->enrollCurrent($this, $programId, $this->currentEnrollment()->value('year_level'));
         }
+    }
 
-        $this->unsetRelation('userProgram');
+    /** Their program changed: it is read again. */
+    public function forgetProgram(): void
+    {
+        $this->unsetRelation('latestEnrollment');
         $this->unsetRelation('program');
+        $this->unsetRelation('currentEnrollment');
+        $this->unsetRelation('enrollments');
     }
 
     public function scopeWithRole(Builder $query, string $role): Builder
@@ -312,7 +320,7 @@ class User extends Authenticatable
 
     /**
      * Their program and year level in a semester (Semester::periods), or null when they were not a student yet, or no longer:
-     * past activities keep the participants they had. For a list, load userProgram and enrollments beforehand.
+     * past activities keep the participants they had. For a list, load latestEnrollment and enrollments beforehand.
      * - the current semester (and days to come): their program now, and the year level they are enrolled in
      * - a past one: their enrollment in it; without one, the program of the enrollment before it (unless they dropped or
      *   graduated), or of their first one when their account is from then
@@ -401,14 +409,14 @@ class User extends Authenticatable
     /** @param  array<int, int>  $programIds */
     public function scopeInPrograms(Builder $query, array $programIds): Builder
     {
-        return $query->whereHas('userProgram', fn (Builder $link) => $link->whereIn('program_id', $programIds));
+        return $query->whereHas('latestEnrollment', fn (Builder $link) => $link->whereIn('program_id', $programIds));
     }
 
     public function scopeInProgram(Builder $query, ?int $programId): Builder
     {
         return $programId === null
-            ? $query->whereDoesntHave('userProgram')
-            : $query->whereHas('userProgram', fn (Builder $link) => $link->where('program_id', $programId));
+            ? $query->whereDoesntHave('latestEnrollment')
+            : $query->whereHas('latestEnrollment', fn (Builder $link) => $link->where('program_id', $programId));
     }
 
     /** The folder of profile pictures on the "local" disk (the database keeps only the file name). */

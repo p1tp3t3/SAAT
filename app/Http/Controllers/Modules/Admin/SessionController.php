@@ -22,7 +22,7 @@ class SessionController extends Controller
     public function index(): Response
     {
         $sessions = UserSessions::active()->orderByDesc('last_activity')->get();
-        $users = User::with('roles', 'userProgram.program')->whereIn('id', $sessions->pluck('user_id')->unique())->get()->keyBy('id');
+        $users = User::with('roles', 'latestEnrollment.program')->whereIn('id', $sessions->pluck('user_id')->unique())->get()->keyBy('id');
 
         $rows = $sessions
             ->filter(fn ($session) => ($user = $users->get($session->user_id)) && UserSessions::limitedToOneDevice($user))

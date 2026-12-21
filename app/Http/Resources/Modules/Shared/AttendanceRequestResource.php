@@ -8,7 +8,7 @@ use App\Support\Present;
 use Illuminate\Http\Request;
 
 /**
- * A row of the Attendance Requests page. Load user.userProgram.program, activity, kiosk and reviewer beforehand.
+ * A row of the Attendance Requests page. Load user.latestEnrollment.program, activity, kiosk and reviewer beforehand.
  *
  * @mixin AttendanceRequest
  */
@@ -20,9 +20,9 @@ class AttendanceRequestResource extends Resource
 
         return [
             'id' => $this->id,
-            'name' => $this->user?->name ?? 'Unknown participant',
+            'name' => $this->user?->name ?? 'Unknown student',
             'id_number' => $this->user?->id_number,
-            'program' => $this->user?->userProgram?->program?->abbreviation,
+            'program' => $this->user?->latestEnrollment?->program?->abbreviation,
             'activity' => $this->activity?->title,
             'day' => ($day ? $this->activity->dayLabel($day) : null) ?? $this->attendance_date->format('M d, Y'),
             'kiosk' => $this->kiosk?->kiosk_code,

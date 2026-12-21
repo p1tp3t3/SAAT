@@ -17,11 +17,10 @@ import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 
 function navFor(user) {
-    // administrators run the system (accounts, programs, maintenance and logs) and the activities
+    // administrators run the system (accounts, programs, kiosks, maintenance and logs), not the activities
     if (user.is_admin) {
         return [
             { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
-            { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
             { key: 'kiosks', label: 'Kiosk Management', icon: 'monitor', href: route('admin.kiosks.index'), active: route().current('admin.kiosks.*') },
             { key: 'programs', label: 'Programs', icon: 'program', href: route('admin.programs.index'), active: route().current('admin.programs.*') },
             {
@@ -70,7 +69,7 @@ function navFor(user) {
                 href: route('admin.attendance-requests.index'),
                 active: route().current('admin.attendance-requests.*'),
             },
-            { key: 'participants', label: 'Participants', icon: 'users', href: route('admin.participants.index'), active: route().current('admin.participants.*') },
+            { key: 'participants', label: 'Students', icon: 'users', href: route('admin.participants.index'), active: route().current('admin.participants.*') },
             // the programs: view only
             { key: 'programs', label: 'Programs', icon: 'program', href: route('admin.programs.index'), active: route().current('admin.programs.*') },
             {
@@ -210,8 +209,8 @@ export default function AuthenticatedLayout({ children }) {
                             zIndex: 1,
                             flexShrink: 0,
                             px: { xs: 2, md: 4 },
-                            py: 1.5,
-                            minHeight: 52,
+                            py: 1,
+                            minHeight: 60,
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'space-between',
@@ -220,9 +219,15 @@ export default function AuthenticatedLayout({ children }) {
                         }}
                     >
                         <Box sx={{ minWidth: 0 }}>
-                            <Typography component="h1" noWrap sx={{ fontWeight: 700, fontSize: '1.05rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                            <Typography component="h1" noWrap sx={{ fontWeight: 700, fontSize: '0.9rem', lineHeight: 1.4, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                                 {heading}
                             </Typography>
+                            {/* the page's description (PageHeader subtitle) */}
+                            {meta.subtitle && (
+                                <Typography component="div" noWrap sx={{ fontSize: '0.8125rem', lineHeight: 1.4, color: 'text.secondary' }}>
+                                    {meta.subtitle}
+                                </Typography>
+                            )}
                         </Box>
                         {/* The page's <PageHeader action /> buttons */}
                         {meta.action && <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>{meta.action}</Box>}
@@ -277,5 +282,5 @@ function roleCaption(user) {
     if (user.is_admin) return 'Admin';
     if (user.is_organizer) return 'Activity Organizer';
     if (user.is_program_head) return withDetails('Program Head', user.headed_programs ?? []);
-    return withDetails('Participant', [user.program?.abbreviation, user.year_level_label].filter(Boolean));
+    return withDetails('Student', [user.program?.abbreviation, user.year_level_label].filter(Boolean));
 }

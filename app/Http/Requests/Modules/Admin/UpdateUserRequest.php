@@ -24,7 +24,8 @@ class UpdateUserRequest extends FormRequest
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($this->route('user')?->id)],
             'role' => ['required', 'exists:roles,name'],
             // no password here: an administrator resets it instead (UserController::resetPassword)
-            'program_id' => ['nullable', 'exists:program,id'],
+            // a student always has a program
+            'program_id' => ['nullable', 'exists:program,id', 'required_if:role,Participant'],
             // a staff account's colour (its activities on the calendar); empty: its role's colour
             'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
             // a Program Head monitors one or more programs
@@ -35,7 +36,7 @@ class UpdateUserRequest extends FormRequest
                 'nullable',
                 'integer',
                 Rule::in(array_keys(Enrollment::YEAR_LEVELS)),
-                Rule::requiredIf(fn () => $this->input('role') === 'Participant' && filled($this->input('program_id'))),
+                Rule::requiredIf(fn () => $this->input('role') === 'Participant'),
             ],
         ];
     }
@@ -43,8 +44,9 @@ class UpdateUserRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'program_id.required_if' => 'Choose the program of this student.',
             'program_ids.required_if' => 'Choose at least one program for this Program Head.',
-            'year_level.required' => 'Choose the year level of this participant.',
+            'year_level.required' => 'Choose the year level of this student.',
             'color.regex' => 'Choose a colour (a hex code such as #2563eb).',
         ];
     }

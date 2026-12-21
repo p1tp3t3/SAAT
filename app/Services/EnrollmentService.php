@@ -8,8 +8,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Enrolls students per semester. Enrolling in the current semester (by date) also sets the student's current program
- * (user_program), which the rest of the system reads; enrollments in other semesters are history only.
+ * Enrolls students per semester. A student's program now is the one of their newest enrollment (User::program).
  */
 class EnrollmentService
 {
@@ -21,9 +20,7 @@ class EnrollmentService
                 ['program_id' => $programId, 'year_level' => $yearLevel, 'status' => $status],
             );
 
-            if ($semester->is(Semester::current())) {
-                $student->setProgram($programId);
-            }
+            $student->forgetProgram();
 
             return $enrollment;
         });

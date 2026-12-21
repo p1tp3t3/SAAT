@@ -32,7 +32,7 @@ export default function Dashboard({ programs, selectedProgram, summary, trend, n
                     href={route('program-head.students', query)}
                     value={summary.students}
                     icon="group"
-                    description="Participants enrolled in these programs"
+                    description="Students enrolled in these programs"
                 />
                 <StatCard
                     label="Activities"

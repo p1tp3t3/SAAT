@@ -48,7 +48,7 @@ export default function SeriesScheduleTable({ list, onEdit, onDelete, showAttend
                         )),
                 },
                 { key: 'target', label: 'Target', render: targetLabel },
-                ...(showAttended ? [{ key: 'attendances_count', label: 'Attended' }] : []),
+                ...(showAttended ? [{ key: 'attendances_count', label: 'Attended', render: (row) => row.attendances_count ?? '—' }] : []),
                 { key: 'status', label: 'Status', render: (activity) => <StatusChip status={activity.status} /> },
                 {
                     key: 'actions',

@@ -160,7 +160,7 @@ class KioskController extends Controller
         $clientId = $request->validated('client_id');
         $at = now()->subSeconds((int) $request->validated('age_seconds'));
 
-        $student = User::with('userProgram')->where('id_number', $idNumber)->where('activate', true)->first();
+        $student = User::with('latestEnrollment')->where('id_number', $idNumber)->where('activate', true)->first();
         if (! $student?->hasRole('Participant')) {
             return $refuse("No student has the ID number {$idNumber}. Check it and try again.");
         }
@@ -188,7 +188,7 @@ class KioskController extends Controller
                 return $refuse('Attendance was only open on '.$day->date->format('M d, Y').'.');
             }
             if (! $activity->isEligibleFor($student) || ! $activity->isEligibleOn($student, $day)) {
-                return $refuse('You are not a participant of this activity. It is for: '.$activity->audienceLabel($day).'.');
+                return $refuse('You are not a student of this activity. It is for: '.$activity->audienceLabel($day).'.');
             }
 
             $mode = $at->gte($day->ends_at) ? 'time-out' : 'time-in';

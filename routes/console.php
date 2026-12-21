@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Enrollment;
 use App\Models\Kiosk;
 use App\Models\User;
 use App\Services\SchoolYearService;
@@ -68,6 +69,25 @@ Schedule::command('notifications:upcoming')->everyFifteenMinutes()->withoutOverl
 // made again as SAAT's own (App\Models\Notification: user_id, type, title, body, href, read_at). The old
 // notifications are not kept (they are only the bell's messages).
 $addReportFilterRole = function ($command): void {
+    // a student's program now is the one of their newest enrollment: user_program is gone (a program it had that their newest
+    // enrollment does not is first saved as their enrollment in the current semester)
+    if (Schema::hasTable('user_program') && Schema::hasTable('enrollments')) {
+        $moved = 0;
+        foreach (DB::table('user_program')->get() as $link) {
+            $newest = Enrollment::where('user_id', $link->user_id)->where('enrollments.id', Enrollment::newestId())->value('program_id');
+            if ((int) $newest !== (int) $link->program_id && ($student = User::find($link->user_id))) {
+                $student->setProgram((int) $link->program_id);
+                $moved++;
+            }
+        }
+        Schema::drop('user_program');
+        $command->info("The user_program table was removed: the students' programs come from their enrollments ({$moved} enrolled in the current semester).");
+    }
+    // the Participant role is shown as Student
+    if (Schema::hasTable('roles') && DB::table('roles')->where('name', 'Participant')->where(fn ($roles) => $roles->whereNull('display_name')->orWhere('display_name', '!=', 'Student'))->exists()) {
+        DB::table('roles')->where('name', 'Participant')->update(['display_name' => 'Student', 'description' => 'Student who attends activities']);
+        $command->info('The Participant role is now shown as Student.');
+    }
     if (Schema::hasTable('report_filters') && ! Schema::hasColumn('report_filters', 'role')) {
         Schema::table('report_filters', fn ($table) => $table->string('role', 40)->nullable()->after('program_id'));
         $command->info('The report filters now have a role (the administrators\' reports).');
@@ -280,6 +300,7 @@ Artisan::command('migrate:adopt-clean', function () use ($rebuildOldNotification
 
     // first: the check below compares the recorded migrations with the files
     $dropSecurityMonitor($this);
+    DB::table('migrations')->where('migration', '2026_11_26_000005_create_user_program_table')->delete();
 
     // the clean create_* migrations that stand for the old ones (newer migrations are run normally afterwards)
     $clean = collect(File::files(database_path('migrations')))

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Query\Builder;
 
 /**
  * A student's enrollment in one semester: the program and year level they had then.
@@ -39,6 +40,19 @@ class Enrollment extends Model
     public function program(): BelongsTo
     {
         return $this->belongsTo(Program::class);
+    }
+
+    /**
+     * For where('enrollments.id', ...): the id of the student's newest enrollment (of the latest semester they were enrolled in),
+     * which is their program now.
+     */
+    public static function newestId(): \Closure
+    {
+        return fn (Builder $newest) => $newest->select('newest.id')->from('enrollments as newest')
+            ->join('semesters', 'semesters.id', '=', 'newest.semester_id')
+            ->whereColumn('newest.user_id', 'enrollments.user_id')
+            ->orderByDesc('semesters.start_date')->orderByDesc('newest.id')
+            ->limit(1);
     }
 
     public static function yearLevelLabel(?int $yearLevel): ?string

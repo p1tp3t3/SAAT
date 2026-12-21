@@ -59,7 +59,7 @@ const roles = [
         items: ['Create activities for their programs', 'Show the QR code for check-in', 'Follow their students’ attendance', 'View program reports'],
     },
     {
-        title: 'Participant',
+        title: 'Student',
         subtitle: 'Checks in and keeps track',
         items: ['See upcoming activities', 'Check in by scanning the QR code', 'View their attendance history'],
     },
@@ -111,7 +111,7 @@ const footerColumns = [
             { label: 'Administrators', href: '#roles' },
             { label: 'Activity Organizers', href: '#roles' },
             { label: 'Program Heads', href: '#roles' },
-            { label: 'Participants', href: '#roles' },
+            { label: 'Students', href: '#roles' },
         ],
     },
     {

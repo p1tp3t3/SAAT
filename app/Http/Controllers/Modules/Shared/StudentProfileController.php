@@ -27,8 +27,8 @@ use Inertia\Response;
 /**
  * A student's profile (read-only), for administrators (every student), activity organizers (the students their
  * activities are open to) and program heads (the students of the programs they head). Tabs: About, Enrollment
- * History, Attendance Log, and Analytics (their attendance numbers and rolling average) for activity organizers and
- * program heads only.
+ * History, and Attendance Log and Analytics (their attendance numbers and rolling average) for activity organizers and
+ * program heads only (administrators see no attendance).
  */
 class StudentProfileController extends Controller
 {
@@ -44,8 +44,8 @@ class StudentProfileController extends Controller
             // About: who they are, and their program and year level in each semester
             'student' => StudentProfileResource::one($user),
             'enrollments' => self::enrollmentHistory($user),
-            // Attendance Log: every check-in the student made (Time In / Time Out at an activity), newest first (every viewer)
-            'attendanceLog' => AttendanceLog::forUser($user),
+            // Attendance Log: every check-in the student made (Time In / Time Out at an activity), newest first (not for administrators)
+            'attendanceLog' => self::seesAnalytics($viewer) ? AttendanceLog::forUser($user) : null,
             // Analytics: activity organizers and program heads only
             'analytics' => self::seesAnalytics($viewer) ? $this->analytics($user, $stats, $analyses, $analytics) : null,
             // administrators add, change and remove the student's enrollments here
@@ -62,7 +62,7 @@ class StudentProfileController extends Controller
     /** The Analytics tab: attendance numbers, and the rolling average analysis step by step. */
     private function analytics(User $user, array $stats, AttendanceAnalysisService $analyses, AttendanceAnalyticsService $analytics): array
     {
-        $analysis = $analyses->analyzeUser($user->fresh()->load(['program', 'userProgram', 'currentEnrollment', 'attendances.activity']));
+        $analysis = $analyses->analyzeUser($user->fresh()->load(['program', 'latestEnrollment', 'currentEnrollment', 'attendances.activity']));
 
         return [
             'stats' => [

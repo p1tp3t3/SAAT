@@ -32,7 +32,7 @@ class SessionResource extends Resource
                 'name' => $this->user->name,
                 'id_number' => $this->user->id_number,
                 'email' => $this->user->email,
-                'program' => $this->user->userProgram?->program?->abbreviation,
+                'program' => $this->user->latestEnrollment?->program?->abbreviation,
             ],
             'device' => UserSessions::device($this->resource->user_agent),
             'ip_address' => $this->resource->ip_address,

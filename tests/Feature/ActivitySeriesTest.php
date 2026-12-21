@@ -38,8 +38,9 @@ it('holds an activity again: each schedule is numbered by its first date and its
         ->assertJsonPath('message', 'Batch 2 (2027-01-20-02) added!');
     // its own title cannot be empty
     ($this->add)($this->series, ['schedule_title' => '', ...($this->days)('2027-02-10')])->assertStatus(422)->assertJsonValidationErrors('schedule_title');
-    // an administrator can add one: it stays the organizer's
-    ($this->add)($this->series, ($this->days)('2027-02-10'), $this->admin)->assertCreated();
+    // an administrator (a system administrator) cannot: no activities for them
+    ($this->add)($this->series, ($this->days)('2027-02-10'), $this->admin)->assertForbidden();
+    ($this->add)($this->series, ($this->days)('2027-02-10'))->assertCreated();
 
     $schedules = $this->series->schedules()->get();
     expect($schedules->pluck('schedule_no')->all())->toBe(['2027-02-10-03', '2027-01-20-02', '2026-12-15-01'])

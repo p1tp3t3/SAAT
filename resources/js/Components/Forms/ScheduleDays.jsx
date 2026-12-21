@@ -118,7 +118,7 @@ function TimeSlot({ slot, index, name, onChange, onRemove, participants }) {
                             size="small"
                             disabled={busy}
                             aria-expanded={editing}
-                            aria-label={`${editing ? 'Close' : 'Change'} the participants of ${label}`}
+                            aria-label={`${editing ? 'Close' : 'Change'} the students of ${label}`}
                             onClick={() => participants.onOpenSlot(editing ? null : slotOf(slot))}
                         >
                             {editing ? 'Done' : 'Change'}

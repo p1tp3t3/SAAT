@@ -29,7 +29,7 @@ class AnalyticsController extends Controller
         $this->authorizeActivity($activity);
         $activity->load('organizer');
 
-        $attendances = Attendance::with('user.program', 'user.userProgram', 'user.roles', 'user.enrollments', Attendance::KIOSK)
+        $attendances = Attendance::with('user.program', 'user.latestEnrollment', 'user.roles', 'user.enrollments', Attendance::KIOSK)
             ->where('activity_schedule_id', $activity->id)
             ->latest('check_in_time')
             ->get()
@@ -111,12 +111,12 @@ class AnalyticsController extends Controller
     private function seriesAnalytics(Activity $series, AttendanceAnalyticsService $analytics): array
     {
         $schedules = $series->schedules()->reorder()->with('activityDays', 'series')->orderByStart()->get();
-        $records = Attendance::with('user.program', 'user.userProgram', 'user.roles', 'user.enrollments')
+        $records = Attendance::with('user.program', 'user.latestEnrollment', 'user.roles', 'user.enrollments')
             ->whereIn('activity_schedule_id', $schedules->pluck('id'))
             ->whereIn('status', Attendance::ATTENDED)
             ->get()
             ->groupBy('activity_schedule_id');
-        $participants = User::query()->withRole('Participant')->with('program', 'userProgram', 'roles', 'enrollments')->get();
+        $participants = User::query()->withRole('Participant')->with('program', 'latestEnrollment', 'roles', 'enrollments')->get();
         $byProgram = [];
         // a student's program on a date (the one they were expected by), by its abbreviation
         $abbreviations = Program::pluck('abbreviation', 'id');
@@ -194,7 +194,7 @@ class AnalyticsController extends Controller
         $user->load('program', 'roles');
 
         $stats = $analytics->participantStats($user);
-        $analysis = $analyses->analyzeUser($user->fresh()->load(['program', 'userProgram', 'currentEnrollment', 'attendances.activity']));
+        $analysis = $analyses->analyzeUser($user->fresh()->load(['program', 'latestEnrollment', 'currentEnrollment', 'attendances.activity']));
 
         return Inertia::render('Shared/Analytics/Participant', [
             'participant' => [
@@ -271,7 +271,7 @@ class AnalyticsController extends Controller
     protected function activityPrograms(ActivitySchedule $activity, Collection $attendances, Collection $days): Collection
     {
         $participants = User::query()
-            ->with('program', 'userProgram', 'roles', 'enrollments')
+            ->with('program', 'latestEnrollment', 'roles', 'enrollments')
             ->withRole('Participant')
             ->get()
             ->filter(fn (User $participant) => $activity->isEligibleFor($participant))
