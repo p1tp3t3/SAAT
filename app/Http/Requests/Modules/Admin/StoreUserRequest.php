@@ -6,7 +6,6 @@ use App\Http\Requests\Concerns\ThrottlesRequest;
 use App\Models\Enrollment;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
 
 class StoreUserRequest extends FormRequest
 {
@@ -21,26 +20,28 @@ class StoreUserRequest extends FormRequest
     public function rules(): array
     {
         return [
+            // their school or employee ID number: they sign in with it (it cannot be edited later)
+            'id_number' => ['required', 'string', 'max:64', 'unique:users,id_number'],
             'first_name' => ['required', 'string', 'max:100'],
             'middle_name' => ['nullable', 'string', 'max:100'],
             'last_name' => ['required', 'string', 'max:100'],
             'suffix' => ['nullable', 'string', 'max:20'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', Password::defaults()],
+            // no password: it starts as "{ID number}-{LAST NAME}" (User::resetPassword), changed at the first sign-in
             'role' => ['required', 'exists:roles,name'],
-            // only a participant has a program (and a year level in the current semester)
-            'program_id' => ['nullable', 'exists:program,id', 'required_if:role,Participant'],
+            // only a student has a program (and a year level in the current semester)
+            'program_id' => ['nullable', 'exists:program,id', 'required_if:role,Student'],
             // a staff account's colour (its activities on the calendar); empty: its role's colour
             'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
             // a Program Head monitors one or more programs
             'program_ids' => ['nullable', 'array', 'required_if:role,Program Head'],
             'program_ids.*' => ['integer', 'distinct', 'exists:program,id'],
-            // a participant's year level in the current semester (their enrollment)
+            // a student's year level in the current semester (their enrollment)
             'year_level' => [
                 'nullable',
                 'integer',
                 Rule::in(array_keys(Enrollment::YEAR_LEVELS)),
-                Rule::requiredIf(fn () => $this->input('role') === 'Participant'),
+                Rule::requiredIf(fn () => $this->input('role') === 'Student'),
             ],
         ];
     }
@@ -48,6 +49,7 @@ class StoreUserRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'id_number.unique' => 'This ID number is already used by another account.',
             'program_id.required_if' => 'Choose the program of this student.',
             'program_ids.required_if' => 'Choose at least one program for this Program Head.',
             'year_level.required' => 'Choose the year level of this student.',
@@ -57,6 +59,6 @@ class StoreUserRequest extends FormRequest
 
     public function attributes(): array
     {
-        return ['first_name' => 'first name', 'middle_name' => 'middle name', 'last_name' => 'last name', 'program_id' => 'program', 'program_ids' => 'programs', 'year_level' => 'year level'];
+        return ['id_number' => 'ID number', 'first_name' => 'first name', 'middle_name' => 'middle name', 'last_name' => 'last name', 'program_id' => 'program', 'program_ids' => 'programs', 'year_level' => 'year level'];
     }
 }

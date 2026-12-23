@@ -25,29 +25,29 @@ export default function Dashboard({ stats, analyticsSummary, analyses, attendanc
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))' } }}>
                 <StatCard
                     label="Total Activities"
-                    href={route('admin.activities.index')}
+                    href={route('activities.index')}
                     description={`Activities you created, past and upcoming (${stats.schedules} schedules)`}
                     value={stats.total_activities}
                     icon="calendar"
                 />
-                <StatCard label="Students" href={route('admin.participants.index')} description="Accounts with the Student role" value={stats.participants} icon="group" />
+                <StatCard label="Students" href={route('organizer.students.index')} description="Accounts with the Student role" value={stats.students} icon="group" />
                 <StatCard
                     label="Attendance Rate"
-                    href={route('admin.analytics')}
+                    href={route('organizer.analytics')}
                     description="Share of expected students who attended"
                     value={pct(stats.attendance_rate)}
                     icon="chart"
                 />
                 <StatCard
                     label="Total Attendance"
-                    href={route('admin.reports.attendance')}
+                    href={route('organizer.reports.attendance')}
                     description="Time In records across all activities"
                     value={analyticsSummary.total_attendance ?? 'N/A'}
                     icon="checkCircle"
                 />
                 <StatCard
                     label="Absence Rate"
-                    href={route('admin.analytics')}
+                    href={route('organizer.analytics')}
                     description="Share of expected students who did not attend"
                     value={pct(analyticsSummary.absence_rate)}
                     icon="x"
@@ -62,10 +62,7 @@ export default function Dashboard({ stats, analyticsSummary, analyses, attendanc
             </Box>
 
             <Box sx={{ ...grid({ xs: '1fr', lg: '2fr 1fr' }), mt: 4 }}>
-                <SectionCard
-                    title="Attendance Trend"
-                    subtitle="Share of expected students who attended each of your latest activities, oldest first · hover a point for details"
-                >
+                <SectionCard title="Attendance Trend" subtitle="Share of expected students who attended each of your latest activities, oldest first · hover a point for details">
                     <TrendLine
                         points={attendanceTrend.map((item) => ({
                             key: item.id,
@@ -84,7 +81,7 @@ export default function Dashboard({ stats, analyticsSummary, analyses, attendanc
                         label: item.abbreviation,
                         value: `${item.attendance_rate}%`,
                         valueColor: 'error.main',
-                        href: route('admin.programs.show', item.id),
+                        href: route('programs.show', item.id),
                     }))}
                 />
             </Box>

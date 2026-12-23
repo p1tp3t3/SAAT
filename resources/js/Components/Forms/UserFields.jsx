@@ -1,5 +1,6 @@
 import ColorField, { ROLE_COLORS } from '@/Components/Inputs/ColorField';
 import SelectInput from '@/Components/Inputs/SelectInput';
+import { resetPasswordOf } from '@/Components/Buttons/ResetPasswordButton';
 import TextInput from '@/Components/Inputs/TextInput';
 import { programOptions, yearLevelOptions } from '@/utils/format';
 import Box from '@mui/material/Box';
@@ -11,6 +12,10 @@ import { email, required } from '@/utils/validation';
 const row = { display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, alignItems: 'start' };
 
 /** "Juan Santos Dela Cruz Jr.": the name parts that are filled in (for confirmations). */
+/** What an edit sends: only what can be changed (not the name, the ID number nor the password). */
+export const EDIT_FIELDS = ['email', 'role', 'program_id', 'program_ids', 'year_level', 'color'];
+export const editData = (data) => Object.fromEntries(EDIT_FIELDS.map((key) => [key, data[key]]));
+
 export const fullName = (data) =>
     [data.first_name, data.middle_name, data.last_name, data.suffix]
         .map((part) => (part ?? '').trim())
@@ -24,13 +29,13 @@ export const nameData = (user) => ({ first_name: user?.first_name ?? '', middle_
 export const userRules = (data, { isEdit = false, showProgram = true } = {}) => ({
     role: required('role'),
     // the name is set when the account is created and cannot be edited
+    id_number: !isEdit && required('ID number'),
     first_name: !isEdit && required('first name'),
     last_name: !isEdit && required('last name'),
     email: email(),
     program_ids: data.role === 'Program Head' && required('programs'),
-    program_id: showProgram && data.role === 'Participant' && required('program'),
-    year_level: showProgram && data.role === 'Participant' && required('year level'),
-    password: !isEdit && required('password'),
+    program_id: showProgram && data.role === 'Student' && required('program'),
+    year_level: showProgram && data.role === 'Student' && required('year level'),
 });
 
 /** A titled group of fields. */
@@ -49,7 +54,7 @@ function Section({ title, children }) {
  * Name (first, middle, last, suffix), email, password, role and (optionally) program of a user, in three groups:
  * Account, Access, Password. form: an Inertia useForm with first_name, middle_name, last_name, suffix, email, password, role, program_id and program_ids.
  * A Program Head holds one or more programs (program_ids, a multi-select, always shown for that role);
- * everyone else has at most one (program_id). A participant with a program also has a year level
+ * everyone else has at most one (program_id). A student with a program also has a year level
  * (saved as their enrollment in the current semester).
  * isEdit: no password field (an administrator resets a password instead: passwordAction, the edit page's Reset
  * password button). showProgram: hide the single program select (keeps the current one).
@@ -59,13 +64,19 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
     const locked = isEdit;
 
     const set = (key) => (event) => form.setData(key, event.target.value);
+    // name parts: each word starts with a capital letter as it is typed (the rest is kept as typed: McDonald)
+    const setName = (key) => (event) =>
+        form.setData(
+            key,
+            event.target.value.replace(/(^|[\s-])(\p{Ll})/gu, (match, before, letter) => before + letter.toUpperCase()),
+        );
     const isHead = form.data.role === 'Program Head';
-    // only a participant has a program (and a year level); administrators and activity organizers have none
-    const isParticipant = form.data.role === 'Participant';
-    const showYearLevel = showProgram && isParticipant;
+    // only a student has a program (and a year level); administrators and activity organizers have none
+    const isStudent = form.data.role === 'Student';
+    const showYearLevel = showProgram && isStudent;
 
     // switching role: the fields the new role does not use are emptied (and their messages dropped), so a
-    // Program Head is not saved with a single program, nor anyone but a participant with a year level
+    // Program Head is not saved with a single program, nor anyone but a student with a year level
     const changeRole = (event) => {
         const next = event.target.value;
         form.setData((current) => ({
@@ -74,8 +85,8 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
             program_ids: next === 'Program Head' ? (current.program_ids ?? []) : [],
             // a role's own colour follows the role (AUTO); a colour picked on purpose stays
             color: Object.values(ROLE_COLORS).includes(current.color) ? '' : current.color,
-            program_id: next === 'Participant' ? current.program_id : '',
-            year_level: next === 'Participant' ? current.year_level : '',
+            program_id: next === 'Student' ? current.program_id : '',
+            year_level: next === 'Student' ? current.year_level : '',
         }));
         form.clearErrors('role', 'program_id', 'program_ids', 'program_ids.0', 'year_level');
     };
@@ -94,62 +105,74 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
             value={form.data.role}
             onChange={changeRole}
             error={form.errors.role}
-            options={roles.map((item) => ({ value: item.name, label: item.display_name }))}
+            options={roles.map((item) => ({ value: item.name, label: item.name }))}
         />
     );
 
     return (
         <Stack spacing={3}>
             <Section title="Account">
-                {isEdit && idNumber && <TextInput id="userIdNumber" label="ID Number" value={idNumber} disabled helperText="The ID number cannot be edited." />}
-                <Box sx={row}>
-                    <TextInput
-                        id="userFirstName"
-                        label="First Name"
-                        required={!locked}
-                        disabled={locked}
-                        autoComplete="given-name"
-                        isFocused={autoFocus && !locked}
-                        value={form.data.first_name}
-                        onChange={set('first_name')}
-                        error={form.errors.first_name}
-                    />
-                    <TextInput
-                        id="userMiddleName"
-                        label="Middle Name"
-                        disabled={locked}
-                        autoComplete="additional-name"
-                        value={form.data.middle_name}
-                        onChange={set('middle_name')}
-                        error={form.errors.middle_name}
-                    />
-                </Box>
-                <Box sx={{ ...row, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) 160px' } }}>
-                    <TextInput
-                        id="userLastName"
-                        label="Last Name"
-                        required={!locked}
-                        disabled={locked}
-                        autoComplete="family-name"
-                        value={form.data.last_name}
-                        onChange={set('last_name')}
-                        error={form.errors.last_name}
-                    />
-                    <TextInput
-                        id="userSuffix"
-                        label="Suffix"
-                        placeholder={locked ? undefined : 'e.g. Jr., III'}
-                        disabled={locked}
-                        autoComplete="honorific-suffix"
-                        value={form.data.suffix}
-                        onChange={set('suffix')}
-                        error={form.errors.suffix}
-                    />
-                </Box>
-                {locked && (
-                    <Typography variant="caption" sx={{ color: 'text.secondary', mt: '4px !important' }}>
-                        The name cannot be edited.
-                    </Typography>
+                {locked ? (
+                    // editing: who it is (not sent: the name and the ID number cannot be edited)
+                    <Box sx={{ px: 2, py: 1.5, borderRadius: 1, bgcolor: 'action.hover' }}>
+                        <Typography sx={{ fontWeight: 600 }}>{fullName(form.data) || '—'}</Typography>
+                        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                            {idNumber ? `ID Number ${idNumber} · ` : ''}The name and ID number cannot be edited.
+                        </Typography>
+                    </Box>
+                ) : (
+                    <>
+                        <TextInput
+                            id="userIdNumber"
+                            label="ID Number"
+                            required
+                            placeholder="e.g. 2026-00001 or EMP-0001"
+                            isFocused={autoFocus}
+                            value={form.data.id_number ?? ''}
+                            onChange={(event) => form.setData('id_number', event.target.value.toUpperCase())}
+                            error={form.errors.id_number}
+                            helperText="They sign in with it. It cannot be changed later."
+                        />
+                        <Box sx={row}>
+                            <TextInput
+                                id="userFirstName"
+                                label="First Name"
+                                required
+                                autoComplete="given-name"
+                                value={form.data.first_name}
+                                onChange={setName('first_name')}
+                                error={form.errors.first_name}
+                            />
+                            <TextInput
+                                id="userMiddleName"
+                                label="Middle Name"
+                                autoComplete="additional-name"
+                                value={form.data.middle_name}
+                                onChange={setName('middle_name')}
+                                error={form.errors.middle_name}
+                            />
+                        </Box>
+                        <Box sx={{ ...row, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) 160px' } }}>
+                            <TextInput
+                                id="userLastName"
+                                label="Last Name"
+                                required
+                                autoComplete="family-name"
+                                value={form.data.last_name}
+                                onChange={setName('last_name')}
+                                error={form.errors.last_name}
+                            />
+                            <TextInput
+                                id="userSuffix"
+                                label="Suffix"
+                                placeholder="e.g. Jr., III"
+                                autoComplete="honorific-suffix"
+                                value={form.data.suffix}
+                                onChange={setName('suffix')}
+                                error={form.errors.suffix}
+                            />
+                        </Box>
+                    </>
                 )}
                 <TextInput
                     id="userEmail"
@@ -195,7 +218,7 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
                 ) : (
                     <Box sx={row}>
                         {role}
-                        {showProgram && isParticipant && (
+                        {showProgram && isStudent && (
                             <SelectInput
                                 id="userProgramId"
                                 label="Program"
@@ -223,7 +246,7 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
                     />
                 )}
                 {/* staff: the colour of the activities they create, on the activity calendar */}
-                {form.data.role && !isParticipant && (
+                {form.data.role && !isStudent && (
                     <ColorField
                         id="userColor"
                         label="Calendar Colour"
@@ -244,19 +267,12 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
             {isEdit ? (
                 passwordAction && <Section title="Password">{passwordAction}</Section>
             ) : (
+                // no password field: it starts as "{ID number}-{last name}" (as a reset), changed at the first sign-in
                 <Section title="Password">
-                    <TextInput
-                        id="userPassword"
-                        label="Password"
-                        type="password"
-                        required
-                        autoComplete="new-password"
-                        value={form.data.password}
-                        onChange={set('password')}
-                        error={form.errors.password}
-                        helperText="Minimum 8 characters, with an uppercase letter, a lowercase letter, a number and a special character."
-                        slotProps={{ inputLabel: { shrink: true } }}
-                    />
+                    <Typography variant="body2">
+                        It starts as <strong>{resetPasswordOf({ id_number: form.data.id_number || 'IDNUMBER', last_name: form.data.last_name || 'LASTNAME' })}</strong> (ID number,
+                        a dash, then the last name in capitals). They choose their own at their first sign-in.
+                    </Typography>
                 </Section>
             )}
         </Stack>

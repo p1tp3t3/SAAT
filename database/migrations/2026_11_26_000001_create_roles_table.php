@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * The roles: Administrator, Activity Organizer, Program Head, Participant (RoleSeeder).
+ * The roles: Administrator, Activity Organizer, Program Head, Student (RoleSeeder).
  */
 return new class extends Migration
 {
@@ -14,7 +14,6 @@ return new class extends Migration
         Schema::create('roles', function (Blueprint $table) {
             $table->id();
             $table->string('name')->unique();
-            $table->string('display_name')->nullable();
             $table->string('description')->nullable();
             $table->timestamps();
         });

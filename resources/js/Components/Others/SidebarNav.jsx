@@ -3,6 +3,7 @@ import Icon from '@/Components/Others/Icon';
 import { Link } from '@inertiajs/react';
 import Box from '@mui/material/Box';
 import Collapse from '@mui/material/Collapse';
+import IconButton from '@mui/material/IconButton';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
@@ -76,9 +77,10 @@ function NavGroup({ item, open, onToggle }) {
  * items: [{ key, label, icon, href, active }], or [{ key, label, icon, children: [{ key, label, href, active }] }] for a
  * menu item with a sub-menu; home: { url }; caption: line under "SAAT" (the role).
  * hoverExpand: a 72px icon rail that widens over the page on hover / keyboard focus (desktop);
- * otherwise always open (the phone drawer).
+ * otherwise always open (the phone drawer, or pinned open on a desktop).
+ * onToggleLayout (desktop): the button beside the logo that keeps the sidebar open (pushing the page) or makes it the rail again.
  */
-export default function SidebarNav({ items, home, caption, hoverExpand = false }) {
+export default function SidebarNav({ items, home, caption, hoverExpand = false, onToggleLayout }) {
     // one sub-menu open at a time (an accordion): the current page's group to start with, and again after each visit
     const activeGroup = items.find((item) => item.children?.some((child) => child.active))?.key ?? null;
     const [openGroup, setOpenGroup] = useState(activeGroup);
@@ -108,21 +110,35 @@ export default function SidebarNav({ items, home, caption, hoverExpand = false }
                 }),
             }}
         >
-            {/* Logo: the mark stays centred in the rail */}
-            <Box
-                component={Link}
-                href={home.url}
-                sx={{ height: 64, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1.5, px: '16px', color: 'inherit', textDecoration: 'none' }}
-            >
-                <LogoMark size={40} />
-                <Box className={LABEL} sx={{ minWidth: 0 }}>
-                    <Wordmark height={20} />
-                    {caption && (
-                        <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.25, lineHeight: 1.2 }}>
-                            {caption}
-                        </Typography>
-                    )}
+            {/* Logo (the mark stays centred in the rail), and the layout toggle beside it */}
+            <Box sx={{ height: 64, flexShrink: 0, display: 'flex', alignItems: 'center', pr: 1 }}>
+                <Box
+                    component={Link}
+                    href={home.url}
+                    sx={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5, px: '16px', color: 'inherit', textDecoration: 'none' }}
+                >
+                    <LogoMark size={40} />
+                    <Box className={LABEL} sx={{ minWidth: 0 }}>
+                        <Wordmark height={20} />
+                        {caption && (
+                            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.25, lineHeight: 1.2 }}>
+                                {caption}
+                            </Typography>
+                        )}
+                    </Box>
                 </Box>
+                {onToggleLayout && (
+                    <IconButton
+                        className={LABEL}
+                        size="small"
+                        onClick={onToggleLayout}
+                        aria-label={hoverExpand ? 'Keep the menu open' : 'Collapse the menu'}
+                        title={hoverExpand ? 'Keep the menu open' : 'Collapse the menu'}
+                        sx={{ color: 'text.secondary', border: 1, borderColor: 'divider' }}
+                    >
+                        <Icon name={hoverExpand ? 'chevronRight' : 'chevronLeft'} className="h-4 w-4" />
+                    </IconButton>
+                )}
             </Box>
 
             <List sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', gap: 0.25, px: '12px', py: 1.5 }}>

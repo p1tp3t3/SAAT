@@ -3,8 +3,8 @@ import QRCode from 'qrcode';
 import { useMemo } from 'react';
 
 /**
- * What a QR code holds: the participant check-in link with a day's code as the `code` parameter, e.g.
- * /participant/activities/4?scan=1&code=kFYUXNjPLdlMQhky. Each day of an activity has its own code
+ * What a QR code holds: the student check-in link with a day's code as the `code` parameter, e.g.
+ * /student/activities/4?scan=1&code=kFYUXNjPLdlMQhky. Each day of an activity has its own code
  * (code: that day's; by default the code of the day that applies now). null when there is no code.
  */
 export function attendanceQrValue(activity, code = activity?.qr_code) {
@@ -12,7 +12,7 @@ export function attendanceQrValue(activity, code = activity?.qr_code) {
         return null;
     }
 
-    return route('participant.activities.show', { activity: activity.id, scan: 1, code });
+    return route('student.activities.show', { activity: activity.id, scan: 1, code });
 }
 
 /** SVG path of the dark modules ("M x y h1 v1 h-1 z" per module). */

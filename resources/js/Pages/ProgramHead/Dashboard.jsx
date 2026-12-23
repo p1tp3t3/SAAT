@@ -27,13 +27,7 @@ export default function Dashboard({ programs, selectedProgram, summary, trend, n
             />
 
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' } }}>
-                <StatCard
-                    label="Students"
-                    href={route('program-head.students', query)}
-                    value={summary.students}
-                    icon="group"
-                    description="Students enrolled in these programs"
-                />
+                <StatCard label="Students" href={route('program-head.students', query)} value={summary.students} icon="group" description="Students enrolled in these programs" />
                 <StatCard
                     label="Activities"
                     href={route('program-head.attendance', query)}

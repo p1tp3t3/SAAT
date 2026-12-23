@@ -8,12 +8,12 @@ use App\Support\Present;
 use Illuminate\Http\Request;
 
 /**
- * The participant card of a check-in (the scan answer): name, email and initials.
- * card() also works without a user ("Unknown participant").
+ * The student card of a check-in (the scan answer): name, email and initials.
+ * card() also works without a user ("Unknown student").
  *
  * @mixin User
  */
-class ParticipantCardResource extends Resource
+class StudentCardResource extends Resource
 {
     public function __construct(?User $user)
     {

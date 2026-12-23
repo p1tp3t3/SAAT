@@ -8,6 +8,7 @@ use App\Support\ActivityFiles;
 use App\Support\ActivityTables;
 use App\Support\AdminLogin;
 use App\Support\Maintenance;
+use App\Support\NormalizedTables;
 use App\Support\Notifications;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -69,6 +70,14 @@ Schedule::command('notifications:upcoming')->everyFifteenMinutes()->withoutOverl
 // made again as SAAT's own (App\Models\Notification: user_id, type, title, body, href, read_at). The old
 // notifications are not kept (they are only the bell's messages).
 $addReportFilterRole = function ($command): void {
+    // a student who shifts gets another enrollment in the same semester (not one per semester any more)
+    if (Schema::hasTable('enrollments') && Schema::hasIndex('enrollments', 'enrollments_user_id_semester_id_unique')) {
+        if (! Schema::hasIndex('enrollments', 'enrollments_user_id_semester_id_index')) {
+            Schema::table('enrollments', fn ($table) => $table->index(['user_id', 'semester_id']));
+        }
+        Schema::table('enrollments', fn ($table) => $table->dropUnique('enrollments_user_id_semester_id_unique'));
+        $command->info('A student who shifts can now have another enrollment in the same semester.');
+    }
     // a student's program now is the one of their newest enrollment: user_program is gone (a program it had that their newest
     // enrollment does not is first saved as their enrollment in the current semester)
     if (Schema::hasTable('user_program') && Schema::hasTable('enrollments')) {
@@ -83,10 +92,37 @@ $addReportFilterRole = function ($command): void {
         Schema::drop('user_program');
         $command->info("The user_program table was removed: the students' programs come from their enrollments ({$moved} enrolled in the current semester).");
     }
-    // the Participant role is shown as Student
-    if (Schema::hasTable('roles') && DB::table('roles')->where('name', 'Participant')->where(fn ($roles) => $roles->whereNull('display_name')->orWhere('display_name', '!=', 'Student'))->exists()) {
-        DB::table('roles')->where('name', 'Participant')->update(['display_name' => 'Student', 'description' => 'Student who attends activities']);
-        $command->info('The Participant role is now shown as Student.');
+    // the staff pages left /admin (admin.activities.* -> activities.*, admin.reports.* -> organizer.reports.*, ...):
+    // the activity log keeps each action's route name
+    if (Schema::hasTable('activity_logs') && DB::table('activity_logs')->where('action', 'like', 'admin.%')->exists()) {
+        $renamed = 0;
+        foreach (['admin.activities.' => 'activities.', 'admin.kiosks.' => 'kiosks.', 'admin.attendance-requests.' => 'attendance-requests.', 'admin.programs.' => 'programs.', 'admin.students.' => 'organizer.students.', 'admin.reports.' => 'organizer.reports.'] as $from => $to) {
+            $renamed += DB::table('activity_logs')->where('action', 'like', $from.'%')->update(['action' => DB::raw('CONCAT('.DB::getPdo()->quote($to).', SUBSTRING(action, '.(strlen($from) + 1).'))')]);
+        }
+        $renamed += DB::table('activity_logs')->where('action', 'admin.analytics')->update(['action' => 'organizer.analytics']);
+        if ($renamed) {
+            $command->info("{$renamed} activity log entries now use the new page names.");
+        }
+    }
+    // the Participant role is now called Student (its name, not only how it is shown); a Student role already made
+    // (e.g. by RoleSeeder) takes its accounts, and the saved report filters of that role follow it
+    if (Schema::hasTable('roles') && ($old = DB::table('roles')->where('name', 'Participant')->first())) {
+        DB::transaction(function () use ($old) {
+            $new = DB::table('roles')->where('name', 'Student')->first();
+            if ($new) {
+                $has = DB::table('user_roles')->where('role_id', $new->id)->pluck('user_id');
+                DB::table('user_roles')->where('role_id', $old->id)->whereNotIn('user_id', $has)->update(['role_id' => $new->id]);
+                DB::table('user_roles')->where('role_id', $old->id)->delete();
+                DB::table('roles')->where('id', $old->id)->delete();
+                DB::table('roles')->where('id', $new->id)->update(['description' => 'Student who attends activities']);
+            } else {
+                DB::table('roles')->where('id', $old->id)->update(['name' => 'Student', 'description' => 'Student who attends activities']);
+            }
+            if (Schema::hasColumn('report_filters', 'role')) {
+                DB::table('report_filters')->where('role', 'Participant')->update(['role' => 'Student']);
+            }
+        });
+        $command->info('The Participant role is now called Student.');
     }
     if (Schema::hasTable('report_filters') && ! Schema::hasColumn('report_filters', 'role')) {
         Schema::table('report_filters', fn ($table) => $table->string('role', 40)->nullable()->after('program_id'));
@@ -105,7 +141,7 @@ $addReportFilterRole = function ($command): void {
         $command->info("{$changed} saved Security & Logs report filter(s) now make the Activity Logs report.");
     }
     // the students' confirmation that they are at the activity (ticked before submitting their attendance)
-    if (Schema::hasTable('attendances') && ! Schema::hasColumn('attendances', 'agreed_at')) {
+    if (Schema::hasTable('attendances') && Schema::hasColumn('attendances', 'check_in_time') && ! Schema::hasColumn('attendances', 'agreed_at')) {
         Schema::table('attendances', function ($table) {
             $table->dateTime('agreed_at')->nullable()->after('face_photo_out');
             $table->dateTime('agreed_out_at')->nullable()->after('agreed_at');
@@ -252,6 +288,8 @@ $addReportFilterRole = function ($command): void {
     }
     // the activities, their schedules and days
     ActivityTables::update($command);
+    // the normal forms: no column that repeats another (or what other rows say), the Time In and Time Out as rows of their own
+    NormalizedTables::update($command);
     // the profile pictures: from avatars to profiles
     $disk = Storage::disk('local');
     $pictures = collect($disk->files(User::OLD_AVATAR_DIRECTORY))

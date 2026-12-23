@@ -32,7 +32,7 @@ export function UserAvatar({ user, size = 36 }) {
 
 /**
  * Account button for the page header (every role); it opens a menu with the user's details,
- * Profile (participants) and Logout.
+ * Profile (students) and Logout.
  * variant: 'icon' = just the profile picture; 'block' = the profile picture in a shaded block (the top bar's right end).
  * The name, email and role are shown in the menu.
  */
@@ -95,7 +95,7 @@ export default function UserMenu({ user, variant = 'icon' }) {
                     </Box>
                 </Box>
                 <Divider />
-                {user.is_participant && (
+                {user.is_student && (
                     <MenuItem component={Link} href={route('profile.show')} onClick={close} sx={{ fontSize: '0.875rem' }}>
                         <ListItemIcon>
                             <Icon name="users" className="h-4 w-4" />

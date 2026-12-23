@@ -48,7 +48,7 @@
         /* below the threshold: bold, with an asterisk (no colour) */
         .flag { font-weight: bold; }
         .flag:after { content: " *"; }
-        .note { margin-top: 10px; font-size: 8px; font-style: italic; }
+        .note { margin-top: 10px; font-size: 10px; line-height: 1.5; color: #333; }
         /* a list of check-ins (partials/check-in): under its activity (h2.group) and day (partials/day) */
         h2.group { font-size: 13px; margin-top: 22px; }
         .info { margin: 0 0 8px; }
@@ -70,6 +70,7 @@
         .entry .caption { font-size: 8px; margin-top: 2px; }
         .keep { page-break-inside: avoid; }
     </style>
+    @stack('styles')
 </head>
 <body>
     <header>

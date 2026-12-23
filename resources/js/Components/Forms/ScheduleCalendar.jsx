@@ -88,7 +88,7 @@ export function audienceClashes(scheduleActivities, dates, audience) {
 
 /**
  * The year levels already taken on any of `dates` for any of `programIds` (by other activities; cancelled days do not
- * count): { [year level]: [titles] }. The Participants' year levels are disabled for them (first come, first served).
+ * count): { [year level]: [titles] }. The Students' year levels are disabled for them (first come, first served).
  */
 export function takenYearLevels(scheduleActivities, dates, programIds) {
     const wanted = new Set(dates);
@@ -281,12 +281,12 @@ export function addSession(days, date) {
 /**
  * Month calendar + the schedule: one day (date, start, end) or several days (first and last date, then every
  * date with its own times). A date can have several time slots ("Add another session"), each its own Time In and Time Out,
- * e.g. for different participants (ScheduleDays: openDate, onOpenDate, onCopy and participants are passed on to it).
- * children: what is shown under the days (a note); options: above them (the participants).
+ * e.g. for different students (ScheduleDays: openDate, onOpenDate, onCopy and students are passed on to it).
+ * children: what is shown under the days (a note); options: above them (the students).
  * value: { multi, from, to, days: [{ date, session, startTime, endTime }] }; onChange receives the next value.
  * status: result of scheduleDaysStatus() or a forced message { tone, text }; errors: server messages for the schedule.
  * scheduleActivities puts a dot on days that have other activities (listed under the calendar, and in the day's tooltip); with `audience` ({ programIds, yearLevels }), a
- * day already taken for it (audienceClashes: first come, first served) is marked (it needs other participants).
+ * day already taken for it (audienceClashes: first come, first served) is marked (it needs other students).
  */
 export default function ScheduleCalendar({
     value,
@@ -300,7 +300,7 @@ export default function ScheduleCalendar({
     openDate,
     onOpenDate,
     onCopy,
-    participants = null,
+    students = null,
 }) {
     const busy = useFormBusy();
     const wide = useMediaQuery((theme) => theme.breakpoints.up('lg'));
@@ -468,7 +468,7 @@ export default function ScheduleCalendar({
                                 const past = cell.dateValue < todayValue;
                                 // other activities on that day (for information: activities may share a time)
                                 const dot = 'warning.light';
-                                // already taken for these participants: it can be picked, then needs other participants
+                                // already taken for these students: it can be picked, then needs other students
                                 const clash = clashes[cell.dateValue];
 
                                 const button = (
@@ -604,7 +604,7 @@ export default function ScheduleCalendar({
                             onCopy={onCopy}
                             openDate={openDate}
                             onOpenDate={onOpenDate}
-                            participants={participants}
+                            students={students}
                         />
                     )}
 

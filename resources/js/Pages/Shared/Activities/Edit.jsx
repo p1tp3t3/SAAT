@@ -10,7 +10,7 @@ export default function Edit({ activity, programs, kiosks, scheduleActivities })
             <PageHeader
                 title={`${activity.title} - Edit`}
                 subtitle="Change this schedule's details, time and location"
-                action={<BackButton href={route('admin.activities.show', activity.id)} />}
+                action={<BackButton href={route('activities.show', activity.id)} />}
             />
 
             <ActivityWizard
@@ -19,7 +19,7 @@ export default function Edit({ activity, programs, kiosks, scheduleActivities })
                 kiosks={kiosks}
                 scheduleActivities={scheduleActivities}
                 variant="edit"
-                cancelHref={route('admin.activities.show', activity.id)}
+                cancelHref={route('activities.show', activity.id)}
             />
         </>
     );

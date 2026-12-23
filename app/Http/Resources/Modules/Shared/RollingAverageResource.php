@@ -6,8 +6,8 @@ use App\Http\Resources\Resource;
 use Illuminate\Http\Request;
 
 /**
- * A participant's rolling-average analysis (AttendanceAnalysisService, AnalysisContext::toArray) as the
- * pages get it (resources/js/utils/rollingAverage.js). The activities of the window are left out (the participant
+ * A student's rolling-average analysis (AttendanceAnalysisService, AnalysisContext::toArray) as the
+ * pages get it (resources/js/utils/rollingAverage.js). The activities of the window are left out (the student
  * analytics page gets them separately).
  */
 class RollingAverageResource extends Resource
@@ -26,10 +26,10 @@ class RollingAverageResource extends Resource
 
         return [
             'user_id' => $analysis['user']->id,
-            'participant_name' => $analysis['participant_name'],
+            'student_name' => $analysis['student_name'],
             'id_number' => $analysis['user']->id_number,
             'program' => $analysis['program']?->abbreviation,
-            ...collect($analysis)->except(['user', 'program', 'participant_name', 'window', 'last_activity_at'])->all(),
+            ...collect($analysis)->except(['user', 'program', 'student_name', 'window', 'last_activity_at'])->all(),
         ];
     }
 }

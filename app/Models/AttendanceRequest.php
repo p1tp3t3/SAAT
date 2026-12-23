@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\OnActivityDay;
 use App\Support\ActivityFiles;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -13,15 +14,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class AttendanceRequest extends Model
 {
-    protected $attributes = ['session' => 1, 'status' => 'pending'];
+    use OnActivityDay;
+
+    protected $attributes = ['status' => 'pending'];
 
     protected $fillable = [
         'client_id',
-        'activity_schedule_id',
         'user_id',
         'kiosk_id',
-        'attendance_date',
-        'session',
         'mode',
         'submitted_at',
         'face_photo',
@@ -32,16 +32,9 @@ class AttendanceRequest extends Model
     ];
 
     protected $casts = [
-        'attendance_date' => 'date:Y-m-d',
-        'session' => 'integer',
         'submitted_at' => 'datetime',
         'reviewed_at' => 'datetime',
     ];
-
-    public function activity(): BelongsTo
-    {
-        return $this->belongsTo(ActivitySchedule::class, 'activity_schedule_id');
-    }
 
     public function user(): BelongsTo
     {
@@ -59,12 +52,6 @@ class AttendanceRequest extends Model
         return $this->belongsTo(User::class, 'reviewed_by');
     }
 
-    /** The day (time slot) of the activity it is for, or null when the schedule no longer has it. */
-    public function day(): ?ActivityDay
-    {
-        return $this->activity?->dayOfSlot(ActivityDay::slotOf($this->attendance_date->format('Y-m-d'), $this->session));
-    }
-
     /** "Time In" | "Time Out" */
     public function modeLabel(): string
     {
@@ -74,12 +61,9 @@ class AttendanceRequest extends Model
     /** The attendance of the same student and day, if there is one. */
     public function attendance(): ?Attendance
     {
-        return Attendance::query()
-            ->where('activity_schedule_id', $this->activity_schedule_id)
-            ->where('user_id', $this->user_id)
-            ->whereDate('attendance_date', $this->attendance_date)
-            ->where('session', $this->session)
-            ->first();
+        $dayId = $this->activity_day_id ?? $this->day?->id;
+
+        return $dayId ? Attendance::query()->where('activity_day_id', $dayId)->where('user_id', $this->user_id)->first() : null;
     }
 
     /** The photo's path on the "local" disk. */

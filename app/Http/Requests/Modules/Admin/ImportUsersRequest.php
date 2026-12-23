@@ -6,7 +6,7 @@ use App\Http\Requests\Concerns\ThrottlesRequest;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * Bulk participant import from a CSV / Excel file.
+ * Bulk student import from a CSV / Excel file.
  */
 class ImportUsersRequest extends FormRequest
 {

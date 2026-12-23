@@ -16,21 +16,21 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Activity Organizer pages over the activities they manage and every participant those activities are open to:
- * the participants list and the analytics overview. All programs, or one with ?program=<id>.
+ * Activity Organizer pages over the activities they manage and every student those activities are open to:
+ * the students list and the analytics overview. All programs, or one with ?program=<id>.
  */
 class ActivityOrganizerController extends Controller
 {
     public function __construct(private ProgramAttendanceService $attendance) {}
 
-    /** The participants of the organizer's activities, with attendance at them and their rolling average. */
-    public function participants(Request $request): Response
+    /** The students of the organizer's activities, with attendance at them and their rolling average. */
+    public function students(Request $request): Response
     {
         $scope = $this->scope($request);
 
-        return Inertia::render('ActivityOrganizer/Participants', [
+        return Inertia::render('ActivityOrganizer/Students', [
             ...$scope['props'],
-            'participants' => StudentAttendanceResource::many($this->attendance->studentStatsWithAnalysis($scope['students'], $scope['activities'])),
+            'students' => StudentAttendanceResource::many($this->attendance->studentStatsWithAnalysis($scope['students'], $scope['activities'])),
         ]);
     }
 
@@ -49,7 +49,7 @@ class ActivityOrganizerController extends Controller
     }
 
     /**
-     * The organizer's activities (without those cancelled, or archived before they were held), the participants at least one of them is open to
+     * The organizer's activities (without those cancelled, or archived before they were held), the students at least one of them is open to
      * (narrowed to ?program=<id>), and the page props for the program picker.
      */
     private function scope(Request $request): array

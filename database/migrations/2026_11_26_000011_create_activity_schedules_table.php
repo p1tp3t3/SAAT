@@ -23,8 +23,6 @@ return new class extends Migration
             $table->text('description')->nullable();
             // the poster's file name (storage)
             $table->string('poster')->nullable();
-            // all programs, or specific ones (activity_schedule_program); the year levels: activity_schedule_year_level
-            $table->string('program_scope', 16)->default('all')->index();
             $table->timestamps();
         });
     }

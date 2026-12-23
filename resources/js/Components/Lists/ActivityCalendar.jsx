@@ -143,7 +143,7 @@ function ActivityBar({ bar }) {
         <Tooltip title={tooltip} placement="top" arrow disableInteractive>
             <Box
                 component={Link}
-                href={route('admin.activities.show', activity.id)}
+                href={route('activities.show', activity.id)}
                 aria-label={`${activity.title}, ${activity.schedule_title}${range ? `, ${range}` : ''}, ${time}, ${STATUS[status] ?? status}`}
                 sx={{
                     gridColumn: `${bar.start + 1} / span ${bar.span}`,

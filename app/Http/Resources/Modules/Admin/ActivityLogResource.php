@@ -25,7 +25,7 @@ class ActivityLogResource extends Resource
             'user' => $this->user ? [
                 'name' => $this->user->name,
                 'email' => $this->user->email,
-                'role' => $this->user->roles->first()?->display_name,
+                'role' => $this->user->roles->first()?->name,
             ] : null,
             'category' => $this->category,
             'category_label' => Log::CATEGORIES[$this->category] ?? ucfirst($this->category),

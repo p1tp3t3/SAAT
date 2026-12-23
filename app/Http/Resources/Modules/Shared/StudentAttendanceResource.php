@@ -8,7 +8,7 @@ use App\Support\Present;
 use Illuminate\Http\Request;
 
 /**
- * A row of a students / participants list (Program Head and Activity Organizer): the student, their
+ * A row of a students list (Program Head and Activity Organizer): the student, their
  * attendance at the given activities (ProgramAttendanceService::studentStats) and their analysis.
  */
 class StudentAttendanceResource extends Resource

@@ -2,7 +2,7 @@ import RowActions from '@/Components/Buttons/RowActions';
 import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
 import { pct } from '@/utils/format';
 
-/** Attendance report, the Rate card: what the rate is made of, by activity (a participant counts once on each day). */
+/** Attendance report, the Rate card: what the rate is made of, by activity (a student counts once on each day). */
 export default function AttendanceRateTable({ list, ...props }) {
     return (
         <DataTable
@@ -18,7 +18,7 @@ export default function AttendanceRateTable({ list, ...props }) {
                 {
                     key: 'actions',
                     label: 'Actions',
-                    render: (row) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('admin.activities.show', row.id) }]} />,
+                    render: (row) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('activities.show', row.id) }]} />,
                 },
             ]}
             {...props}

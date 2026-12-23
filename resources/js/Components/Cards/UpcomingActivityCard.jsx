@@ -84,7 +84,7 @@ function Hero({ activity, now }) {
                     </Typography>
                 )}
             </Box>
-            <Button fullWidth variant="contained" component={Link} href={route('participant.activities.show', activity.id)} sx={{ mt: 1.75 }}>
+            <Button fullWidth variant="contained" component={Link} href={route('student.activities.show', activity.id)} sx={{ mt: 1.75 }}>
                 View Activity
             </Button>
         </Box>
@@ -126,7 +126,7 @@ function DateTile({ activity }) {
 }
 
 /**
- * Participant dashboard and scanner: the activity running now or coming up next as a hero (with its poster), then the next
+ * Student dashboard and scanner: the activity running now or coming up next as a hero (with its poster), then the next
  * few as a simple list. Uses the open / pending activities the dashboard already has; finished ones are left out.
  */
 export default function UpcomingActivityCard({ activities, limit = 4, title = 'Upcoming Activities', empty = 'No upcoming activities right now.', sx }) {
@@ -177,7 +177,7 @@ export default function UpcomingActivityCard({ activities, limit = 4, title = 'U
                                 <ListItemButton
                                     key={activity.id}
                                     component={Link}
-                                    href={route('participant.activities.show', activity.id)}
+                                    href={route('student.activities.show', activity.id)}
                                     sx={{ px: 3, py: 1.5, gap: 1.5, borderTop: index ? 1 : 0, borderColor: 'divider' }}
                                 >
                                     <DateTile activity={activity} />

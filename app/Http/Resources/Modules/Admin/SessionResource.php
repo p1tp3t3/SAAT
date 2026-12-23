@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
 /**
- * A participant's signed-in device on the Sessions page (a row of the sessions table) and whose it is. Never the
+ * A student's signed-in device on the Sessions page (a row of the sessions table) and whose it is. Never the
  * session id itself (it signs the device in): a short hash of it.
  */
 class SessionResource extends Resource
@@ -22,7 +22,7 @@ class SessionResource extends Resource
     public function toArray(Request $request): array
     {
         $lastActive = Carbon::createFromTimestamp($this->resource->last_activity);
-        // unused for the session lifetime, it ends (and the participant can sign in elsewhere)
+        // unused for the session lifetime, it ends (and the student can sign in elsewhere)
         $expires = $lastActive->copy()->addMinutes((int) config('session.lifetime', 120))->timezone(config('app.timezone'));
 
         return [

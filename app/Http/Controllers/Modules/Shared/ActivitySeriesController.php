@@ -52,7 +52,7 @@ class ActivitySeriesController extends Controller
             fn ($exception) => $exception instanceof UniqueConstraintViolationException);
 
         return $this->done(
-            redirect()->route('admin.activities.series.show', $series),
+            redirect()->route('activities.series.show', $series),
             'Activity created! Add its first schedule.',
             ['series' => ['id' => $series->getRouteKey()]],
             201,
@@ -64,7 +64,7 @@ class ActivitySeriesController extends Controller
     {
         $series->update($request->validated());
 
-        return $this->done(redirect()->route('admin.activities.series.show', $series), 'Activity title updated.');
+        return $this->done(redirect()->route('activities.series.show', $series), 'Activity title updated.');
     }
 
     /** No longer used: hidden with its schedules and closed to attendance; its records stay in the reports and history. */
@@ -74,7 +74,7 @@ class ActivitySeriesController extends Controller
 
         $series->update(['archived_at' => $series->archived_at ?? now()]);
 
-        return $this->done(redirect()->route('admin.activities.index'), 'Activity archived. Its schedules and attendance records are kept.');
+        return $this->done(redirect()->route('activities.index'), 'Activity archived. Its schedules and attendance records are kept.');
     }
 
     /** In use again, with its schedules. */
@@ -92,7 +92,7 @@ class ActivitySeriesController extends Controller
     {
         abort_unless($series->canBeManagedBy($request->user()), 403);
 
-        if (Attendance::query()->whereIn('activity_schedule_id', $series->schedules()->select('id'))->exists()) {
+        if (Attendance::forActivity($series->schedules()->select('id'))->exists()) {
             return $this->failed('This activity has attendance records, so it cannot be deleted. Archive it instead.');
         }
 
@@ -100,6 +100,6 @@ class ActivitySeriesController extends Controller
         DB::transaction(fn () => $series->delete());
         $activities->each(fn (ActivitySchedule $activity) => $images->deleteAll($activity));
 
-        return $this->done(redirect()->route('admin.activities.index'), 'Activity deleted successfully!');
+        return $this->done(redirect()->route('activities.index'), 'Activity deleted successfully!');
     }
 }

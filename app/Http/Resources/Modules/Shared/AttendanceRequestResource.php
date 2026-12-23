@@ -16,7 +16,7 @@ class AttendanceRequestResource extends Resource
 {
     public function toArray(Request $request): array
     {
-        $day = $this->resource->day();
+        $day = $this->resource->day;
 
         return [
             'id' => $this->id,
@@ -31,7 +31,7 @@ class AttendanceRequestResource extends Resource
             'submitted_order' => $this->submitted_at->timestamp,
             // only when the kiosk was offline: it got here later
             'received_at' => $this->submitted_at->diffInMinutes($this->created_at) >= 2 ? Present::date($this->created_at, 'M d, g:i A') : null,
-            'photo_url' => route('admin.attendance-requests.photo', $this->id),
+            'photo_url' => route('attendance-requests.photo', $this->id),
             'status' => $this->status,
             'reason' => $this->reason,
             'reviewed_by' => $this->reviewer?->name,

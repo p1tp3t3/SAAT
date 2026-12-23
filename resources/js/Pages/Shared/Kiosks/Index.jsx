@@ -49,6 +49,13 @@ export default function Index({ kiosks, today, place, seesAttendance }) {
         }
     };
 
+    const add = async () => {
+        const message = 'It works at all of your activities. Open its link on the device at the venue to start it.';
+        if (await confirm({ title: 'Add a kiosk?', message, confirmLabel: 'Add Kiosk' })) {
+            run(() => attendanceService.addKiosk());
+        }
+    };
+
     const disconnect = async (kiosk) => {
         const message = 'It stops on its device, and another device can start it.';
         if (await confirm({ title: `Disconnect ${kiosk.name}?`, message, confirmLabel: 'Disconnect', tone: 'danger' })) {
@@ -74,7 +81,7 @@ export default function Index({ kiosks, today, place, seesAttendance }) {
                             Kiosk Map
                         </SecondaryButton>
                         {!admin && (
-                            <PrimaryButton disabled={busy} startIcon={<Icon name="plus" className="h-4 w-4" />} onClick={() => run(() => attendanceService.addKiosk())}>
+                            <PrimaryButton disabled={busy} startIcon={<Icon name="plus" className="h-4 w-4" />} onClick={add}>
                                 Add Kiosk
                             </PrimaryButton>
                         )}

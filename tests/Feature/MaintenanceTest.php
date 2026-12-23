@@ -18,7 +18,7 @@ beforeEach(function () {
     $this->seed(DatabaseSeeder::class);
 
     $this->admin = User::where('email', 'admin@campustrack.test')->first();
-    $this->participant = User::where('email', 'participant@campustrack.test')->first();
+    $this->student = User::where('email', 'participant@campustrack.test')->first();
     $this->organizer = User::where('email', 'organizer@campustrack.test')->first();
 });
 
@@ -29,7 +29,7 @@ it('turns maintenance mode on now: everyone but the administrators goes to the m
     // just turned on (no schedule, no reason): now, until it is turned off
     $this->actingAs($this->admin)->put(route('admin.settings.maintenance'), ['enabled' => true])->assertSessionHasNoErrors();
     expect(Maintenance::active())->toBeTrue()->and(Maintenance::props()['ends_at'])->toBeNull()->and(Maintenance::props()['reason'])->toBeNull();
-    $this->actingAs($this->participant)->get(route('dashboard'))->assertRedirect(route('maintenance'));
+    $this->actingAs($this->student)->get(route('dashboard'))->assertRedirect(route('maintenance'));
     $this->actingAs($this->admin)->put(route('admin.settings.maintenance'), ['enabled' => false])->assertSessionHasNoErrors();
     Notification::query()->delete();
 
@@ -44,23 +44,23 @@ it('turns maintenance mode on now: everyone but the administrators goes to the m
     expect(Maintenance::active())->toBeTrue();
 
     // the users are notified (not the administrators)
-    expect(Notification::where('type', 'maintenance')->where('user_id', $this->participant->id)->value('body'))->toContain('Server upgrade');
+    expect(Notification::where('type', 'maintenance')->where('user_id', $this->student->id)->value('body'))->toContain('Server upgrade');
     expect(Notification::where('type', 'maintenance')->where('user_id', $this->admin->id)->exists())->toBeFalse();
 
     // pages: to the maintenance page; Inertia visits: a full load of it; other requests: 503
-    $this->actingAs($this->participant)->get(route('dashboard'))->assertRedirect(route('maintenance'));
-    $this->actingAs($this->participant)->get(route('dashboard'), ['X-Inertia' => 'true'])->assertStatus(409)->assertHeader('X-Inertia-Location', route('maintenance'));
-    $this->actingAs($this->participant)->getJson(route('dashboard'))->assertStatus(503)->assertJsonPath('maintenance.reason', 'Server upgrade');
-    $this->actingAs($this->participant)->get(route('maintenance'))
+    $this->actingAs($this->student)->get(route('dashboard'))->assertRedirect(route('maintenance'));
+    $this->actingAs($this->student)->get(route('dashboard'), ['X-Inertia' => 'true'])->assertStatus(409)->assertHeader('X-Inertia-Location', route('maintenance'));
+    $this->actingAs($this->student)->getJson(route('dashboard'))->assertStatus(503)->assertJsonPath('maintenance.reason', 'Server upgrade');
+    $this->actingAs($this->student)->get(route('maintenance'))
         ->assertOk()->assertInertia(fn (Assert $page) => $page->component('Maintenance/Index')->where('maintenance.active', true)->where('maintenance.reason', 'Server upgrade'));
 
     // its state stays open (the pages re-check it)
-    $this->actingAs($this->participant)->getJson(route('maintenance.status'))->assertOk()->assertJsonPath('active', true)->assertJsonPath('reason', 'Server upgrade');
+    $this->actingAs($this->student)->getJson(route('maintenance.status'))->assertOk()->assertJsonPath('active', true)->assertJsonPath('reason', 'Server upgrade');
 
     // guests too: no signing in
     auth()->logout();
     $this->get(route('login'))->assertRedirect(route('maintenance'));
-    $this->post(route('login'), ['email' => $this->participant->email, 'password' => 'Password123!'])->assertStatus(503);
+    $this->post(route('login'), ['email' => $this->student->email, 'password' => 'Password123!'])->assertStatus(503);
     $this->assertGuest();
 
     // administrators carry on (the maintenance page sends them back)
@@ -70,9 +70,9 @@ it('turns maintenance mode on now: everyone but the administrators goes to the m
     // off: everyone is back, and told
     $this->actingAs($this->admin)->put(route('admin.settings.maintenance'), ['enabled' => false])->assertSessionHasNoErrors();
     expect(Maintenance::active())->toBeFalse();
-    expect(Notification::where('type', 'maintenance')->where('user_id', $this->participant->id)->where('title', 'Maintenance is over')->exists())->toBeTrue();
-    $this->actingAs($this->participant)->get(route('dashboard'))->assertOk();
-    $this->actingAs($this->participant)->get(route('maintenance'))->assertRedirect(route('dashboard'));
+    expect(Notification::where('type', 'maintenance')->where('user_id', $this->student->id)->where('title', 'Maintenance is over')->exists())->toBeTrue();
+    $this->actingAs($this->student)->get(route('dashboard'))->assertOk();
+    $this->actingAs($this->student)->get(route('maintenance'))->assertRedirect(route('dashboard'));
 });
 
 it('schedules maintenance: it starts and ends on time', function () {
@@ -86,8 +86,8 @@ it('schedules maintenance: it starts and ends on time', function () {
 
     // scheduled: not yet; the users are told when
     expect(Maintenance::active())->toBeFalse()->and(Maintenance::scheduled())->toBeTrue();
-    expect(Notification::where('type', 'maintenance')->where('user_id', $this->participant->id)->value('title'))->toStartWith('Scheduled maintenance: ');
-    $this->actingAs($this->participant)->get(route('dashboard'))
+    expect(Notification::where('type', 'maintenance')->where('user_id', $this->student->id)->value('title'))->toStartWith('Scheduled maintenance: ');
+    $this->actingAs($this->student)->get(route('dashboard'))
         ->assertOk()->assertInertia(fn (Assert $page) => $page->where('maintenance.scheduled', true)->where('maintenance.reason_text', 'Database upgrade'));
 
     // the scheduler: nothing yet
@@ -95,16 +95,16 @@ it('schedules maintenance: it starts and ends on time', function () {
 
     // started: the scheduler notices it once, and the users are told
     $this->travelTo($start->copy()->addMinutes(5));
-    $this->actingAs($this->participant)->get(route('dashboard'))->assertRedirect(route('maintenance'));
+    $this->actingAs($this->student)->get(route('dashboard'))->assertRedirect(route('maintenance'));
     $this->artisan('maintenance:check')->expectsOutput('Maintenance started.')->assertSuccessful();
     $this->artisan('maintenance:check')->expectsOutput('Maintenance is running.')->assertSuccessful();
-    expect(Notification::where('user_id', $this->participant->id)->where('title', 'The system is now under maintenance')->count())->toBe(1);
+    expect(Notification::where('user_id', $this->student->id)->where('title', 'The system is now under maintenance')->count())->toBe(1);
 
     // ended on its own: noticed too
     $this->travelTo($start->copy()->addHours(2)->addMinute());
-    $this->actingAs($this->participant)->get(route('dashboard'))->assertOk();
+    $this->actingAs($this->student)->get(route('dashboard'))->assertOk();
     $this->artisan('maintenance:check')->expectsOutput('Maintenance ended.')->assertSuccessful();
-    expect(Notification::where('user_id', $this->participant->id)->where('title', 'Maintenance is over')->count())->toBe(1);
+    expect(Notification::where('user_id', $this->student->id)->where('title', 'Maintenance is over')->count())->toBe(1);
     $this->actingAs($this->admin)->get(route('admin.settings.index'))->assertInertia(fn (Assert $page) => $page->where('maintenanceForm.enabled', false));
 
     // the end must come after the start
@@ -142,7 +142,7 @@ it("opens the administrators' sign-in page only during maintenance, with its has
         ->assertOk()->assertInertia(fn (Assert $page) => $page->component('Auth/Login')->where('adminKey', 'secret-key-123'));
 
     // only administrators sign in there
-    $this->post('/admin/login/secret-key-123', ['email' => $this->participant->email, 'password' => 'Password123!'])->assertSessionHasErrors('email');
+    $this->post('/admin/login/secret-key-123', ['email' => $this->student->email, 'password' => 'Password123!'])->assertSessionHasErrors('email');
     $this->assertGuest();
     $this->post('/admin/login/secret-key-123', ['email' => $this->admin->email, 'password' => 'Password123!'])
         ->assertInertia(fn (Assert $page) => $page->component('Auth/Login')->where('signedIn.redirect', route('dashboard', absolute: false)));

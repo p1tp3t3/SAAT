@@ -1,4 +1,4 @@
-import GroupRollingTable from '@/Components/Lists/GroupRollingTable';
+import GroupRollingChart from '@/Components/Charts/GroupRollingChart';
 import LowestAttendanceTable from '@/Components/Lists/LowestAttendanceTable';
 import TrendLine from '@/Components/Charts/TrendLine';
 import SectionCard from '@/Components/Cards/SectionCard';
@@ -6,8 +6,12 @@ import StatCard from '@/Components/Cards/StatCard';
 import { pct } from '@/utils/format';
 import { alertThreshold, averageRolling, belowThreshold } from '@/utils/rollingAverage';
 import BelowThresholdModal from '@/Components/Modals/BelowThresholdModal';
+import SelectInput from '@/Components/Inputs/SelectInput';
 import Box from '@mui/material/Box';
 import { useState } from 'react';
+
+/** Under each group chart's title. */
+const groupSubtitle = 'Rolling average of the last activities · hover a bar for details';
 
 /** Brings a section of the page into view (from a stat card). */
 const scrollTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -18,7 +22,7 @@ const withRate = (rolling, overall) => rolling.map((group) => ({ ...group, atten
 /**
  * The body of an analytics page (Program Head and Activity Organizer, ProgramAttendanceService::analytics):
  * the totals, attendance per activity over time, by year level and by program, the rolling average analysis
- * and the students with the lowest attendance. studentHref(student) links to a student's analytics. showPrograms: false on
+ * (and each program's year levels) and the students with the lowest attendance. studentHref(student) links to a student's analytics. showPrograms: false on
  * the page of one program (its By Program table would be a single row).
  */
 export default function AnalyticsOverview({
@@ -28,12 +32,17 @@ export default function AnalyticsOverview({
     byProgram,
     yearLevelRolling,
     programRolling,
+    programYearRolling = [],
     needsAttention,
     analyses,
     studentHref,
     showPrograms = true,
 }) {
     const [showBelow, setShowBelow] = useState(false);
+    // By Program and Year Level: the program shown (the first one at first)
+    // ('' = all programs: every student's year level, the first one shown)
+    const [program, setProgram] = useState('');
+    const programYears = program === '' ? withRate(yearLevelRolling, byYearLevel) : (programYearRolling.find((item) => item.program === program)?.groups ?? []);
 
     return (
         <>
@@ -82,8 +91,31 @@ export default function AnalyticsOverview({
             </SectionCard>
 
             <Box id="analytics-groups" sx={{ mt: 3, scrollMarginTop: 16, display: 'grid', gap: 3 }}>
-                <GroupRollingTable title="By Year Level" groupLabel="Year Level" list={withRate(yearLevelRolling, byYearLevel)} />
-                {showPrograms && <GroupRollingTable title="By Program" groupLabel="Program" list={withRate(programRolling, byProgram)} />}
+                {showPrograms && (
+                    <SectionCard title="By Program" subtitle={groupSubtitle}>
+                        <GroupRollingChart list={withRate(programRolling, byProgram)} label="Rolling average by program" />
+                    </SectionCard>
+                )}
+                {/* each year level: of all programs or of the program picked (the page of one program: its own, no picker) */}
+                <SectionCard
+                    title={showPrograms ? 'By Program and Year Level' : 'By Year Level'}
+                    subtitle={groupSubtitle}
+                    action={
+                        showPrograms && (
+                            <SelectInput
+                                size="small"
+                                label="Program"
+                                value={program}
+                                onChange={(event) => setProgram(event.target.value)}
+                                options={[{ value: '', label: 'All programs' }, ...programYearRolling.map((item) => ({ value: item.program, label: item.program }))]}
+                                slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+                                sx={{ minWidth: 160 }}
+                            />
+                        )
+                    }
+                >
+                    <GroupRollingChart list={programYears} label={`Rolling average by year level, ${program || 'all programs'}`} />
+                </SectionCard>
             </Box>
 
             <Box id="analytics-lowest" sx={{ scrollMarginTop: 16 }} />

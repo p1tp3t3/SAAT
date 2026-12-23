@@ -120,9 +120,9 @@ class KioskController extends Controller
     /** An activity's latest check-ins, for the kiosk. */
     private function latestAttendance(ActivitySchedule $activity): array
     {
-        $attendances = $activity->attendances()
+        $attendances = Attendance::forActivity($activity)
             ->with(['user:id,email', Attendance::KIOSK])
-            ->latest('check_in_time')
+            ->latestTimeIn()
             ->latest('id')
             ->limit(15)
             ->get();
@@ -161,7 +161,7 @@ class KioskController extends Controller
         $at = now()->subSeconds((int) $request->validated('age_seconds'));
 
         $student = User::with('latestEnrollment')->where('id_number', $idNumber)->where('activate', true)->first();
-        if (! $student?->hasRole('Participant')) {
+        if (! $student?->hasRole('Student')) {
             return $refuse("No student has the ID number {$idNumber}. Check it and try again.");
         }
 
@@ -199,20 +199,16 @@ class KioskController extends Controller
             // what the student already has for this day: recorded, or still waiting (a rejected one can be sent again)
             $record = new AttendanceRequest([
                 'client_id' => $clientId,
-                'activity_schedule_id' => $activity->id,
+                'activity_day_id' => $day->id,
                 'user_id' => $student->id,
                 'kiosk_id' => $activity->kiosks->find($request->integer('kiosk'))?->id,
-                'attendance_date' => $day->dateString(),
-                'session' => $day->session,
                 'mode' => $mode,
                 'submitted_at' => $at,
             ]);
             $attendance = $record->attendance();
             $waiting = AttendanceRequest::query()
-                ->where('activity_schedule_id', $activity->id)
+                ->where('activity_day_id', $day->id)
                 ->where('user_id', $student->id)
-                ->whereDate('attendance_date', $day->dateString())
-                ->where('session', $day->session)
                 ->where('status', 'pending')
                 ->pluck('kiosk_id', 'mode');
 
@@ -235,7 +231,7 @@ class KioskController extends Controller
                 return $refuse('The photo could not be stored. Please try again.', 500);
             }
 
-            $first = ! AttendanceRequest::where('activity_schedule_id', $activity->id)->where('status', 'pending')->exists();
+            $first = ! AttendanceRequest::forActivity($activity)->where('status', 'pending')->exists();
             $record->face_photo = basename($photo);
             $record->save();
             if ($first) {

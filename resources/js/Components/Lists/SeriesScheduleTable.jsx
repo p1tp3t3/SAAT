@@ -56,7 +56,7 @@ export default function SeriesScheduleTable({ list, onEdit, onDelete, showAttend
                     render: (activity) => (
                         <RowActions
                             actions={[
-                                { label: 'View', icon: 'eye', href: route('admin.activities.show', activity.id) },
+                                { label: 'View', icon: 'eye', href: route('activities.show', activity.id) },
                                 { label: 'Edit', icon: 'pencil', onClick: () => onEdit(activity), hidden: !activity.can_manage || archived },
                                 {
                                     label: 'Delete',

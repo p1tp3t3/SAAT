@@ -10,7 +10,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
 /**
- * Creates one imported Participant account. A user import dispatches one of these per user as a job batch,
+ * Creates one imported Student account. A user import dispatches one of these per user as a job batch,
  * so the batch's progress (processed jobs / total jobs) is the import's 0-100 %.
  */
 class UserAccountGenerationJob implements ShouldQueue

@@ -25,18 +25,18 @@ class UpdateUserRequest extends FormRequest
             'role' => ['required', 'exists:roles,name'],
             // no password here: an administrator resets it instead (UserController::resetPassword)
             // a student always has a program
-            'program_id' => ['nullable', 'exists:program,id', 'required_if:role,Participant'],
+            'program_id' => ['nullable', 'exists:program,id', 'required_if:role,Student'],
             // a staff account's colour (its activities on the calendar); empty: its role's colour
             'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
             // a Program Head monitors one or more programs
             'program_ids' => ['nullable', 'array', 'required_if:role,Program Head'],
             'program_ids.*' => ['integer', 'distinct', 'exists:program,id'],
-            // a participant's year level in the current semester (their enrollment)
+            // a student's year level in the current semester (their enrollment)
             'year_level' => [
                 'nullable',
                 'integer',
                 Rule::in(array_keys(Enrollment::YEAR_LEVELS)),
-                Rule::requiredIf(fn () => $this->input('role') === 'Participant'),
+                Rule::requiredIf(fn () => $this->input('role') === 'Student'),
             ],
         ];
     }

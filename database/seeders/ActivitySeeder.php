@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
  * used (ARCHIVED).
  * Most are for all programs; some are for specific programs or year levels; some use the geofence.
  * Each has its schedule (activity_days): most run one day, some several days with different times each day
- * (attendance is taken per day), one has different participants each day (DAY_AUDIENCES) and two have several time slots a day (DAY_SESSIONS). They are created by the demo staff (UserSeeder), so each shows in its creator's
+ * (attendance is taken per day), one has different students each day (DAY_AUDIENCES) and two have several time slots a day (DAY_SESSIONS). They are created by the demo staff (UserSeeder), so each shows in its creator's
  * colour on the calendar: a program head's are the ones only for the programs they head, every third other one
  * is the administrator's and the rest the activity organizer's.
  *
@@ -96,7 +96,7 @@ class ActivitySeeder extends Seeder
     /** No longer used: archived (its attendance records are kept). */
     private const ARCHIVED = 'Student Handbook Orientation';
 
-    /** Activities with their own participants each day: [programs (null = all), year levels (none = all)] per day. */
+    /** Activities with their own students each day: [programs (null = all), year levels (none = all)] per day. */
     private const DAY_AUDIENCES = [
         'Sports Fest' => [[null, [1, 2]], [null, [3, 4]], [null, []]],
     ];
@@ -264,7 +264,7 @@ class ActivitySeeder extends Seeder
         }, $days));
     }
 
-    /** The time slots of these days (DAY_SESSIONS), each with its times and participants. */
+    /** The time slots of these days (DAY_SESSIONS), each with its times and students. */
     private function sessions(string $title, array $days): array
     {
         return collect($days)->flatMap(fn (array $day, int $index) => collect(self::DAY_SESSIONS[$title][$index])->map(fn (array $slot, int $number) => [
@@ -277,7 +277,7 @@ class ActivitySeeder extends Seeder
         ]))->all();
     }
 
-    /** A day's own participants ([programs, year levels]), or nothing: the activity's. */
+    /** A day's own students ([programs, year levels]), or nothing: the activity's. */
     private function dayAudience(?array $audience, $programs): array
     {
         if ($audience === null) {

@@ -3,7 +3,7 @@ import PageMeta from '@/Components/Others/PageMeta';
 import { confirmCreate, confirmUpdate, useConfirm } from '@/Providers/ConfirmProvider';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
-import UserFields, { fullName, nameData, userRules } from '@/Components/Forms/UserFields';
+import UserFields, { editData, fullName, nameData, userRules } from '@/Components/Forms/UserFields';
 import ContentCard from '@/Components/Others/ContentCard';
 import PageHeader from '@/Components/Others/PageHeader';
 import ResetPasswordButton from '@/Components/Buttons/ResetPasswordButton';
@@ -19,15 +19,15 @@ export default function Form({ user, roles, programs }) {
     // back to the user's page: a student's profile, a program head's details, else the list
     const backHref = !isEdit
         ? route('admin.users.index')
-        : user.roles?.some((role) => role.name === 'Participant')
+        : user.roles?.some((role) => role.name === 'Student')
           ? route('students.profile', user.id)
           : user.has_page !== false
             ? route('admin.users.show', user.id)
             : route('admin.users.index');
     const form = useForm({
+        id_number: user?.id_number ?? '',
         ...nameData(user),
         email: user?.email ?? '',
-        password: '',
         role: user?.roles?.[0]?.name ?? '',
         program_id: user?.program_id ?? '',
         program_ids: user?.program_ids ?? [],
@@ -45,7 +45,8 @@ export default function Form({ user, roles, programs }) {
         if (!(await confirm(isEdit ? confirmUpdate('user', fullName(form.data)) : confirmCreate('user', fullName(form.data))))) {
             return;
         }
-        isEdit ? form.put(route('admin.users.update', user.id)) : form.post(route('admin.users.store'));
+        // editing: only what can be changed is sent
+        isEdit ? form.transform(editData).put(route('admin.users.update', user.id)) : form.post(route('admin.users.store'));
     };
 
     return (
@@ -68,7 +69,14 @@ export default function Form({ user, roles, programs }) {
                         passwordAction={isEdit && <ResetPasswordButton user={user} disabled={form.processing} />}
                     />
                     <Stack direction="row" spacing={2}>
-                        <PrimaryButton type="submit" size="large" loading={form.processing} loadingText={isEdit ? 'Updating...' : 'Creating...'}>
+                        <PrimaryButton
+                            type="submit"
+                            size="large"
+                            disabled={isEdit && !form.isDirty}
+                            title={isEdit && !form.isDirty ? 'Nothing was changed' : undefined}
+                            loading={form.processing}
+                            loadingText={isEdit ? 'Updating...' : 'Creating...'}
+                        >
                             {isEdit ? 'Update User' : 'Create User'}
                         </PrimaryButton>
                         <SecondaryButton size="large" href={backHref} disabled={form.processing}>

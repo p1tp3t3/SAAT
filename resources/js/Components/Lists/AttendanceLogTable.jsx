@@ -5,9 +5,16 @@ import Link from '@mui/material/Link';
 
 /**
  * Attendance time log on the activity details page. renderPhoto(row, "in" | "out") draws a photo cell;
- * onShowLocation(row): the distance is a link that shows where the participant checked in. withKiosk: false for one kiosk's log.
+ * onShowLocation(row): the distance is a link that shows where the student checked in. withKiosk: false for one kiosk's log.
  */
-export default function AttendanceLogTable({ list, geofenceEnabled, renderPhoto, onShowLocation, withKiosk = true, empty = 'No attendance logs have been recorded for this activity yet.' }) {
+export default function AttendanceLogTable({
+    list,
+    geofenceEnabled,
+    renderPhoto,
+    onShowLocation,
+    withKiosk = true,
+    empty = 'No attendance logs have been recorded for this activity yet.',
+}) {
     return (
         <DataTable
             bare

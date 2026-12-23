@@ -48,8 +48,8 @@ export default function Activity({ activity, summary, programBreakdown, days = [
                 title={`${activity.title} - Analytics`}
                 action={
                     <>
-                        <GenerateReportButton href={route('reports.activity.pdf', activity.id)} />
-                        <BackButton href={route('admin.activities.show', activity.id)} />
+                        <GenerateReportButton routeName="reports.activities.generate" params={activity.id} />
+                        <BackButton href={route('activities.show', activity.id)} />
                     </>
                 }
             />

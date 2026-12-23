@@ -19,7 +19,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * One schedule of a reusable activity (Activity): a time it is held, with its own days, participants, place, QR codes and
+ * One schedule of a reusable activity (Activity): a time it is held, with its own days, students, place, QR codes and
  * attendance. Its activity has the activity number (ACT-2026-1208-01); it has its own number in it (2026-10-01-02).
  */
 class ActivitySchedule extends Model
@@ -158,10 +158,6 @@ class ActivitySchedule extends Model
         return (bool) $this->series?->isArchived();
     }
 
-    protected $attributes = [
-        'program_scope' => 'all',
-    ];
-
     /** Every day, on a copy that only has a student's days (narrowedTo). */
     private ?Collection $allDays = null;
 
@@ -195,9 +191,26 @@ class ActivitySchedule extends Model
         return $query->whereHas('series', fn (Builder $series) => $series->where('organizer_id', $organizerId));
     }
 
-    public function attendances(): HasMany
+    /** The attendance records of its days. */
+    public function attendances(): HasManyThrough
     {
-        return $this->hasMany(Attendance::class);
+        return $this->hasManyThrough(Attendance::class, ActivityDay::class);
+    }
+
+    /** The scope given for its students, kept until syncPrograms saves its programs. */
+    private ?string $scopeGiven = null;
+
+    /** Who it is for, as the forms and pages name it: all (every program) or specific (its programs: activity_schedule_program). */
+    protected function programScope(): Attribute
+    {
+        return Attribute::make(
+            get: fn () => $this->scopeGiven ?? ($this->programs->isNotEmpty() ? 'specific' : 'all'),
+            set: function ($value) {
+                $this->scopeGiven = $value === 'specific' ? 'specific' : 'all';
+
+                return [];
+            },
+        );
     }
 
     /** The days the activity runs, each with its own times (activity_days), first day first. */
@@ -519,10 +532,10 @@ class ActivitySchedule extends Model
 
     /**
      * Replaces the schedule with these days: [date, session (1 by default), starts_at, ends_at, registration_minutes] and the day's place (location,
-     * venue_photo, latitude, longitude, geofence_radius). A day without a pin gets the campus. Each day keeps
-     * its QR code (QR codes already printed keep working) and status; a new day gets a new code and is pending.
-     * A day with its own participants has program_scope (all | specific), program_ids and year_levels. kiosk_ids: the kiosks that
-     * take its attendance (none: all of the organizer's; left out: as they were).
+     * venue_photo, latitude, longitude, geofence_radius). A day without a pin gets the campus. A day (date and session) it already
+     * had is kept, with its attendance, QR code (QR codes already printed keep working) and status; a new day gets a new code
+     * and is pending; a day left out is removed. A day with its own students has program_scope (all | specific), program_ids
+     * and year_levels. kiosk_ids: the kiosks that take its attendance (none: all of the organizer's; left out: as they were).
      *
      * @param  array<int, array<string, mixed>>  $days
      */
@@ -534,11 +547,14 @@ class ActivitySchedule extends Model
         }
 
         $previous = $this->activityDays()->get()->keyBy(fn (ActivityDay $day) => $day->slot());
+        $slots = $days->map(fn (array $day) => ActivityDay::slotOf($day['date'], $day['session'] ?? null));
+        $this->activityDays()->whereKey($previous->reject(fn (ActivityDay $day) => $slots->contains($day->slot()))->modelKeys())->delete();
 
-        $this->activityDays()->delete();
-        foreach ($days as $day) {
-            $before = $previous->get(ActivityDay::slotOf($day['date'], $day['session'] ?? null));
-            $saved = $this->activityDays()->create([
+        foreach ($days as $index => $day) {
+            $before = $previous->get($slots[$index]);
+            $values = [
+                // (what a day left out has)
+                'location' => null, 'venue_photo' => null, 'program_scope' => null, 'session' => 1,
                 ...Arr::except($day, ['program_ids', 'year_levels', 'kiosk_ids']),
                 'qr_code' => $day['qr_code'] ?? $before?->qr_code ?? ActivityDay::newQrCode(),
                 'status' => $day['status'] ?? $before?->status ?? 'pending',
@@ -546,11 +562,18 @@ class ActivitySchedule extends Model
                 'latitude' => $day['latitude'] ?? DefaultLocation::latitude(),
                 'longitude' => $day['longitude'] ?? DefaultLocation::longitude(),
                 'geofence_radius' => $day['geofence_radius'] ?? config('geofence.default_radius_meters', 100),
-            ]);
-            $saved->kiosks()->sync($day['kiosk_ids'] ?? $before?->kiosks->modelKeys() ?? []);
-            if ($saved->hasOwnAudience()) {
-                $saved->syncAudience($day['program_ids'] ?? [], $day['year_levels'] ?? []);
+            ];
+            if ($before) {
+                $before->fill($values);
+                // its "starts soon" notifications are sent again for its new time
+                if ($before->isDirty('starts_at')) {
+                    $before->reminded_at = null;
+                }
+                $before->save();
             }
+            $saved = $before ?? $this->activityDays()->create($values);
+            $saved->kiosks()->sync($day['kiosk_ids'] ?? $before?->kiosks->modelKeys() ?? []);
+            $saved->syncAudience($day['program_ids'] ?? [], $day['year_levels'] ?? []);
         }
 
         $this->unsetRelation('activityDays');
@@ -558,20 +581,20 @@ class ActivitySchedule extends Model
         DB::afterCommit(fn () => ActivityFiles::rename($this));
     }
 
-    /** The programs the activity is limited to (program_scope = specific; none when it is open to all programs). */
+    /** The programs the activity is limited to (none: it is open to all programs). */
     public function programs(): BelongsToMany
     {
         return $this->belongsToMany(Program::class, 'activity_schedule_program')->withTimestamps()->orderBy('abbreviation');
     }
 
-    /** Its days have their own participants (else every day is for the activity's). */
+    /** Its days have their own students (else every day is for the activity's). */
     public function hasSeparateAudiences(): bool
     {
         return $this->days()->contains(fn (ActivityDay $day) => $day->hasOwnAudience());
     }
 
     /**
-     * Who a day is for: its own participants, or the activity's. program_ids: the programs (only for the scope
+     * Who a day is for: its own students, or the activity's. program_ids: the programs (only for the scope
      * "specific"); year_levels: none = every year level.
      *
      * @return array{scope: string, program_ids: array<int, int>, year_levels: array<int, int>}
@@ -589,10 +612,10 @@ class ActivitySchedule extends Model
         ];
     }
 
-    /** The participants set for the whole activity. */
+    /** The students set for the whole activity. */
     private function sharedAudience(): array
     {
-        $scope = $this->program_scope ?? 'all';
+        $scope = $this->program_scope;
 
         return [
             'scope' => $scope,
@@ -602,7 +625,7 @@ class ActivitySchedule extends Model
     }
 
     /**
-     * Who the activity is for as a whole: its participants, or everyone its days are for when each day has its own
+     * Who the activity is for as a whole: its students, or everyone its days are for when each day has its own
      * (worked out from the days, never saved).
      *
      * @return array{scope: string, program_ids: array<int, int>, year_levels: array<int, int>}
@@ -667,19 +690,20 @@ class ActivitySchedule extends Model
     }
 
     /**
-     * Saves the programs the activity is limited to (activity_schedule_program); none unless program_scope is specific.
+     * Saves the programs the activity is limited to (activity_schedule_program); none unless its program_scope is specific.
      *
      * @param  array<int, int|string>  $programIds
      */
     public function syncPrograms(array $programIds): void
     {
-        $this->programs()->sync(($this->program_scope ?? 'all') === 'specific' ? array_values(array_unique(array_map('intval', $programIds))) : []);
+        $this->programs()->sync($this->program_scope === 'specific' ? array_values(array_unique(array_map('intval', $programIds))) : []);
+        $this->scopeGiven = null;
         $this->unsetRelation('programs');
     }
 
     /**
      * The user is in an audience: a student on the date, of one of its programs (or it is for all) and year levels then
-     * (User::standingIn: a past day keeps its participants when students join, move up or change programs).
+     * (User::standingIn: a past day keeps its students when students join, move up or change programs).
      */
     private function includes(array $audience, User $user, string $date): bool
     {
@@ -708,7 +732,7 @@ class ActivitySchedule extends Model
         return $this->includes($this->audienceOf($day), $user, $day->dateString());
     }
 
-    /** The user is one of the participants of this day (its slot); one the activity does not have: of the activity. */
+    /** The user is one of the students of this day (its slot); one the activity does not have: of the activity. */
     public function expects(User $user, ?string $slot): bool
     {
         $day = $this->dayOfSlot($slot);
@@ -724,7 +748,7 @@ class ActivitySchedule extends Model
 
     /**
      * The activity as it is for this student: only the days they can attend, so its dates, place and status are those
-     * days'. The activity itself when every day has the same participants. For showing, not for saving.
+     * days'. The activity itself when every day has the same students. For showing, not for saving.
      */
     public function narrowedTo(User $user): self
     {
@@ -754,7 +778,7 @@ class ActivitySchedule extends Model
 
     /**
      * Activities the students of any of these programs can attend: open to all programs, or to specific ones including
-     * one of them (or, when each day has its own participants, with such a day).
+     * one of them (or, when each day has its own students, with such a day).
      *
      * @param  array<int, int>  $programIds
      */
@@ -781,41 +805,39 @@ class ActivitySchedule extends Model
             foreach ($periods as $period) {
                 ['program_id' => $programId, 'year_level' => $level] = $period['standing'];
 
-                // the activity's participants, for its days without their own (one without a schedule: as they are now)
+                // the activity's students, for its days without their own (one without a schedule: as they are now)
                 $any->orWhere(fn (Builder $activity) => $this->whereOpenToPrograms($activity, array_filter([$programId]))
                     ->where(fn (Builder $levels) => $levels->whereDoesntHave('levels')
                         ->when($level !== null, fn (Builder $own) => $own->orWhereHas('levels', fn (Builder $years) => $years->where('year_level', $level))))
                     ->where(fn (Builder $days) => $days
-                        ->whereHas('activityDays', fn (Builder $day) => $within($day->whereNull('program_scope'), $period))
+                        ->whereHas('activityDays', fn (Builder $day) => $within($day->where('own_audience', false), $period))
                         ->when($period['to'] === null, fn (Builder $none) => $none->orDoesntHave('activityDays'))));
 
                 // a day with its own
-                $any->orWhereHas('activityDays', fn (Builder $day) => $this->whereOpenToPrograms($within($day->whereNotNull('program_scope'), $period), array_filter([$programId]))
+                $any->orWhereHas('activityDays', fn (Builder $day) => $this->whereOpenToPrograms($within($day->where('own_audience', true), $period), array_filter([$programId]))
                     ->where(fn (Builder $levels) => $levels->whereDoesntHave('yearLevels')
                         ->when($level !== null, fn (Builder $own) => $own->orWhereHas('yearLevels', fn (Builder $years) => $years->where('year_level', $level)))));
             }
         });
     }
 
-    /** Activities whose own participants match $audience (used by the days without their own), or with a day whose own participants do. */
+    /** Activities whose own students match $audience (used by the days without their own), or with a day whose own students do. */
     private function whereAudience(Builder $query, callable $audience): Builder
     {
         return $query->where(fn (Builder $any) => $any
             ->where(fn (Builder $shared) => $audience($shared)
-                ->where(fn (Builder $uses) => $uses->doesntHave('activityDays')->orWhereHas('activityDays', fn (Builder $days) => $days->whereNull('program_scope'))))
-            ->orWhereHas('activityDays', fn (Builder $days) => $audience($days->whereNotNull('program_scope'))));
+                ->where(fn (Builder $uses) => $uses->doesntHave('activityDays')->orWhereHas('activityDays', fn (Builder $days) => $days->where('own_audience', false))))
+            ->orWhereHas('activityDays', fn (Builder $days) => $audience($days->where('own_audience', true))));
     }
 
     /** Activities, or days, open to all programs or to one of these. */
     private function whereOpenToPrograms(Builder $query, array $programIds): Builder
     {
         return $query->where(function (Builder $scope) use ($programIds) {
-            $scope->whereNull('program_scope')->orWhere('program_scope', 'all');
+            $scope->doesntHave('programs');
 
             if ($programIds !== []) {
-                $scope->orWhere(fn (Builder $specific) => $specific
-                    ->where('program_scope', 'specific')
-                    ->whereHas('programs', fn (Builder $programs) => $programs->whereIn('program.id', array_map('intval', $programIds))));
+                $scope->orWhereHas('programs', fn (Builder $programs) => $programs->whereIn('program.id', array_map('intval', $programIds)));
             }
         });
     }

@@ -3,10 +3,11 @@
 namespace App\Http\Controllers\Modules\Shared;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\Modules\Participant\StandbyKioskResource;
 use App\Http\Resources\Modules\Shared\AttendanceLogResource;
 use App\Http\Resources\Modules\Shared\KioskLogActivityResource;
 use App\Http\Resources\Modules\Shared\KioskResource;
+use App\Http\Resources\Modules\Student\StandbyKioskResource;
+use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Kiosk;
@@ -81,7 +82,7 @@ class KioskManagementController extends Controller
         abort_unless($request->user()->seesAttendance() && Kiosk::openTo($request->user())->whereKey($kiosk->id)->exists(), 403, 'You cannot see the attendance at this kiosk.');
 
         $activities = ActivitySchedule::query()
-            ->whereIn('id', Attendance::where('kiosk_id', $kiosk->id)->distinct()->pluck('activity_schedule_id')->merge($kiosk->activities()->modelKeys()))
+            ->whereIn('id', ActivityDay::query()->withoutEagerLoads()->whereIn('id', Attendance::where('kiosk_id', $kiosk->id)->select('activity_day_id'))->distinct()->pluck('activity_schedule_id')->merge($kiosk->activities()->modelKeys()))
             // the activities whose attendance they see (their own; an administrator's for activity organizers)
             ->whereHas('series', fn ($series) => $series->attendanceSeenBy($request->user()))
             ->orderByStart('desc')
@@ -94,7 +95,7 @@ class KioskManagementController extends Controller
             'activities' => KioskLogActivityResource::many($activities),
             'activity' => $chosen?->getRouteKey(),
             'logs' => AttendanceLogResource::many($chosen
-                ? Attendance::where('kiosk_id', $kiosk->id)->where('activity_schedule_id', $chosen->id)->with(['user', Attendance::KIOSK])->latest('check_in_time')->get()
+                ? Attendance::where('kiosk_id', $kiosk->id)->forActivity($chosen)->with(['user', Attendance::KIOSK])->latestTimeIn()->get()
                 : collect()),
         ]);
     }

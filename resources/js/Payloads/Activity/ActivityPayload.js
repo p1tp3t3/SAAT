@@ -45,7 +45,7 @@ export default class ActivityPayload extends Payload {
     toObject() {
         const { includeStatus = true } = this.options;
         const data = this.data;
-        // the page-only values (the places and participants by slot, the preview URLs) are not sent
+        // the page-only values (the places and students by slot, the preview URLs) are not sent
         const {
             places = {},
             audiences = {},

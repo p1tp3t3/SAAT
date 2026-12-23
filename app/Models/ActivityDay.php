@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -13,11 +14,11 @@ use Illuminate\Support\Str;
  * One day of an activity: its date, that day's start and end time, and where it is held (location name, venue
  * photo, and the map pin and radius check-in is verified against), and its own attendance QR code: a day's QR
  * only checks students in on that day, and its own status (pending, active, completed or cancelled). Attendance
- * is taken per day (attendances.attendance_date = this date). A day can also have its own participants (program_scope,
- * programs and year levels); without them it is for the activity's (see ActivitySchedule::audienceOf).
+ * is taken per day (attendances.activity_day_id). A day can also have its own students (own_audience: its programs, none
+ * for every program, and year levels); without them it is for the activity's (see ActivitySchedule::audienceOf).
  *
  * A date can have several time slots (session 1, 2, ...), e.g. BSIT in the morning and BEED in the afternoon: each is a
- * "day" of its own here, with its times (Time In / Time Out), QR code, status, place, participants and attendance.
+ * "day" of its own here, with its times (Time In / Time Out), QR code, status, place, students and attendance.
  * slot() is what it is found by.
  */
 class ActivityDay extends Model
@@ -43,9 +44,9 @@ class ActivityDay extends Model
 
     protected $attributes = ['session' => 1];
 
-    protected $fillable = ['activity_schedule_id', 'date', 'session', 'starts_at', 'ends_at', 'registration_minutes', 'qr_code', 'status', 'program_scope', 'location', 'venue_photo', 'latitude', 'longitude', 'geofence_radius'];
+    protected $fillable = ['activity_schedule_id', 'date', 'session', 'starts_at', 'ends_at', 'registration_minutes', 'qr_code', 'status', 'own_audience', 'program_scope', 'location', 'venue_photo', 'latitude', 'longitude', 'geofence_radius'];
 
-    /** Its own participants come with it (none when the day is for the activity's), and its kiosks. */
+    /** Its own students come with it (none when the day is for the activity's), and its kiosks. */
     protected $with = ['programs', 'yearLevels', 'kiosks:id,kiosk_code'];
 
     protected $casts = [
@@ -54,6 +55,7 @@ class ActivityDay extends Model
         'starts_at' => 'datetime',
         'ends_at' => 'datetime',
         'registration_minutes' => 'integer',
+        'own_audience' => 'boolean',
         'latitude' => 'float',
         'longitude' => 'float',
         'geofence_radius' => 'integer',
@@ -65,13 +67,19 @@ class ActivityDay extends Model
         return $this->belongsTo(ActivitySchedule::class, 'activity_schedule_id');
     }
 
-    /** The programs the day is limited to (program_scope = specific). */
+    /** Its attendance records. */
+    public function attendances(): HasMany
+    {
+        return $this->hasMany(Attendance::class);
+    }
+
+    /** The programs the day is limited to, when it has its own students (none: every program). */
     public function programs(): BelongsToMany
     {
         return $this->belongsToMany(Program::class, 'activity_day_program')->orderBy('abbreviation');
     }
 
-    /** The year levels the day is limited to, when it has its own participants (none: every year level). */
+    /** The year levels the day is limited to, when it has its own students (none: every year level). */
     public function yearLevels(): HasMany
     {
         return $this->hasMany(ActivityDayYearLevel::class)->orderBy('year_level');
@@ -95,14 +103,33 @@ class ActivityDay extends Model
         return $this->servedBy($kioskId) ? null : "This kiosk is not for {$this->activity->title}. Go to kiosk ".$this->kiosks->pluck('kiosk_code')->join(', ', ' or ').'.';
     }
 
-    /** The day has its own participants (else it is for the activity's). */
+    /** The day has its own students (else it is for the activity's). */
     public function hasOwnAudience(): bool
     {
-        return $this->program_scope !== null;
+        return (bool) $this->own_audience;
+    }
+
+    /** The scope given for the day's own students, kept until syncAudience saves its programs. */
+    private ?string $scopeGiven = null;
+
+    /**
+     * Who the day is for, as the forms and pages name it: null (the activity's students), all (its own, of every program)
+     * or specific (its own, of its programs). Set, it is saved as own_audience; its programs by syncAudience.
+     */
+    protected function programScope(): Attribute
+    {
+        return Attribute::make(
+            get: fn () => ! $this->own_audience ? null : ($this->scopeGiven ?? ($this->programs->isNotEmpty() ? 'specific' : 'all')),
+            set: function ($value) {
+                $this->scopeGiven = $value === null ? null : ($value === 'specific' ? 'specific' : 'all');
+
+                return ['own_audience' => $value !== null];
+            },
+        );
     }
 
     /**
-     * Saves the day's own programs (only when program_scope is specific) and year levels.
+     * Saves the day's own programs (only for program_scope specific) and year levels.
      *
      * @param  array<int, int|string>  $programIds
      * @param  array<int, int|string>  $yearLevels
@@ -110,6 +137,7 @@ class ActivityDay extends Model
     public function syncAudience(array $programIds, array $yearLevels): void
     {
         $this->programs()->sync($this->program_scope === 'specific' ? array_values(array_unique(array_map('intval', $programIds))) : []);
+        $this->scopeGiven = null;
         $this->yearLevels()->delete();
         if ($this->hasOwnAudience()) {
             $this->yearLevels()->createMany(array_map(fn (int $level) => ['year_level' => $level], array_values(array_unique(array_map('intval', $yearLevels)))));
@@ -142,7 +170,7 @@ class ActivityDay extends Model
         return $theirs->last(fn (self $day) => $day->opensAt()->lte($at)) ?? $theirs->first() ?? $this;
     }
 
-    /** The day as 'Y-m-d' (the attendance records' attendance_date). */
+    /** The day as 'Y-m-d' (an attendance record's attendance_date). */
     public function dateString(): string
     {
         return $this->date->format('Y-m-d');

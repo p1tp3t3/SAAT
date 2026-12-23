@@ -38,7 +38,7 @@ class StudentProfileController extends Controller
 
         $user->load(['profile', 'program', 'roles', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program']);
         $viewer = $request->user();
-        $stats = $analytics->participantStats($user);
+        $stats = $analytics->studentStats($user);
 
         return Inertia::render('Shared/Students/Profile', [
             // About: who they are, and their program and year level in each semester
@@ -71,8 +71,8 @@ class StudentProfileController extends Controller
                 'missed' => $stats['missed'],
                 'attendance_rate' => $stats['attendance_rate'],
             ],
-            // what the numbers count: each day, attended or missed
-            'days' => $analytics->participantDays($user)->map(fn (array $item) => [
+            // what the numbers count: each day of each activity, attended or missed, and whether its activity counts as attended
+            'days' => $analytics->studentDays($user)->map(fn (array $item) => [
                 'id' => $item['activity']->id.'|'.$item['day']->slot(),
                 'activity' => $item['activity']->title,
                 'activity_number' => $item['activity']->fullNumber(),
@@ -84,6 +84,7 @@ class StudentProfileController extends Controller
                 'time_out' => Present::date($item['record']?->check_out_time, 'g:i A'),
                 'kiosk' => $item['record']?->kiosk?->kiosk_code,
                 'status' => $item['record']?->status ?? 'absent',
+                'activity_attended' => $item['activity_attended'],
             ]),
             'analysis' => RollingAverageResource::one($analysis),
             // the activities the rolling average used, oldest first
@@ -106,7 +107,7 @@ class StudentProfileController extends Controller
     /** Whether the viewer may see this student's profile. */
     public static function canView(User $viewer, User $student): bool
     {
-        if (! $student->hasRole('Participant')) {
+        if (! $student->hasRole('Student')) {
             return false;
         }
 

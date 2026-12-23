@@ -109,22 +109,22 @@ class UserFactory extends Factory
 
     public function admin(): static
     {
-        return $this->withRole('Administrator', 'Admin');
+        return $this->withRole('Administrator');
     }
 
     public function organizer(): static
     {
-        return $this->withRole('Activity Organizer', 'Activity Organizer');
+        return $this->withRole('Activity Organizer');
     }
 
     public function programHead(): static
     {
-        return $this->withRole('Program Head', 'Program Head');
+        return $this->withRole('Program Head');
     }
 
-    public function participant(): static
+    public function student(): static
     {
-        return $this->withRole('Participant', 'Participant');
+        return $this->withRole('Student');
     }
 
     /** Puts the user in a program (an existing one, or BSIT if none is given). */
@@ -141,10 +141,10 @@ class UserFactory extends Factory
     }
 
     /** The profile already exists when the role is attached (see callAfterCreating). */
-    protected function withRole(string $name, string $displayName): static
+    protected function withRole(string $name): static
     {
-        return $this->afterCreating(function (User $user) use ($name, $displayName) {
-            $user->addRole(Role::firstOrCreate(['name' => $name], ['display_name' => $displayName]));
+        return $this->afterCreating(function (User $user) use ($name) {
+            $user->addRole(Role::firstOrCreate(['name' => $name]));
 
             // staff: the colour of their activities on the calendar
             if ($user->color === null && ($color = User::suggestedColor($name, $user->id))) {

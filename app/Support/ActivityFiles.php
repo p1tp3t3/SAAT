@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Activity;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
+use App\Models\AttendanceMark;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -242,9 +243,8 @@ class ActivityFiles
     /** The file names of its check-in photos. */
     private static function photosOf(ActivitySchedule $activity): Collection
     {
-        return $activity->attendances()->get(['face_photo', 'face_photo_out'])
-            ->flatMap(fn (Attendance $attendance) => [$attendance->face_photo, $attendance->face_photo_out])
-            ->filter()->map(fn (string $name) => basename($name))->unique();
+        return AttendanceMark::query()->whereIn('attendance_id', Attendance::forActivity($activity)->select('id'))->whereNotNull('face_photo')->pluck('face_photo')
+            ->map(fn (string $name) => basename($name))->unique();
     }
 
     /** Copies a file into $directory; whether the whole file is there. */

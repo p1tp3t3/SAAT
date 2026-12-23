@@ -9,7 +9,7 @@ import Typography from '@mui/material/Typography';
 const trendIcon = (trend) => (trend === 'improving' ? '↑' : trend === 'declining' ? '↓' : '→');
 
 /**
- * The rolling average analysis per participant (reports summary). title / action go in the table's toolbar; note is shown under it.
+ * The rolling average analysis per student (reports summary). title / action go in the table's toolbar; note is shown under it.
  */
 export default function RollingAverageTable({ list, title, action, note, sx }) {
     return (
@@ -20,13 +20,13 @@ export default function RollingAverageTable({ list, title, action, note, sx }) {
                 columns={[
                     idNumberColumn(),
                     {
-                        key: 'participant',
+                        key: 'student',
                         label: 'Student',
                         render: (analysis) => (
                             <Tooltip title={analysis.reason ?? ''} placement="top-start">
                                 <span>
                                     <StackedCell
-                                        primary={analysis.participant_name}
+                                        primary={analysis.student_name}
                                         secondary={`${analysis.program ?? 'Program not assigned'} · ${analysis.activities_analyzed} activities · ${analysis.consecutive_absences} consecutive absences`}
                                     />
                                 </span>

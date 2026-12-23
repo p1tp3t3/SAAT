@@ -38,30 +38,30 @@ class ActivityLog
 
     /** What each change is: route name => [category, what was done]. Unlisted routes are logged too ("other"). */
     public const ACTIONS = [
-        'admin.activities.store' => ['activities', 'Created activity'],
-        'admin.activities.update' => ['activities', 'Updated activity'],
-        'admin.activities.destroy' => ['activities', 'Deleted a schedule of activity'],
-        'admin.activities.series.store' => ['activities', 'Created activity'],
-        'admin.activities.series.update' => ['activities', 'Renamed activity to'],
-        'admin.activities.series.archive' => ['activities', 'Archived activity'],
-        'admin.activities.series.restore' => ['activities', 'Restored activity'],
-        'admin.activities.series.destroy' => ['activities', 'Deleted activity'],
-        'admin.activities.activate' => ['activities', 'Activated activity'],
-        'admin.activities.force-start' => ['activities', 'Force-started activity'],
-        'admin.activities.force-stop' => ['activities', 'Force-stopped activity'],
-        'admin.activities.complete' => ['activities', 'Completed activity'],
-        'admin.activities.cancel' => ['activities', 'Cancelled activity'],
-        'admin.kiosks.store' => ['kiosks', 'Added a kiosk'],
-        'admin.kiosks.disconnect' => ['kiosks', 'Disconnected'],
-        'admin.kiosks.destroy' => ['kiosks', 'Deleted'],
+        'activities.store' => ['activities', 'Created activity'],
+        'activities.update' => ['activities', 'Updated activity'],
+        'activities.destroy' => ['activities', 'Deleted a schedule of activity'],
+        'activities.series.store' => ['activities', 'Created activity'],
+        'activities.series.update' => ['activities', 'Renamed activity to'],
+        'activities.series.archive' => ['activities', 'Archived activity'],
+        'activities.series.restore' => ['activities', 'Restored activity'],
+        'activities.series.destroy' => ['activities', 'Deleted activity'],
+        'activities.activate' => ['activities', 'Activated activity'],
+        'activities.force-start' => ['activities', 'Force-started activity'],
+        'activities.force-stop' => ['activities', 'Force-stopped activity'],
+        'activities.complete' => ['activities', 'Completed activity'],
+        'activities.cancel' => ['activities', 'Cancelled activity'],
+        'kiosks.store' => ['kiosks', 'Added a kiosk'],
+        'kiosks.disconnect' => ['kiosks', 'Disconnected'],
+        'kiosks.destroy' => ['kiosks', 'Deleted'],
         'activities.attendance.scan' => ['attendance', 'Recorded attendance at'],
-        'admin.activities.attendance.scan' => ['attendance', 'Recorded attendance at'],
-        'admin.attendance-requests.approve' => ['attendance', 'Approved the attendance request of'],
-        'admin.attendance-requests.reject' => ['attendance', 'Rejected the attendance request of'],
-        'admin.programs.store' => ['programs', 'Created program'],
-        'admin.programs.update' => ['programs', 'Updated program'],
-        'admin.programs.destroy' => ['programs', 'Deleted program'],
-        'admin.programs.restore' => ['programs', 'Restored program'],
+        'activities.attendance.scan' => ['attendance', 'Recorded attendance at'],
+        'attendance-requests.approve' => ['attendance', 'Approved the attendance request of'],
+        'attendance-requests.reject' => ['attendance', 'Rejected the attendance request of'],
+        'programs.store' => ['programs', 'Created program'],
+        'programs.update' => ['programs', 'Updated program'],
+        'programs.destroy' => ['programs', 'Deleted program'],
+        'programs.restore' => ['programs', 'Restored program'],
         'admin.sessions.destroy' => ['sessions', 'Signed out every device of'],
         'admin.school-years.semesters.update' => ['settings', 'Updated the semester dates of'],
         'admin.users.store' => ['users', 'Created account'],
@@ -71,7 +71,6 @@ class ActivityLog
         'admin.users.active' => ['users', 'Changed the status of'],
         'admin.users.reset-password' => ['users', 'Reset the password of'],
         'admin.users.enrollments.store' => ['users', 'Saved an enrollment for'],
-        'admin.users.enrollments.destroy' => ['users', 'Removed an enrollment of'],
         'admin.users.import' => ['imports', 'Uploaded a user import file'],
         'admin.users.import.rows.update' => ['imports', 'Edited an import row'],
         'admin.users.import.commit' => ['imports', 'Started creating imported accounts'],
@@ -141,7 +140,7 @@ class ActivityLog
             $done = $request->boolean('active') ? 'Activated the account of' : 'Deactivated the account of';
         }
 
-        if ($name === 'admin.activities.store' && $request->filled('series')) {
+        if ($name === 'activities.store' && $request->filled('series')) {
             $done = 'Added a schedule to activity';
         }
 

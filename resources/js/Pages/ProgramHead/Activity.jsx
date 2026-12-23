@@ -65,7 +65,7 @@ export default function Activity({ programs, selectedProgram, activity, stats, r
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                         {live && <StatusChip label={`Live · updates every ${LIVE_REFRESH}s`} tone="success" />}
                         <StatusChip status={activity.status} />
-                        <GenerateReportButton href={route('reports.activity.pdf', activity.id)} />
+                        <GenerateReportButton routeName="reports.activities.generate" params={activity.id} />
                         <BackButton href={route('program-head.attendance', query)} />
                     </Stack>
                 }

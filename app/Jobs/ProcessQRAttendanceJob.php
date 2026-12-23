@@ -3,7 +3,7 @@
 namespace App\Jobs;
 
 use App\Events\AttendanceEvent;
-use App\Models\ActivitySchedule;
+use App\Models\ActivityDay;
 use App\Models\Attendance;
 use App\Support\ActivityFiles;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -26,7 +26,7 @@ class ProcessQRAttendanceJob implements ShouldQueue
     public int $tries = 3;
 
     /**
-     * @param  array{activity_schedule_id: int, user_id: int, attendance_date: string, session: ?string, mode: string,
+     * @param  array{activity_day_id: int, user_id: int, mode: string,
      *     scanned_at: string, status: string, remarks: string, latitude: mixed, longitude: mixed, accuracy: mixed,
      *     distance_from_event: ?float, face_photo: ?string, agreed: bool, kiosk_id?: ?int}  $scan
      */
@@ -40,10 +40,8 @@ class ProcessQRAttendanceJob implements ShouldQueue
         try {
             $attendance = DB::transaction(function () use ($scan, $at) {
                 $attendance = Attendance::query()
-                    ->where('activity_schedule_id', $scan['activity_schedule_id'])
+                    ->where('activity_day_id', $scan['activity_day_id'])
                     ->where('user_id', $scan['user_id'])
-                    ->whereDate('attendance_date', $scan['attendance_date'])
-                    ->where('session', $scan['session'])
                     ->lockForUpdate()
                     ->first();
 
@@ -52,12 +50,7 @@ class ProcessQRAttendanceJob implements ShouldQueue
                         return null;
                     }
 
-                    $attendance ??= new Attendance([
-                        'activity_schedule_id' => $scan['activity_schedule_id'],
-                        'user_id' => $scan['user_id'],
-                        'attendance_date' => $scan['attendance_date'],
-                        'session' => $scan['session'],
-                    ]);
+                    $attendance ??= new Attendance(['activity_day_id' => $scan['activity_day_id'], 'user_id' => $scan['user_id']]);
                     $attendance->fill([
                         'check_in_time' => $at,
                         'status' => $scan['status'],
@@ -66,7 +59,6 @@ class ProcessQRAttendanceJob implements ShouldQueue
                         'longitude' => $scan['longitude'],
                         'accuracy' => $scan['accuracy'],
                         'distance_from_event' => $scan['distance_from_event'],
-                        'marked_at' => $at,
                         'kiosk_id' => $scan['kiosk_id'] ?? null,
                     ]);
                     if ($scan['face_photo']) {
@@ -105,7 +97,7 @@ class ProcessQRAttendanceJob implements ShouldQueue
             $attendance = null;
         }
 
-        $activity = ActivitySchedule::find($scan['activity_schedule_id']);
+        $activity = ActivityDay::find($scan['activity_day_id'])?->activity;
 
         if (! $attendance) {
             // nothing saved: its photo is not kept

@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 
 /**
  * An attendance record on the analytics pages: who, Time In / Time Out, status and distance.
- * With $withActivity (a participant's history) it also names the activity and the day.
+ * With $withActivity (a student's history) it also names the activity and the day.
  * Load user.program and kiosk (and activity with $withActivity) beforehand.
  *
  * @mixin Attendance
@@ -25,7 +25,7 @@ class AnalyticsAttendanceResource extends Resource
     {
         return [
             'id' => $this->id,
-            'participant' => $this->user?->name ?? 'Unknown',
+            'student' => $this->user?->name ?? 'Unknown',
             'id_number' => $this->user?->id_number,
             'program' => $this->user?->program?->abbreviation ?? '—',
             'time_in' => Present::date($this->check_in_time, 'g:i A') ?? '—',

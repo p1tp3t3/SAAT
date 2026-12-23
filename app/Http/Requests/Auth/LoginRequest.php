@@ -111,7 +111,7 @@ class LoginRequest extends FormRequest
             ]);
         }
 
-        // a participant is signed in on one device at a time: another device's session blocks this sign-in
+        // a student is signed in on one device at a time: another device's session blocks this sign-in
         // (an administrator can sign that device out on the Sessions page)
         if (UserSessions::limitedToOneDevice($user) && UserSessions::hasActive($user, $this->session()->getId())) {
             ActivityLog::record($user, 'auth', 'login.blocked', 'Sign-in refused: the account is signed in on another device');

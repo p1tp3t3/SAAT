@@ -97,7 +97,7 @@ class ImportLegacyData extends Command
             // CampusTrack2's "Activity Organizer" is called "Activity Organizer" here.
             $role = Role::updateOrCreate(
                 ['name' => $row->name === 'Activity Organizer' ? 'Activity Organizer' : $row->name],
-                ['display_name' => $row->display_name, 'description' => $row->description],
+                ['description' => $row->description],
             );
             $map[$row->id] = $role->id;
         }
@@ -203,7 +203,6 @@ class ImportLegacyData extends Command
 
             $attributes = [
                 'description' => $row->description,
-                'program_scope' => $scope,
                 // The old system called program-enrolled participants "students".
                 'created_at' => $row->created_at,
                 'updated_at' => $row->updated_at,

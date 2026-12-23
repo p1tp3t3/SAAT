@@ -11,7 +11,7 @@ import Tabs from '@mui/material/Tabs';
 import { useState } from 'react';
 
 /** The programs: administrators manage them; activity organizers (canManage false) only view them. */
-export default function Index({ programs, view = 'active', archivedCount = 0, canManage = false }) {
+export default function Index({ programs, view = 'active', canManage = false }) {
     // null = closed, { program: null } = add, { program } = edit
     const [formModal, setFormModal] = useState(null);
     const [deleting, setDeleting] = useState(null);
@@ -37,12 +37,12 @@ export default function Index({ programs, view = 'active', archivedCount = 0, ca
             {canManage && (
                 <Tabs
                     value={view}
-                    onChange={(event, value) => router.get(route('admin.programs.index'), value === 'archived' ? { view: 'archived' } : {}, { preserveScroll: true })}
+                    onChange={(event, value) => router.get(route('programs.index'), value === 'archived' ? { view: 'archived' } : {}, { preserveScroll: true })}
                     aria-label="Programs"
                     sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { textTransform: 'none', fontWeight: 600 } }}
                 >
                     <Tab value="active" label="Programs" />
-                    <Tab value="archived" label={`Archived (${archivedCount})`} />
+                    <Tab value="archived" label="Archived" />
                 </Tabs>
             )}
 

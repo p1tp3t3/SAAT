@@ -1,8 +1,9 @@
 import BackButton from '@/Components/Buttons/BackButton';
-import GenerateReportButton from '@/Components/Buttons/GenerateReportButton';
+import { useGenerateReport } from '@/Components/Buttons/GenerateReportButton';
 import RichText from '@/Components/Others/RichText';
 import PageMeta from '@/Components/Others/PageMeta';
-import ActionButton from '@/Components/Buttons/ActionButton';
+import MoreActions from '@/Components/Buttons/MoreActions';
+import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import GeofenceCard from '@/Components/Cards/GeofenceCard';
 import useKiosks from '@/Hooks/useKiosks';
 import ActivityScheduleTable from '@/Components/Lists/ActivityScheduleTable';
@@ -18,7 +19,7 @@ import { KioskPin } from '@/Components/Others/StandbyKiosks';
 import PageHeader from '@/Components/Others/PageHeader';
 import StatusChip from '@/Components/Others/StatusChip';
 import { targetLabel } from '@/utils/format';
-import { currentDayIndex, datesOf, differs, scheduleCount, registrationText } from '@/utils/schedule';
+import { currentDayIndex, datesOf, differs, scheduleCount, registrationDiffers, DEFAULT_REGISTRATION_MINUTES } from '@/utils/schedule';
 import { usePage } from '@inertiajs/react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -40,7 +41,6 @@ export default function Show({ activity, attendanceLogs, programs, kiosks: kiosk
     // the attendance log: for the one who created it (an administrator's: the activity organizers); null for the others, also administrators
     const seesAttendance = attendanceLogs !== null && attendanceLogs !== undefined;
     const [rows, setRows] = useState(attendanceLogs ?? []);
-    const [count, setCount] = useState(activity.attendances_count);
     const [notice, setNotice] = useState(null);
     // the page's tabs: the activity itself, or its attendance log
     const [tab, setTab] = useState('overview');
@@ -92,7 +92,6 @@ export default function Show({ activity, attendanceLogs, programs, kiosks: kiosk
                     const added = data.attendances.filter((row) => !current.some((item) => String(item.id) === String(row.id)));
                     return [...added, ...current.map((row) => latest.get(String(row.id)) ?? row)];
                 });
-                setCount(data.count);
                 data.attendances.forEach((row) => knownIds.current.add(String(row.id)));
 
                 if (fresh) {
@@ -114,20 +113,46 @@ export default function Show({ activity, attendanceLogs, programs, kiosks: kiosk
     }, [activity.id, seesAttendance]);
 
     const status = activity.status;
+    const [generateReport, reportDialog] = useGenerateReport('reports.activities.generate', activity.id);
 
-    // label / value pairs of the Details card
-    const details = [
-        ['Activity No.', activity.activity_number ?? '—'],
-        ['Schedule', activity.schedule_title],
-        ['Schedule No.', activity.schedule_no],
-        ['Activity Organizer', activity.organizer?.name ?? '—'],
-        ['Date', datesOf(days).length > 1 ? `${activity.start_day} – ${activity.end_day} (${datesOf(days).length} days)` : (activity.start_day ?? 'Not set')],
-        ['Time', multiDay ? differs(days) : [activity.start_time, activity.end_time].filter(Boolean).join(' – ') || 'Not set'],
-        ['Registration', registrationText(activity)],
-        ['Location', activity.separate_locations ? differs(days) : activity.location || 'Not specified'],
-        ['Students', activity.separate_audiences ? differs(days) : targetLabel(activity)],
-        ...(seesAttendance ? [['Attended', count]] : []),
+    // the Details card: its fields in groups (title, icon, [label, value]; a value may be several lines)
+    const detailGroups = [
+        {
+            title: 'When',
+            icon: 'calendar',
+            fields: [
+                ['Date', datesOf(days).length > 1 ? `${activity.start_day} – ${activity.end_day} (${datesOf(days).length} days)` : (activity.start_day ?? 'Not set')],
+                ['Time', multiDay ? differs(days) : [activity.start_time, activity.end_time].filter(Boolean).join(' – ') || 'Not set'],
+                [
+                    'Registration',
+                    [
+                        registrationDiffers(days) ? differs(days) : `Opens ${days[0]?.registration_minutes ?? DEFAULT_REGISTRATION_MINUTES} min before the start`,
+                        'Late from the start',
+                        `Absent after ${activity.late_minutes} min`,
+                    ],
+                ],
+            ],
+        },
+        {
+            title: 'Where & who',
+            icon: 'location',
+            fields: [
+                ['Location', activity.separate_locations ? differs(days) : activity.location || 'Not specified'],
+                ['Students', activity.separate_audiences ? differs(days) : targetLabel(activity)],
+                ['Activity Organizer', activity.organizer?.name ?? '—'],
+            ],
+        },
+        {
+            title: 'Reference',
+            icon: 'idCard',
+            fields: [
+                ['Schedule', activity.schedule_title],
+                ['Activity No.', activity.activity_number ?? '—'],
+                ['Schedule No.', activity.schedule_no],
+            ],
+        },
     ];
+    const sectionLabel = { color: 'text.secondary', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' };
 
     const photoCell = (row, type) => {
         const url = type === 'out' ? row.time_out_photo_url : row.photo_url;
@@ -149,7 +174,7 @@ export default function Show({ activity, attendanceLogs, programs, kiosks: kiosk
                 onOpen={() =>
                     setPhoto({
                         url,
-                        participant: row.name,
+                        student: row.name,
                         activity: activity.title,
                         capture: label,
                         time: type === 'out' ? (row.check_out_full ?? row.check_out_time) : (row.check_in_full ?? row.check_in_time),
@@ -162,33 +187,33 @@ export default function Show({ activity, attendanceLogs, programs, kiosks: kiosk
     return (
         <>
             <PageMeta title={activity.title} />
+            {reportDialog}
             <PageHeader
                 title={activity.title}
                 subtitle={<StatusChip status={status} />}
                 action={
                     <>
+                        <BackButton href={route('activities.series.show', activity.series_id)} />
+                        <MoreActions
+                            items={[
+                                // analytics are the activity organizer's / program head's who run it, not the administrator's
+                                !auth.user.is_admin && { label: 'Analytics', icon: 'chart', href: route('activities.analytics', activity.id) },
+                                // the activity's report, as a PDF (activity organizers and program heads)
+                                (auth.user.is_organizer || auth.user.is_program_head) && { label: 'Generate Report', icon: 'document', onClick: generateReport },
+                                // one with attendance records is kept (its activity can be archived)
+                                activity.can_manage &&
+                                    !activity.archived &&
+                                    !activity.has_attendance && { label: 'Delete schedule', icon: 'trash', danger: true, onClick: () => setDeleting(activity) },
+                            ]}
+                        />
                         {activity.can_manage && !activity.archived && (
                             <>
-                                <ActionButton icon={<Icon name="pencil" className="h-4 w-4" />} onClick={() => setEditOpen(true)}>
+                                {/* the page's main action, last */}
+                                <PrimaryButton startIcon={<Icon name="pencil" className="h-4 w-4" />} onClick={() => setEditOpen(true)} sx={{ whiteSpace: 'nowrap' }}>
                                     Edit
-                                </ActionButton>
-                                {/* one with attendance records is kept (its activity can be archived) */}
-                                {!activity.has_attendance && (
-                                    <ActionButton icon={<Icon name="trash" className="h-4 w-4" />} onClick={() => setDeleting(activity)}>
-                                        Delete
-                                    </ActionButton>
-                                )}
+                                </PrimaryButton>
                             </>
                         )}
-                        {/* analytics are the activity organizer's / program head's who run it, not the administrator's */}
-                        {!auth.user.is_admin && (
-                            <ActionButton icon={<Icon name="chart" className="h-4 w-4" />} href={route('admin.activities.analytics', activity.id)}>
-                                Analytics
-                            </ActionButton>
-                        )}
-                        {/* the activity's report, as a PDF (activity organizers and program heads) */}
-                        {(auth.user.is_organizer || auth.user.is_program_head) && <GenerateReportButton href={route('reports.activity.pdf', activity.id)} />}
-                        <BackButton href={route('admin.activities.series.show', activity.series_id)} />
                     </>
                 }
             />
@@ -212,35 +237,40 @@ export default function Show({ activity, attendanceLogs, programs, kiosks: kiosk
             >
                 <Tab value="overview" label="Overview" sx={{ textTransform: 'none', fontWeight: 600 }} />
                 <Tab value="map" label="Map" sx={{ textTransform: 'none', fontWeight: 600 }} />
-                {seesAttendance && <Tab value="attendance" label={`Attendance Log (${count ?? 0})`} sx={{ textTransform: 'none', fontWeight: 600 }} />}
+                {seesAttendance && <Tab value="attendance" label="Attendance Log" sx={{ textTransform: 'none', fontWeight: 600 }} />}
             </Tabs>
 
             {tab === 'overview' && (
                 <ContentCard subtitle={activity.countdown ?? undefined}>
-                    <Box
-                        component="dl"
-                        sx={{
-                            m: 0,
-                            display: 'grid',
-                            columnGap: 3,
-                            rowGap: 2.5,
-                            gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))' },
-                        }}
-                    >
-                        {details.map(([label, value]) => (
-                            <Box key={label} sx={{ minWidth: 0 }}>
-                                <Typography component="dt" variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                    {label}
-                                </Typography>
-                                <Typography component="dd" sx={{ m: 0, mt: 0.25, fontWeight: 500, overflowWrap: 'anywhere' }}>
-                                    {value}
-                                </Typography>
+                    <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' } }}>
+                        {detailGroups.map((group) => (
+                            <Box key={group.title} sx={{ minWidth: 0, p: 2, borderRadius: 2, border: 1, borderColor: 'divider', bgcolor: 'action.hover' }}>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, color: 'primary.main' }}>
+                                    <Icon name={group.icon} className="w-4 h-4" />
+                                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: 'text.primary' }}>
+                                        {group.title}
+                                    </Typography>
+                                </Box>
+                                <Box component="dl" sx={{ m: 0, display: 'grid', rowGap: 1.5 }}>
+                                    {group.fields.map(([label, value]) => (
+                                        <Box key={label} sx={{ minWidth: 0 }}>
+                                            <Typography component="dt" variant="caption" sx={sectionLabel}>
+                                                {label}
+                                            </Typography>
+                                            {(Array.isArray(value) ? value : [value]).map((line) => (
+                                                <Typography key={line} component="dd" sx={{ m: 0, mt: 0.25, fontWeight: 500, overflowWrap: 'anywhere' }}>
+                                                    {line}
+                                                </Typography>
+                                            ))}
+                                        </Box>
+                                    ))}
+                                </Box>
                             </Box>
                         ))}
                     </Box>
 
                     <Divider sx={{ my: 3 }} />
-                    <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    <Typography variant="caption" sx={sectionLabel}>
                         Description
                     </Typography>
                     {activity.description ? (
@@ -253,7 +283,7 @@ export default function Show({ activity, attendanceLogs, programs, kiosks: kiosk
                     {multiDay && (
                         <>
                             <Divider sx={{ my: 3 }} />
-                            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                            <Typography variant="caption" sx={sectionLabel}>
                                 Days · {scheduleCount(days)}
                             </Typography>
                             <Box sx={{ mt: 1, mx: -1 }}>
@@ -280,26 +310,21 @@ export default function Show({ activity, attendanceLogs, programs, kiosks: kiosk
                                 aria-label="Attendance by day"
                                 sx={{ px: 1, mb: 1, borderBottom: 1, borderColor: 'divider' }}
                             >
-                                {days.map((day) => {
-                                    const total = rows.filter((row) => row.slot === day.slot).length;
-                                    return (
-                                        <Tab
-                                            key={day.slot}
-                                            value={day.slot}
-                                            sx={{ textTransform: 'none', alignItems: 'flex-start', minHeight: 56 }}
-                                            label={
-                                                <Box sx={{ textAlign: 'left' }}>
-                                                    <Typography sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
-                                                        {day.label} · {total} {total === 1 ? 'record' : 'records'}
-                                                    </Typography>
-                                                    <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                                                        {day.date_display} · {day.start_display} – {day.end_display}
-                                                    </Typography>
-                                                </Box>
-                                            }
-                                        />
-                                    );
-                                })}
+                                {days.map((day) => (
+                                    <Tab
+                                        key={day.slot}
+                                        value={day.slot}
+                                        sx={{ textTransform: 'none', alignItems: 'flex-start', minHeight: 56 }}
+                                        label={
+                                            <Box sx={{ textAlign: 'left' }}>
+                                                <Typography sx={{ fontWeight: 600, fontSize: '0.875rem' }}>{day.label}</Typography>
+                                                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                                                    {day.date_display} · {day.start_display} – {day.end_display}
+                                                </Typography>
+                                            </Box>
+                                        }
+                                    />
+                                ))}
                             </Tabs>
                         )}
                         {kioskTab && (
@@ -317,7 +342,7 @@ export default function Show({ activity, attendanceLogs, programs, kiosks: kiosk
                                         value={item.value}
                                         icon={item.color ? <KioskPin color={item.color} /> : undefined}
                                         iconPosition="start"
-                                        label={`${item.label} (${item.rows.length})`}
+                                        label={item.label}
                                         sx={{ textTransform: 'none', fontWeight: 600, minHeight: 48 }}
                                     />
                                 ))}

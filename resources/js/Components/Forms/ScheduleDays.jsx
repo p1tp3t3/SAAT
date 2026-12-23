@@ -38,13 +38,13 @@ const endsTooEarly = (slot) => Boolean(slot.startTime && slot.endTime && slot.en
 /** "8:00 AM – 12:00 PM", or what is missing */
 const timeText = (slot) => (slot.startTime && slot.endTime ? `${shortTime(slot.startTime)} – ${shortTime(slot.endTime)}` : 'Set the time');
 
-/** One time slot: its start and end, when registration opens, and who it is for (participants: see ScheduleDays). */
-function TimeSlot({ slot, index, name, onChange, onRemove, participants }) {
+/** One time slot: its start and end, when registration opens, and who it is for (students: see ScheduleDays). */
+function TimeSlot({ slot, index, name, onChange, onRemove, students }) {
     const busy = useFormBusy();
     const invalid = endsTooEarly(slot);
     const label = `${slot.date ? dayName(slot.date) : ''} ${name}`.trim();
-    const editing = participants?.openSlot === slotOf(slot);
-    const problem = participants?.problem(slot);
+    const editing = students?.openSlot === slotOf(slot);
+    const problem = students?.problem(slot);
 
     return (
         <Box sx={{ border: 1, borderColor: invalid || problem ? 'error.main' : 'divider', borderRadius: '5px', p: 2, bgcolor: 'background.paper' }}>
@@ -105,27 +105,27 @@ function TimeSlot({ slot, index, name, onChange, onRemove, participants }) {
                     ))}
                 </RadioGroup>
             </FormControl>
-            {participants && (
-                <Box className="slot-participants" sx={{ mt: 1.5 }}>
+            {students && (
+                <Box className="slot-students" sx={{ mt: 1.5 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                         <Box component="span" sx={{ display: 'flex', color: 'text.secondary' }}>
                             <Icon name="users" className="h-4 w-4" />
                         </Box>
                         <Typography variant="body2" sx={{ flex: 1, minWidth: 0, color: problem ? 'error.main' : 'text.primary' }}>
-                            {problem || participants.describe(slot)}
+                            {problem || students.describe(slot)}
                         </Typography>
                         <Button
                             size="small"
                             disabled={busy}
                             aria-expanded={editing}
                             aria-label={`${editing ? 'Close' : 'Change'} the students of ${label}`}
-                            onClick={() => participants.onOpenSlot(editing ? null : slotOf(slot))}
+                            onClick={() => students.onOpenSlot(editing ? null : slotOf(slot))}
                         >
                             {editing ? 'Done' : 'Change'}
                         </Button>
                     </Box>
                     <Collapse in={editing} unmountOnExit>
-                        <Box sx={{ pt: 1.5 }}>{participants.render(slot)}</Box>
+                        <Box sx={{ pt: 1.5 }}>{students.render(slot)}</Box>
                     </Collapse>
                 </Box>
             )}
@@ -139,10 +139,10 @@ function TimeSlot({ slot, index, name, onChange, onRemove, participants }) {
  *
  * days: [{ date, session, startTime, endTime, registrationMinutes }]; onChange(index, patch), onAdd(date), onRemove(index): a time slot;
  * onCopy(date): every day gets this day's time slots.
- * openDate / onOpenDate: the open day. participants (with participants per slot): { openSlot, onOpenSlot(slot or null),
+ * openDate / onOpenDate: the open day. students (with students per slot): { openSlot, onOpenSlot(slot or null),
  * describe(day), problem(day) (a text or null), render(day): its fields }.
  */
-export default function ScheduleDays({ days, multi, onChange, onAdd, onRemove, onCopy, openDate, onOpenDate, participants = null }) {
+export default function ScheduleDays({ days, multi, onChange, onAdd, onRemove, onCopy, openDate, onOpenDate, students = null }) {
     const busy = useFormBusy();
     const [query, setQuery] = useState('');
     const [all, setAll] = useState(false);
@@ -170,7 +170,7 @@ export default function ScheduleDays({ days, multi, onChange, onAdd, onRemove, o
                             name={sessionName(slot, days)}
                             onChange={(patch) => onChange(index, patch)}
                             onRemove={slots.length > 1 ? () => onRemove(index) : null}
-                            participants={participants}
+                            students={students}
                         />
                     );
                 })}
@@ -250,7 +250,7 @@ export default function ScheduleDays({ days, multi, onChange, onAdd, onRemove, o
             {listed.map((date) => {
                 const slots = days.filter((day) => day.date === date);
                 const expanded = open === date;
-                const wrong = slots.some((slot) => endsTooEarly(slot) || participants?.problem(slot));
+                const wrong = slots.some((slot) => endsTooEarly(slot) || students?.problem(slot));
                 return (
                     <Paper key={date} variant="outlined" data-day={date} sx={{ overflow: 'hidden', borderColor: wrong ? 'error.main' : expanded ? 'primary.main' : 'divider' }}>
                         <ButtonBase
@@ -285,10 +285,10 @@ export default function ScheduleDays({ days, multi, onChange, onAdd, onRemove, o
                                     slots.map((slot) => (
                                         <Typography key={slot.session} variant="body2">
                                             {timeText(slot)}
-                                            {participants && (
+                                            {students && (
                                                 <Box component="span" sx={{ color: 'text.secondary' }}>
                                                     {' '}
-                                                    · {participants.describe(slot)}
+                                                    · {students.describe(slot)}
                                                 </Box>
                                             )}
                                         </Typography>

@@ -9,9 +9,9 @@ use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
@@ -19,8 +19,6 @@ use Throwable;
 
 class UserImportService
 {
-    private const DEFAULT_PASSWORD = 'saat123!';
-
     /**
      * The file's header row: the student's ID number, the name in parts (middle name and suffix may be left blank),
      * then each user's own program (its abbreviation) and year level (1-4).
@@ -170,20 +168,20 @@ class UserImportService
     }
 
     /**
-     * Step 2 (all at once): create Participant accounts for the previewed rows the administrator kept.
+     * Step 2 (all at once): create Student accounts for the previewed rows the administrator kept.
      * Rows that were not ready are reported as failed; emails registered since the preview are skipped.
      * The queued import does the same one account per job (see UserAccountGenerationJob).
      *
      * @param  array<int, array>  $previewRows  output of preview()
      * @param  array<int, int>|null  $selectedRows  spreadsheet row numbers to import (null = every ready row)
      */
-    public function commit(array $previewRows, Role $participantRole, ?array $selectedRows = null): array
+    public function commit(array $previewRows, Role $studentRole, ?array $selectedRows = null): array
     {
         $plan = $this->plan($previewRows, $selectedRows);
         $failures = [];
 
         foreach ($plan['create'] as $row) {
-            $failure = $this->createAccount($row, $participantRole);
+            $failure = $this->createAccount($row, $studentRole);
             if ($failure !== null) {
                 $failures[] = $failure;
             }
@@ -218,25 +216,27 @@ class UserImportService
     }
 
     /**
-     * Creates one Participant account (user, profile, program, role, and their enrollment in the current semester, in the
+     * Creates one Student account (user, profile, program, role, and their enrollment in the current semester, in the
      * row's own program and year level) in a transaction.
      * Returns null when it was created, otherwise ['error' => report row, 'duplicate' => bool].
      */
-    public function createAccount(array $row, Role $participantRole): ?array
+    public function createAccount(array $row, Role $studentRole): ?array
     {
         $programId = (int) $row['program_id'];
         $yearLevel = (int) $row['year_level'];
 
         try {
-            DB::transaction(function () use ($row, $programId, $participantRole, $yearLevel): void {
+            DB::transaction(function () use ($row, $programId, $studentRole, $yearLevel): void {
                 $user = User::create([
                     'email' => $row['email'],
                     'id_number' => $row['id_number'],
-                    'password' => Hash::make(self::DEFAULT_PASSWORD),
+                    'password' => Str::random(40),
                 ]);
 
                 $user->saveName($row);
-                $user->addRole($participantRole);
+                // the starting password "{ID number}-{LAST NAME}" (as a new account), changed at the first sign-in
+                $user->update(['password' => $user->resetPassword()]);
+                $user->addRole($studentRole);
                 app(EnrollmentService::class)->enrollCurrent($user, $programId, $yearLevel);
             });
 
@@ -278,10 +278,10 @@ class UserImportService
         ];
     }
 
-    /** The password new imported accounts start with. */
+    /** The password new imported accounts start with (each their own: User::resetPassword). */
     public function defaultPassword(): string
     {
-        return self::DEFAULT_PASSWORD;
+        return 'ID NUMBER-LAST NAME (e.g. 2026-00001-DELACRUZ)';
     }
 
     private function readRows(UploadedFile $file): array

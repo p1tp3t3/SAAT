@@ -10,7 +10,7 @@ import Box from '@mui/material/Box';
 import { useState } from 'react';
 
 /**
- * Participant dashboard, laid out like the admin one: stat tiles, then the location map beside the upcoming activity.
+ * Student dashboard, laid out like the admin one: stat tiles, then the location map beside the upcoming activity.
  */
 export default function Dashboard({ activities, maxGpsAccuracy, stats }) {
     const { auth } = usePage().props;
@@ -25,24 +25,18 @@ export default function Dashboard({ activities, maxGpsAccuracy, stats }) {
             <Box sx={{ pb: { xs: 12, lg: 0 } }}>
                 {/* below the attendance threshold (rolling-average pipeline) */}
                 <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' } }}>
-                    <StatCard label="Attended" href={route('participant.history')} value={stats.attended} icon="checkCircle" description="Activities you checked in to" />
+                    <StatCard label="Attended" href={route('student.history')} value={stats.attended} icon="checkCircle" description="Activities you checked in to" />
                     <StatCard
                         label="Missed"
-                        href={route('participant.activities.index', { show: 'missed' })}
+                        href={route('student.activities.index', { show: 'missed' })}
                         value={stats.missed}
                         icon="x"
                         description="Completed activities you did not attend"
                     />
-                    <StatCard
-                        label="Upcoming"
-                        href={route('participant.activities.index')}
-                        value={stats.upcoming}
-                        icon="calendar"
-                        description="Open and incoming activities for you"
-                    />
+                    <StatCard label="Upcoming" href={route('student.activities.index')} value={stats.upcoming} icon="calendar" description="Open and incoming activities for you" />
                     <StatCard
                         label="Attendance Rate"
-                        href={route('participant.history')}
+                        href={route('student.history')}
                         value={stats.rate === null ? '—' : `${stats.rate}%`}
                         icon="chart"
                         description="Share of your completed activities you attended"

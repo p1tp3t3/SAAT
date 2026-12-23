@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * One device at a time for participants: a second device is refused at sign-in (LoginRequest); an administrator
+ * One device at a time for students: a second device is refused at sign-in (LoginRequest); an administrator
  * can sign the other device out on the Sessions page (RevokeUserSessionsRequest).
  */
 
@@ -18,9 +18,9 @@ beforeEach(function () {
     $this->seed(DatabaseSeeder::class);
 
     $this->admin = User::where('email', 'admin@campustrack.test')->first();
-    $this->participant = User::where('email', 'participant@campustrack.test')->first();
+    $this->student = User::where('email', 'participant@campustrack.test')->first();
 
-    // the participant's phone, signed in a minute ago
+    // the student's phone, signed in a minute ago
     $this->signInElsewhere = fn (User $user, int $minutesAgo = 1) => DB::table('sessions')->insert([
         'id' => 'phone-session-'.$user->id,
         'user_id' => $user->id,
@@ -31,19 +31,19 @@ beforeEach(function () {
     ]);
 });
 
-it('signs a participant in on one device only, and lets the administrator sign the other device out', function () {
-    ($this->signInElsewhere)($this->participant);
+it('signs a student in on one device only, and lets the administrator sign the other device out', function () {
+    ($this->signInElsewhere)($this->student);
 
     $this->post(route('login'), ['email' => 'participant@campustrack.test', 'password' => 'Password123!'])
         ->assertSessionHasErrors(['email' => UserSessions::CONFLICT_MESSAGE]);
     $this->assertGuest();
-    expect(ActivityLog::where('action', 'login.blocked')->where('user_id', $this->participant->id)->count())->toBe(1);
+    expect(ActivityLog::where('action', 'login.blocked')->where('user_id', $this->student->id)->count())->toBe(1);
 
     // the administrator sees the device
     $this->actingAs($this->admin)->get(route('admin.sessions.index'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('Admin/Sessions/Index', false)
-            ->where('sessions', fn ($sessions) => collect($sessions)->contains(fn ($row) => $row['user']['id'] === $this->participant->id
+            ->where('sessions', fn ($sessions) => collect($sessions)->contains(fn ($row) => $row['user']['id'] === $this->student->id
                 && $row['expires_in'] === '1 hour from now' // used a minute ago, ends after the 120-minute lifetime
                 && filled($row['expires_at'])
                 && $row['device'] === 'Chrome on Android'
@@ -51,8 +51,8 @@ it('signs a participant in on one device only, and lets the administrator sign t
                 && ! str_contains(json_encode($row), 'phone-session'))));
 
     // and signs it out: its session ends
-    $this->actingAs($this->admin)->deleteJson(route('admin.sessions.destroy', $this->participant))->assertOk();
-    expect(DB::table('sessions')->where('user_id', $this->participant->id)->exists())->toBeFalse()
+    $this->actingAs($this->admin)->deleteJson(route('admin.sessions.destroy', $this->student))->assertOk();
+    expect(DB::table('sessions')->where('user_id', $this->student->id)->exists())->toBeFalse()
         ->and(ActivityLog::where('action', 'admin.sessions.destroy')->exists())->toBeTrue();
 
     // the ended session is gone from the sessions table, but its device stays in the sign-out's log entry
@@ -63,20 +63,20 @@ it('signs a participant in on one device only, and lets the administrator sign t
         ->and($log->properties['result'])->toContain('Chrome on Android (10.0.0.7)');
 
     // nothing left to revoke (checked in the request)
-    $this->actingAs($this->admin)->deleteJson(route('admin.sessions.destroy', $this->participant))
+    $this->actingAs($this->admin)->deleteJson(route('admin.sessions.destroy', $this->student))
         ->assertUnprocessable()->assertJsonValidationErrors('user');
     auth()->logout();
 
-    // the participant signs in on the new device
+    // the student signs in on the new device
     $this->post(route('login'), ['email' => 'participant@campustrack.test', 'password' => 'Password123!'])->assertSessionHasNoErrors();
-    $this->assertAuthenticatedAs($this->participant);
+    $this->assertAuthenticatedAs($this->student);
 });
 
 it('does not block a sign-in for an expired session or for staff', function () {
     // used longer ago than the session lifetime: no longer counts
-    ($this->signInElsewhere)($this->participant, (int) config('session.lifetime') + 5);
+    ($this->signInElsewhere)($this->student, (int) config('session.lifetime') + 5);
     $this->post(route('login'), ['email' => 'participant@campustrack.test', 'password' => 'Password123!'])->assertSessionHasNoErrors();
-    $this->assertAuthenticatedAs($this->participant);
+    $this->assertAuthenticatedAs($this->student);
     auth()->logout();
 
     // staff may use several devices
@@ -86,10 +86,10 @@ it('does not block a sign-in for an expired session or for staff', function () {
 });
 
 it('keeps session management for administrators, and no longer takes sign-out requests', function () {
-    ($this->signInElsewhere)($this->participant);
+    ($this->signInElsewhere)($this->student);
 
-    $this->actingAs($this->participant)->get(route('admin.sessions.index'))->assertForbidden();
-    $this->actingAs($this->participant)->deleteJson(route('admin.sessions.destroy', $this->participant))->assertForbidden();
+    $this->actingAs($this->student)->get(route('admin.sessions.index'))->assertForbidden();
+    $this->actingAs($this->student)->deleteJson(route('admin.sessions.destroy', $this->student))->assertForbidden();
 
     expect(Route::has('session-requests.store'))->toBeFalse();
 });
@@ -105,7 +105,7 @@ it('signs in through the sign-in page (an Inertia form): the success message, th
 
     $this->post(route('login.store'), ['email' => 'admin@campustrack.test', 'password' => 'wrong-password'])->assertSessionHasErrors('email');
 
-    ($this->signInElsewhere)($this->participant);
+    ($this->signInElsewhere)($this->student);
     $this->post(route('login.store'), ['email' => 'participant@campustrack.test', 'password' => 'Password123!'])
         ->assertSessionHasErrors(['email' => UserSessions::CONFLICT_MESSAGE]);
     $this->assertGuest();

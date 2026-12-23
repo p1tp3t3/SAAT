@@ -3,8 +3,8 @@ import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
 import StatusChip from '@/Components/Others/StatusChip';
 import Typography from '@mui/material/Typography';
 
-/** The activities a participant can join, with their status and whether the participant attended. */
-export default function ParticipantActivityTable({ list }) {
+/** The activities a student can join, with their status and whether the student attended. */
+export default function StudentActivityTable({ list }) {
     return (
         <DataTable
             columns={[
@@ -47,7 +47,7 @@ export default function ParticipantActivityTable({ list }) {
                 {
                     key: 'actions',
                     label: 'Actions',
-                    render: (activity) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('participant.activities.show', activity.id) }]} />,
+                    render: (activity) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('student.activities.show', activity.id) }]} />,
                 },
             ]}
             rows={list}

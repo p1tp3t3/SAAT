@@ -38,7 +38,7 @@ export function SeriesFormModal({ show, onClose, series = null, date = null }) {
                 if (series) {
                     router.reload({ preserveScroll: true });
                 } else {
-                    router.visit(route('admin.activities.series.show', { series: data.series.id, ...(date ? { new: 1, date } : {}) }));
+                    router.visit(route('activities.series.show', { series: data.series.id, ...(date ? { new: 1, date } : {}) }));
                 }
             },
             onError: (fieldErrors, failure) => notify(submitErrorMessage(fieldErrors, failure), 'error'),
@@ -131,8 +131,8 @@ export function DeleteScheduleModal({ activity, onClose }) {
             const data = await activityService.remove(activity.id);
             onClose();
             notify(data.message);
-            if (route().current('admin.activities.show')) {
-                router.visit(route('admin.activities.series.show', activity.series_id));
+            if (route().current('activities.show')) {
+                router.visit(route('activities.series.show', activity.series_id));
             } else {
                 router.reload({ preserveScroll: true });
             }
@@ -168,8 +168,8 @@ export function SeriesActionModal({ action, onClose }) {
             const data = await (archives ? activityService.archiveSeries(series.id) : activityService.removeSeries(series.id));
             onClose();
             notify(data.message);
-            if (route().current('admin.activities.series.show')) {
-                router.visit(route('admin.activities.index'));
+            if (route().current('activities.series.show')) {
+                router.visit(route('activities.index'));
             } else {
                 router.reload({ preserveScroll: true });
             }

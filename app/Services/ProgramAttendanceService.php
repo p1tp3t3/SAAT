@@ -45,14 +45,14 @@ class ProgramAttendanceService
     }
 
     /**
-     * The programs' participants (every participant when null), with their attendance records.
+     * The programs' students (every student when null), with their attendance records.
      *
      * @param  array<int, int>|null  $programIds
      */
     public function students(?array $programIds): Collection
     {
         return User::query()
-            ->withRole('Participant')
+            ->withRole('Student')
             ->when($programIds !== null, fn ($query) => $query->inPrograms($programIds))
             ->with(['roles', 'latestEnrollment', 'program', 'currentEnrollment', 'enrollments', 'attendances.activity.activityDays'])
             ->orderByName()
@@ -241,6 +241,16 @@ class ProgramAttendanceService
             // the rolling average of each program and of each year level, as a group
             'programRolling' => $this->programRollingAverages($students, $activities),
             'yearLevelRolling' => $this->yearLevelRollingAverages($students, $activities),
+            // each program's year levels: their rolling average and overall rate, one entry per program
+            'programYearRolling' => $students->groupBy(fn (User $student) => $student->program?->abbreviation ?? 'No program')->sortKeys()
+                ->map(fn (Collection $group, string $program) => [
+                    'program' => $program,
+                    'groups' => $this->yearLevelRollingAverages($group, $activities)->map(fn (array $row) => [
+                        ...$row,
+                        'attendance_rate' => $rates($studentStats->filter(fn (array $item) => ($item['user']->program?->abbreviation ?? 'No program') === $program
+                            && Enrollment::yearLevelLabel($item['user']->currentEnrollment?->year_level) === $row['label']))['attendance_rate'],
+                    ])->values(),
+                ])->values(),
             'needsAttention' => $studentStats
                 ->filter(fn (array $item) => $item['attendance_rate'] !== null)
                 ->sortBy('attendance_rate')
@@ -261,7 +271,7 @@ class ProgramAttendanceService
 
     /**
      * Each student's attendance at the given activities (studentStats) with their analysis under 'analysis'
-     * (a students / participants list: StudentAttendanceResource).
+     * (a students list: StudentAttendanceResource).
      */
     public function studentStatsWithAnalysis(Collection $students, Collection $activities): Collection
     {
@@ -291,8 +301,8 @@ class ProgramAttendanceService
     /**
      * The rolling average of each group of students (label => students): the group's attendance rate at each of its
      * last `window` activities that have taken place (an activity counts for a group when some of its students were
-     * expected), averaged: (x1 + x2 + ... + xn) / n. The trend and the alert follow the same rules as a student's
-     * (config/attendance_analysis.php).
+     * expected; all of its schedules together, as one: attended / expected over all their days), averaged:
+     * (x1 + x2 + ... + xn) / n. The trend and the alert follow the same rules as a student's (config/attendance_analysis.php).
      */
     private function groupRollingAverages(Collection $groups, Collection $activities): Collection
     {
@@ -302,12 +312,14 @@ class ProgramAttendanceService
 
         return $groups
             ->map(function (Collection $group, string $label) use ($activities, $window, $threshold, $minimum) {
-                // activities come newest first: the latest `window`, then oldest first for the trend
+                // schedules come newest first: one rate per activity (its schedules together), the latest `window`, then
+                // oldest first for the trend
                 $rates = $this->activityStats($activities, $group)
                     ->filter(fn (array $item) => $item['attendance_rate'] !== null)
+                    ->groupBy(fn (array $item) => $item['activity']->activity_id ?: 'schedule-'.$item['activity']->id)
+                    ->map(fn (Collection $items) => round($items->sum('present') / $items->sum('expected') * 100, 2))
                     ->take($window)
                     ->reverse()
-                    ->pluck('attendance_rate')
                     ->values();
                 $average = $rates->isNotEmpty() ? round($rates->avg(), 2) : null;
 

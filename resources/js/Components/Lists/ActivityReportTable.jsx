@@ -4,7 +4,7 @@ import StatusChip from '@/Components/Others/StatusChip';
 import { pct } from '@/utils/format';
 
 /**
- * Activities report. Participants are counted once; the rate is of their check-ins on every day (shown under it for several days).
+ * Activities report. Students are counted once; the rate is of their check-ins on every day (shown under it for several days).
  */
 export default function ActivityReportTable({ list, ...props }) {
     return (
@@ -21,7 +21,7 @@ export default function ActivityReportTable({ list, ...props }) {
                 {
                     key: 'actions',
                     label: 'Actions',
-                    render: (activity) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('admin.activities.show', activity.id) }]} />,
+                    render: (activity) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('activities.show', activity.id) }]} />,
                 },
             ]}
             {...props}

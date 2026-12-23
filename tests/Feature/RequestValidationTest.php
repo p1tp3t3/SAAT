@@ -42,21 +42,21 @@ it('shares a day between activities for different year levels only: first come, 
 
     // the other year levels can use the day, even at the same time
     $this->actingAs($this->organizer)
-        ->post(route('admin.activities.store'), ['title' => 'Same time', 'year_levels' => [3], ...($this->slot)(2, 9, 11)])
+        ->post(route('activities.store'), ['title' => 'Same time', 'year_levels' => [3], ...($this->slot)(2, 9, 11)])
         ->assertSessionHasNoErrors();
 
     // a year level already taken that day cannot, whatever the time
     $this->actingAs($this->organizer)
-        ->post(route('admin.activities.store'), ['title' => 'Later', ...($this->slot)(2, 13, 14)])
+        ->post(route('activities.store'), ['title' => 'Later', ...($this->slot)(2, 13, 14)])
         ->assertSessionHasErrors(['schedule' => "{$date} is already taken by “Existing”, “Same time” for 1st Year, 2nd Year, 3rd Year of every program. Still open that day: 4th Year."]);
     $this->actingAs($this->organizer)
-        ->post(route('admin.activities.store'), ['title' => 'Fourth years', 'year_levels' => [4], ...($this->slot)(2, 13, 14)])
+        ->post(route('activities.store'), ['title' => 'Fourth years', 'year_levels' => [4], ...($this->slot)(2, 13, 14)])
         ->assertSessionHasNoErrors();
     expect(ActivitySchedule::whereRelation('series', 'title', 'Later')->exists())->toBeFalse();
 
     // now every year level is taken: the day is full
     $this->actingAs($this->organizer)
-        ->post(route('admin.activities.store'), ['title' => 'One more', 'year_levels' => [2], ...($this->slot)(2, 15, 16)])
+        ->post(route('activities.store'), ['title' => 'One more', 'year_levels' => [2], ...($this->slot)(2, 15, 16)])
         ->assertSessionHasErrors(['schedule' => "{$date} is already taken by “Existing” for 2nd Year of every program. No year level is open that day: choose another date."]);
 });
 
@@ -71,14 +71,14 @@ it('lets an activity keep its own time slot when edited', function () {
     ]);
 
     $this->actingAs($this->organizer)
-        ->put(route('admin.activities.update', $activity), ['title' => 'Mine (renamed)', 'status' => 'pending', ...($this->slot)(4, 9, 10)])
+        ->put(route('activities.update', $activity), ['title' => 'Mine (renamed)', 'status' => 'pending', ...($this->slot)(4, 9, 10)])
         ->assertSessionHasNoErrors()
-        ->assertRedirect(route('admin.activities.show', $activity));
+        ->assertRedirect(route('activities.show', $activity));
 });
 
 it('validates activity fields', function () {
     $this->actingAs($this->organizer)
-        ->post(route('admin.activities.store'), [
+        ->post(route('activities.store'), [
             'title' => '',
             'start_date' => now()->subDay()->format('Y-m-d\TH:i'),
             'end_date' => now()->subDays(2)->format('Y-m-d\TH:i'),
@@ -106,7 +106,7 @@ it('only lets the owning activity organizer update an activity', function () {
     ]);
 
     $this->actingAs($this->organizer)
-        ->put(route('admin.activities.update', $activity), ['title' => 'Hijacked', 'status' => 'pending', ...($this->slot)(5, 9, 10)])
+        ->put(route('activities.update', $activity), ['title' => 'Hijacked', 'status' => 'pending', ...($this->slot)(5, 9, 10)])
         ->assertForbidden();
 
     expect($activity->fresh()->title)->toBe('Admin owned');
@@ -114,24 +114,24 @@ it('only lets the owning activity organizer update an activity', function () {
 
 it('normalises and validates programs', function () {
     $this->actingAs($this->admin)
-        ->post(route('admin.programs.store'), ['program_name' => '  Computer Science ', 'abbreviation' => ' bscs '])
+        ->post(route('programs.store'), ['program_name' => '  Computer Science ', 'abbreviation' => ' bscs '])
         ->assertSessionHasNoErrors();
 
     expect(Program::where('abbreviation', 'BSCS')->value('program_name'))->toBe('Computer Science');
 
     $this->actingAs($this->admin)
-        ->post(route('admin.programs.store'), ['program_name' => 'Another', 'abbreviation' => 'bsit'])
+        ->post(route('programs.store'), ['program_name' => 'Another', 'abbreviation' => 'bsit'])
         ->assertSessionHasErrors('abbreviation');
 
     $this->actingAs($this->admin)
-        ->post(route('admin.programs.store'), ['program_name' => 'Bad', 'abbreviation' => '#BAD'])
+        ->post(route('programs.store'), ['program_name' => 'Bad', 'abbreviation' => '#BAD'])
         ->assertSessionHasErrors('abbreviation');
 });
 
 it('validates users and imports', function () {
     $this->actingAs($this->admin)
-        ->post(route('admin.users.store'), ['first_name' => 'Dup', 'email' => 'admin@campustrack.test', 'password' => 'short', 'role' => 'Nope'])
-        ->assertSessionHasErrors(['last_name', 'email', 'password', 'role']);
+        ->post(route('admin.users.store'), ['first_name' => 'Dup', 'email' => 'admin@campustrack.test', 'role' => 'Nope'])
+        ->assertSessionHasErrors(['id_number', 'last_name', 'email', 'role']);
 
     $this->actingAs($this->admin)
         ->put(route('admin.users.update', $this->organizer), ['first_name' => 'Activity', 'last_name' => 'Organizer', 'email' => 'organizer@campustrack.test', 'role' => 'Activity Organizer'])
@@ -154,9 +154,9 @@ it('answers invalid scans with JSON errors', function () {
         'status' => 'active',
         'qr_code' => 'scan-me',
     ]);
-    $participant = User::where('email', 'participant@campustrack.test')->first();
+    $student = User::where('email', 'participant@campustrack.test')->first();
 
-    $this->actingAs($participant)
+    $this->actingAs($student)
         ->postJson(route('activities.attendance.scan', $activity), ['latitude' => 200, 'source' => 'other'])
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['latitude', 'source']);
@@ -226,7 +226,7 @@ it('previews an import, then creates only the selected users on commit', functio
         ->assertSessionHas('import_summary.failed', 3);
 
     $juan = User::where('email', 'juan@example.com')->firstOrFail();
-    expect($juan->hasRole('Participant'))->toBeTrue()
+    expect($juan->hasRole('Student'))->toBeTrue()
         ->and($juan->program_id)->toBe($this->program->id)
         ->and($juan->profile->last_name)->toBe('Dela Cruz')
         ->and($juan->profile->middle_name)->toBe('Santos')

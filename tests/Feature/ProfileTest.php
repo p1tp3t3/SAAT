@@ -3,18 +3,18 @@
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 
-// The profile pages belong to participants.
-function participant(): User
+// The profile pages belong to students.
+function student(): User
 {
     test()->seed(RoleSeeder::class);
     $user = User::factory()->create();
-    $user->addRole('Participant');
+    $user->addRole('Student');
 
     return $user;
 }
 
 test('profile page is displayed', function () {
-    $user = participant();
+    $user = student();
 
     $response = $this
         ->actingAs($user)
@@ -25,7 +25,7 @@ test('profile page is displayed', function () {
 
 // The profile is a view: only the profile picture is changed there (CampusTrackPagesTest), plus the password.
 test('profile details cannot be edited from the profile', function () {
-    $user = participant();
+    $user = student();
 
     $this->actingAs($user)
         ->patch('/profile', ['name' => 'Test User', 'email' => 'test@example.com'])
@@ -37,7 +37,7 @@ test('profile details cannot be edited from the profile', function () {
 });
 
 test('the account cannot be deleted from the profile', function () {
-    $user = participant();
+    $user = student();
 
     $this->actingAs($user)
         ->delete('/profile', ['password' => 'password'])

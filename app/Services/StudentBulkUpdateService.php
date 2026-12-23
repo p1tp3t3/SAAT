@@ -74,7 +74,7 @@ class StudentBulkUpdateService
         $fail = fn (string $error) => ['row' => $row['row'] ?? null, 'id_number' => $row['id_number'] ?? null, 'name' => $row['name'] ?? null, 'error' => $error];
 
         $student = User::query()->find($row['user_id'] ?? null);
-        if (! $student || ! $student->hasRole('Participant')) {
+        if (! $student || ! $student->hasRole('Student')) {
             return $fail('This account no longer exists or is not a student.');
         }
         if (! Program::query()->notArchived()->whereKey($row['program_id'] ?? null)->exists()) {
@@ -137,7 +137,7 @@ class StudentBulkUpdateService
                 $errors[] = 'This ID number is in the file more than once.';
             } elseif (! $student) {
                 $errors[] = 'No account has this ID number.';
-            } elseif (! $student->hasRole('Participant')) {
+            } elseif (! $student->hasRole('Student')) {
                 $errors[] = 'This account is not a student.';
             }
             if ($code === '') {

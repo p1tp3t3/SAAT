@@ -16,7 +16,7 @@ export default function ActivityPerformanceTable({ list }) {
             title="Activities With Attendance Performance"
             rows={list}
             empty="No activity attendance data available."
-            rowProps={(item) => ({ sx: { cursor: 'pointer' }, onClick: () => router.visit(route('admin.activities.show', item.key)) })}
+            rowProps={(item) => ({ sx: { cursor: 'pointer' }, onClick: () => router.visit(route('activities.show', item.key)) })}
             columns={[
                 {
                     key: 'title',

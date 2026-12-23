@@ -25,40 +25,40 @@ beforeEach(function () {
 it('deletes a program nothing uses and archives one in use', function () {
     $unused = Program::create(['program_name' => 'Unused Program', 'abbreviation' => 'UNUSED']);
     $used = Program::create(['program_name' => 'Used Program', 'abbreviation' => 'USED']);
-    User::factory()->participant()->create()->setProgram($used->id);
+    User::factory()->student()->create()->setProgram($used->id);
 
-    $this->actingAs($this->admin)->get(route('admin.programs.index'))
+    $this->actingAs($this->admin)->get(route('programs.index'))
         ->assertInertia(fn (Assert $page) => $page->component('Admin/Programs/Index', false)
             ->where('programs', fn ($programs) => collect($programs)->firstWhere('abbreviation', 'UNUSED')['deletable'] === true
                 && collect($programs)->firstWhere('abbreviation', 'USED')['deletable'] === false));
 
-    $this->actingAs($this->admin)->deleteJson(route('admin.programs.destroy', $unused))->assertOk()->assertJson(['archived' => false]);
+    $this->actingAs($this->admin)->deleteJson(route('programs.destroy', $unused))->assertOk()->assertJson(['archived' => false]);
     expect(Program::find($unused->id))->toBeNull();
 
-    $this->actingAs($this->admin)->deleteJson(route('admin.programs.destroy', $used))->assertOk()->assertJson(['archived' => true]);
+    $this->actingAs($this->admin)->deleteJson(route('programs.destroy', $used))->assertOk()->assertJson(['archived' => true]);
     expect($used->fresh()->isArchived())->toBeTrue();
 
     // archived: on its own tab, and no longer offered for new activities
-    $this->actingAs($this->admin)->get(route('admin.programs.index'))
-        ->assertInertia(fn (Assert $page) => $page->where('archivedCount', 1)
+    $this->actingAs($this->admin)->get(route('programs.index'))
+        ->assertInertia(fn (Assert $page) => $page->missing('archivedCount')
             ->where('programs', fn ($programs) => ! collect($programs)->contains('abbreviation', 'USED')));
-    $this->actingAs($this->admin)->get(route('admin.programs.index', ['view' => 'archived']))
+    $this->actingAs($this->admin)->get(route('programs.index', ['view' => 'archived']))
         ->assertInertia(fn (Assert $page) => $page->where('view', 'archived')->has('programs', 1)->where('programs.0.abbreviation', 'USED'));
     $series = Activity::create(['title' => 'Fair', 'organizer_id' => $this->organizer->id]);
-    $this->actingAs($this->organizer)->get(route('admin.activities.series.show', $series))
+    $this->actingAs($this->organizer)->get(route('activities.series.show', $series))
         ->assertInertia(fn (Assert $page) => $page->where('programs', fn ($programs) => ! collect($programs)->contains('abbreviation', 'USED')));
 
     // restored
-    $this->actingAs($this->admin)->postJson(route('admin.programs.restore', $used))->assertOk();
+    $this->actingAs($this->admin)->postJson(route('programs.restore', $used))->assertOk();
     expect($used->fresh()->isArchived())->toBeFalse();
 });
 
 it('logs the changes users make, with who, what and the result', function () {
     $program = Program::create(['program_name' => 'Logged Program', 'abbreviation' => 'LOG']);
 
-    $this->actingAs($this->admin)->putJson(route('admin.programs.update', $program), ['program_name' => 'Logged Program 2', 'abbreviation' => 'LOG'])->assertOk();
+    $this->actingAs($this->admin)->putJson(route('programs.update', $program), ['program_name' => 'Logged Program 2', 'abbreviation' => 'LOG'])->assertOk();
 
-    $entry = ActivityLog::where('action', 'admin.programs.update')->latest('id')->first();
+    $entry = ActivityLog::where('action', 'programs.update')->latest('id')->first();
     expect($entry)->not->toBeNull()
         ->and($entry->user_id)->toBe($this->admin->id)
         ->and($entry->category)->toBe('programs')
@@ -66,7 +66,7 @@ it('logs the changes users make, with who, what and the result', function () {
 
     // refused (invalid) requests change nothing, so they are not logged
     $before = ActivityLog::count();
-    $this->actingAs($this->admin)->putJson(route('admin.programs.update', $program), ['program_name' => '', 'abbreviation' => ''])->assertUnprocessable();
+    $this->actingAs($this->admin)->putJson(route('programs.update', $program), ['program_name' => '', 'abbreviation' => ''])->assertUnprocessable();
     expect(ActivityLog::count())->toBe($before);
 });
 
@@ -193,7 +193,7 @@ it('backs up the database for administrators: made, listed, downloaded and delet
 });
 
 it('shows the activity log to administrators only, with validated filters', function () {
-    ActivityLog::create(['user_id' => $this->organizer->id, 'category' => 'activities', 'action' => 'admin.activities.store', 'description' => 'Created activity "Fair"']);
+    ActivityLog::create(['user_id' => $this->organizer->id, 'category' => 'activities', 'action' => 'activities.store', 'description' => 'Created activity "Fair"']);
     ActivityLog::create(['user_id' => $this->admin->id, 'category' => 'users', 'action' => 'admin.users.store', 'description' => 'Created user Ana']);
 
     $this->actingAs($this->admin)->get(route('admin.activity-logs.index', ['category' => 'activities']))
@@ -228,38 +228,38 @@ it('narrows the users list to active or deactivated accounts (the dashboard card
 it('shows a program to administrators and activity organizers, and lets only administrators change it', function () {
     $program = Program::where('abbreviation', 'BSIT')->firstOrFail();
 
-    $this->actingAs($this->admin)->get(route('admin.programs.show', $program))
+    $this->actingAs($this->admin)->get(route('programs.show', $program))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('Admin/Programs/Show', false)
             ->where('program.abbreviation', 'BSIT')->where('canManage', true)
-            ->has('stats')->has('yearLevels', 5)->has('students')->has('programHead')
+            ->missing('stats')->has('yearLevels', 5)->has('students')->has('programHead')
             // no Activities nor Analytics tab for administrators (system administrators)
             ->where('activities', null)->where('analytics', null));
 
     // activity organizers: the list and the view, without the changes
-    $this->actingAs($this->organizer)->get(route('admin.programs.index'))
+    $this->actingAs($this->organizer)->get(route('programs.index'))
         ->assertOk()->assertInertia(fn (Assert $page) => $page->component('Admin/Programs/Index', false)->where('canManage', false));
     // no archived tab for them: the programs in use only
-    $this->actingAs($this->organizer)->get(route('admin.programs.index', ['view' => 'archived']))
+    $this->actingAs($this->organizer)->get(route('programs.index', ['view' => 'archived']))
         ->assertOk()->assertInertia(fn (Assert $page) => $page->where('view', 'active'));
-    $this->actingAs($this->organizer)->get(route('admin.programs.show', $program))
-        ->assertOk()->assertInertia(fn (Assert $page) => $page->where('canManage', false)->where('stats.students', fn ($count) => $count >= 0)
+    $this->actingAs($this->organizer)->get(route('programs.show', $program))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->where('canManage', false)->has('students')
         ->has('activities')
             // its Analytics tab: this program only
         ->has('analytics.summary')->has('analytics.analyses')->has('analytics.yearLevelRolling')
         ->where('analytics.programRolling', fn ($groups) => collect($groups)->pluck('label')->every(fn ($label) => $label === 'BSIT')));
 
-    $this->actingAs($this->organizer)->get(route('admin.programs.create'))->assertForbidden();
-    $this->actingAs($this->organizer)->postJson(route('admin.programs.store'), ['program_name' => 'New', 'abbreviation' => 'NEW'])->assertForbidden();
-    $this->actingAs($this->organizer)->putJson(route('admin.programs.update', $program), ['program_name' => 'X', 'abbreviation' => 'X'])->assertForbidden();
-    $this->actingAs($this->organizer)->deleteJson(route('admin.programs.destroy', $program))->assertForbidden();
-    $this->actingAs($this->organizer)->postJson(route('admin.programs.restore', $program))->assertForbidden();
+    $this->actingAs($this->organizer)->get(route('programs.create'))->assertForbidden();
+    $this->actingAs($this->organizer)->postJson(route('programs.store'), ['program_name' => 'New', 'abbreviation' => 'NEW'])->assertForbidden();
+    $this->actingAs($this->organizer)->putJson(route('programs.update', $program), ['program_name' => 'X', 'abbreviation' => 'X'])->assertForbidden();
+    $this->actingAs($this->organizer)->deleteJson(route('programs.destroy', $program))->assertForbidden();
+    $this->actingAs($this->organizer)->postJson(route('programs.restore', $program))->assertForbidden();
     expect($program->fresh()->program_name)->not->toBe('X');
 
     // students and program heads: no programs pages
-    $participant = User::where('email', 'participant@campustrack.test')->first();
-    $this->actingAs($participant)->get(route('admin.programs.index'))->assertForbidden();
-    $this->actingAs($participant)->get(route('admin.programs.show', $program))->assertForbidden();
+    $student = User::where('email', 'participant@campustrack.test')->first();
+    $this->actingAs($student)->get(route('programs.index'))->assertForbidden();
+    $this->actingAs($student)->get(route('programs.show', $program))->assertForbidden();
 });
 
 it('has no account page for the administrator and the activity organizer (one of each), only for the others', function () {
@@ -285,18 +285,18 @@ it('keeps the name and the ID number when an account is edited', function () {
 
     $this->actingAs($this->admin)->put(route('admin.users.update', $student), [
         'first_name' => 'Changed', 'last_name' => 'Name', 'id_number' => 'X-0000',
-        'email' => 'participant-new@campustrack.test', 'role' => 'Participant',
+        'email' => 'student-new@campustrack.test', 'role' => 'Student',
         'program_id' => $student->program_id, 'year_level' => 1,
     ])->assertSessionHasNoErrors();
 
     // a student always has a program
-    $this->put(route('admin.users.update', $student), ['email' => 'participant-new@campustrack.test', 'role' => 'Participant'])
+    $this->put(route('admin.users.update', $student), ['email' => 'student-new@campustrack.test', 'role' => 'Student'])
         ->assertSessionHasErrors(['program_id' => 'Choose the program of this student.']);
 
     $fresh = $student->fresh();
     expect($fresh->name)->toBe($before['name'])
         ->and($fresh->id_number)->toBe($before['id_number'])
-        ->and($fresh->email)->toBe('participant-new@campustrack.test');
+        ->and($fresh->email)->toBe('student-new@campustrack.test');
 });
 
 it('does not log the live updates connecting (the browser does it on every page)', function () {
@@ -335,11 +335,11 @@ it('lets administrators change their own email and password on Account Settings'
     $this->actingAs($this->organizer)->put(route('admin.account.update'), ['email' => 'x@campustrack.test'])->assertForbidden();
 });
 
-it('resets a password to "{ID number}-{last name}", and the user changes only the password at the next sign-in', function () {
+it('resets a password to "{ID number}-{LAST NAME}", and the user changes only the password at the next sign-in', function () {
     $student = User::where('email', 'participant@campustrack.test')->first();
     $student->forceFill(['already_updated_profile' => true, 'already_updated_password' => true])->save();
     $student->profile->update(['last_name' => 'Dela Cruz']);
-    $expected = $student->id_number.'-delacruz';
+    $expected = $student->id_number.'-DELACRUZ';
 
     $this->actingAs($this->admin)->from(route('admin.users.edit', $student))->post(route('admin.users.reset-password', $student))
         ->assertRedirect(route('admin.users.edit', $student))

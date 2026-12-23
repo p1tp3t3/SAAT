@@ -25,8 +25,8 @@ const locationErrors = {
 };
 
 /**
- * Participant home: live map of where the participant is and where the chosen activity's site (geofence) is,
- * with the distance and whether they are inside the area. Without an activity site only the participant's position is shown.
+ * Student home: live map of where the student is and where the chosen activity's site (geofence) is,
+ * with the distance and whether they are inside the area. Without an activity site only the student's position is shown.
  */
 export default function ActivityLocationCard({ activities, maxGpsAccuracy = 100, sx }) {
     const sites = useMemo(() => activities.filter(hasSite), [activities]);
@@ -163,7 +163,7 @@ export default function ActivityLocationCard({ activities, maxGpsAccuracy = 100,
                                 variant="contained"
                                 size="small"
                                 component={Link}
-                                href={route('participant.activities.show', activity.id)}
+                                href={route('student.activities.show', activity.id)}
                                 endIcon={<Icon name="chevronRight" className="h-4 w-4" />}
                             >
                                 Open

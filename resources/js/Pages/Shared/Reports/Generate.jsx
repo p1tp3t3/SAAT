@@ -22,6 +22,8 @@ import TextField from '@mui/material/TextField';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
+import useReportExport from '@/Hooks/useReportExport';
+import ReportProgress from '@/Components/Others/ReportProgress';
 import { useState } from 'react';
 
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -155,10 +157,15 @@ export default function Generate({
         setCreating(true);
     };
 
+    // the report is made in the queue: its progress (0-100 %), then the PDF
+    const exporter = useReportExport();
+    const made = exporter.report?.status === 'done' ? exporter.report : null;
+
     const generate = (filter) => {
-        setReport({ ...filter, url: route('reports.filters.pdf', filter.id) });
+        setReport(filter);
         setLoading(true);
         setTab('report');
+        exporter.start('reports.filters.generate', filter.id);
     };
 
     return (
@@ -226,10 +233,25 @@ export default function Generate({
                             <Button size="small" onClick={() => setTab('filters')} startIcon={<Icon name="arrowLeft" className="h-4 w-4" />}>
                                 Back to filters
                             </Button>
-                            <Button size="small" component="a" href={report.url} target="_blank" rel="noopener noreferrer" startIcon={<Icon name="maximize" className="h-4 w-4" />}>
+                            <Button
+                                size="small"
+                                component="a"
+                                href={made?.url}
+                                disabled={!made}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                startIcon={<Icon name="maximize" className="h-4 w-4" />}
+                            >
                                 Open in new tab
                             </Button>
-                            <Button size="small" variant="contained" component="a" href={`${report.url}?download=1`} startIcon={<Icon name="download" className="h-4 w-4" />}>
+                            <Button
+                                size="small"
+                                variant="contained"
+                                component="a"
+                                href={made?.download_url}
+                                disabled={!made}
+                                startIcon={<Icon name="download" className="h-4 w-4" />}
+                            >
                                 Download PDF
                             </Button>
                         </Stack>
@@ -237,22 +259,33 @@ export default function Generate({
                     padding={false}
                 >
                     <Box sx={{ position: 'relative', height: { xs: '70vh', md: '78vh' }, bgcolor: 'action.hover' }}>
-                        {loading && (
-                            <Stack spacing={1.5} sx={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center' }}>
-                                <CircularProgress />
-                                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                                    Generating the report...
-                                </Typography>
+                        {/* made in the queue: its progress, then (drawing the PDF) a spinner until it shows */}
+                        {!made ? (
+                            <Stack sx={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', px: 3 }}>
+                                <Box sx={{ width: '100%', maxWidth: 420 }}>
+                                    <ReportProgress report={exporter.report} error={exporter.error} />
+                                </Box>
                             </Stack>
+                        ) : (
+                            <>
+                                {loading && (
+                                    <Stack spacing={1.5} sx={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center' }}>
+                                        <CircularProgress />
+                                        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                                            Opening the PDF...
+                                        </Typography>
+                                    </Stack>
+                                )}
+                                <Box
+                                    component="iframe"
+                                    key={made.url}
+                                    src={made.url}
+                                    title={report.type_label}
+                                    onLoad={() => setLoading(false)}
+                                    sx={{ width: '100%', height: '100%', border: 0, display: 'block' }}
+                                />
+                            </>
                         )}
-                        <Box
-                            component="iframe"
-                            key={report.url}
-                            src={report.url}
-                            title={report.type_label}
-                            onLoad={() => setLoading(false)}
-                            sx={{ width: '100%', height: '100%', border: 0, display: 'block' }}
-                        />
                     </Box>
                     <Alert severity="info" sx={{ borderRadius: 0 }}>
                         Late counts as attended. The report always uses the latest records: generate it again to refresh it.

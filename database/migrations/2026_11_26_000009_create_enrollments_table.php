@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * A student's program and year level in each semester.
+ * A student's program and year level in each semester (a student who shifts has a newer one in the same semester).
  */
 return new class extends Migration
 {
@@ -20,7 +20,8 @@ return new class extends Migration
             $table->enum('status', ['enrolled', 'dropped', 'graduated'])->default('enrolled');
             $table->timestamps();
 
-            $table->unique(['user_id', 'semester_id']);
+            // several in a semester for a student who shifts (the newest one counts)
+            $table->index(['user_id', 'semester_id']);
         });
     }
 

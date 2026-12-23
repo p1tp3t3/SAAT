@@ -79,7 +79,8 @@ class StoreReportFilterRequest extends FormRequest
             'period' => $this->input('period'),
             'date_from' => $term ? null : $this->input('date_from'),
             'date_to' => $term ? null : $this->input('date_to'),
-            'school_year_id' => $term ? $this->integer('school_year') : null,
+            // a semester is of its school year: the school year is kept only for a whole school year
+            'school_year_id' => $term && ! $this->filled('semester') ? $this->integer('school_year') : null,
             'semester_id' => $term && $this->filled('semester') ? $this->integer('semester') : null,
             // an administrator's reports are by role, the others by program
             // (an administrator's: a program only for program heads and students)

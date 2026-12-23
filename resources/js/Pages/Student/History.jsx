@@ -4,7 +4,7 @@ import PageMeta from '@/Components/Others/PageMeta';
 import Box from '@mui/material/Box';
 
 /**
- * Attendance History: every activity the participant attended, newest first, one line per activity (an activity of
+ * Attendance History: every activity the student attended, newest first, one line per activity (an activity of
  * several days opens to each day), each check-in with where it was made. The same list staff see on the student's
  * profile (App\Support\AttendanceLog).
  */
@@ -17,7 +17,7 @@ export default function History({ history }) {
                     list={history}
                     title="Your Check-ins"
                     studentName="You"
-                    activityHref={(record) => route('participant.activities.show', record.activity_key)}
+                    activityHref={(record) => route('student.activities.show', record.activity_key)}
                     emptyText="You have not attended an activity yet."
                 />
             </Box>

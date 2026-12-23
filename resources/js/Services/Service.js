@@ -44,7 +44,7 @@ export class ServiceError extends Error {
  * Laravel route name (Ziggy) and its parameters; responses come back as data, failures as ServiceError.
  *
  *   class AttendanceService extends Service {
- *       fetchLog(activityId) { return this.fetch('admin.activities.attendance.updates', activityId); }
+ *       fetchLog(activityId) { return this.fetch('activities.attendance.updates', activityId); }
  *   }
  *   export const attendanceService = new AttendanceService();
  */

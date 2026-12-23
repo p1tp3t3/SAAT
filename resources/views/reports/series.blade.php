@@ -1,4 +1,4 @@
-{{-- An activity's analytics across its schedules (AnalyticsController::seriesPdf): the totals of their held days, by schedule and by program. --}}
+{{-- An activity's analytics across its schedules (AnalyticsController::generateSeries): the totals of their held days, by schedule and by program. --}}
 @extends('reports.layout')
 
 @section('title', 'Activity Analytics Report')

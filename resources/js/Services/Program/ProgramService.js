@@ -6,21 +6,21 @@ import Service from '@/Services/Service';
 export default class ProgramService extends Service {
     /** data: { program_name, abbreviation } */
     create(data) {
-        return this.sendPostData('admin.programs.store', {}, data);
+        return this.sendPostData('programs.store', {}, data);
     }
 
     update(programId, data) {
-        return this.sendPutData('admin.programs.update', programId, data);
+        return this.sendPutData('programs.update', programId, data);
     }
 
     /** Deleted when nothing uses it; otherwise archived. Resolves with { message, archived }. */
     remove(programId) {
-        return this.sendDeleteRequest('admin.programs.destroy', programId);
+        return this.sendDeleteRequest('programs.destroy', programId);
     }
 
     /** Offers an archived program again for new accounts and activities. */
     restore(programId) {
-        return this.sendPostData('admin.programs.restore', programId);
+        return this.sendPostData('programs.restore', programId);
     }
 }
 

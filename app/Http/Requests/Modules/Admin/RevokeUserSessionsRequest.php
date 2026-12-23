@@ -8,7 +8,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
 
 /**
- * An administrator signs a participant out of every device: the participant must have a session to revoke.
+ * An administrator signs a student out of every device: the student must have a session to revoke.
  */
 class RevokeUserSessionsRequest extends FormRequest
 {

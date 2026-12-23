@@ -39,16 +39,16 @@ class ReportController extends Controller
      * Attendance records matching the validated filters (AttendanceReportRequest) and the period (App\Support\TermFilter:
      * a school year / semester, or a date range), within the user's activities.
      */
-    protected function filteredAttendances(AttendanceReportRequest $request, bool $participantsOnly = true): Builder
+    protected function filteredAttendances(AttendanceReportRequest $request, bool $studentsOnly = true): Builder
     {
         $organizerId = $this->scopeId($request);
         $filters = $request->filters();
 
         return Attendance::query()
             ->with('activity', 'user.program', Attendance::KIOSK)
-            ->when($participantsOnly, fn ($query) => $query->whereHas('user', fn ($user) => $user->withRole('Participant')))
+            ->when($studentsOnly, fn ($query) => $query->whereHas('user', fn ($user) => $user->withRole('Student')))
             ->when($organizerId !== null, fn ($query) => $query->whereHas('activity', fn ($activity) => $activity->organizedBy($organizerId)))
-            ->when($filters['activity_id'] ?? null, fn ($query, $id) => $query->where('activity_schedule_id', $id))
+            ->when($filters['activity_id'] ?? null, fn ($query, $id) => $query->forActivity((int) $id))
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->when($filters['program_id'] ?? null, fn ($query, $id) => $query->whereHas('user', fn ($user) => $user->inProgram((int) $id)))
             // the period: check-ins in it
@@ -75,7 +75,7 @@ class ReportController extends Controller
                 'id' => $item['activity']->id.'|'.$item['day']->slot().'|'.$item['user']->id,
                 'activity' => $item['activity']->title,
                 'activity_number' => $item['activity']->fullNumber(),
-                'participant' => $item['user']->name,
+                'student' => $item['user']->name,
                 'id_number' => $item['user']->id_number,
                 'program' => $item['user']->program?->abbreviation ?? '—',
                 'date' => $item['day']->date->format('M d, Y'),
@@ -153,9 +153,9 @@ class ReportController extends Controller
             ->when($programId, fn ($query, $id) => $query->forPrograms([$id]))
             ->tap(fn ($query) => $term->activities($query));
 
-        $participantAttendances = Attendance::query()
-            ->whereHas('user', fn ($user) => $user->withRole('Participant')->when($programId, fn ($users, $id) => $users->inProgram($id)))
-            ->whereIn('activity_schedule_id', (clone $activityQuery)->select('id'))
+        $studentAttendances = Attendance::query()
+            ->whereHas('user', fn ($user) => $user->withRole('Student')->when($programId, fn ($users, $id) => $users->inProgram($id)))
+            ->forActivity((clone $activityQuery)->select('activity_schedules.id'))
             ->tap(fn ($query) => $term->attendances($query));
 
         $analyses = $analysisService->dashboardAnalyses($organizerId)
@@ -174,8 +174,8 @@ class ReportController extends Controller
                 'activities' => (clone $activityQuery)->distinct()->count('activity_schedules.activity_id'),
                 'schedules' => (clone $activityQuery)->count(),
                 'active' => (clone $activityQuery)->status('active')->count(),
-                'participations' => (clone $participantAttendances)->whereIn('status', Attendance::ATTENDED)->count(),
-                'attendances' => (clone $participantAttendances)->count(),
+                'participations' => (clone $studentAttendances)->whereIn('status', Attendance::ATTENDED)->count(),
+                'attendances' => (clone $studentAttendances)->count(),
             ],
             'recentActivities' => RecentActivityResource::many((clone $activityQuery)->latest()->take(5)->get()),
             'topActivities' => RecentActivityResource::many((clone $activityQuery)

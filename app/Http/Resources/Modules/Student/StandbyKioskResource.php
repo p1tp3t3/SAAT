@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Resources\Modules\Participant;
+namespace App\Http\Resources\Modules\Student;
 
 use App\Http\Resources\Resource;
 use App\Models\Kiosk;

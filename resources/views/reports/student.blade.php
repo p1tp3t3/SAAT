@@ -56,22 +56,25 @@
 @if ($analysis['window'])
     <h2>Activities in the Average</h2>
     <table class="records">
-        <thead><tr><th>#</th><th>Activity</th><th>Date</th><th>Status</th><th class="right">Value</th></tr></thead>
+        <thead><tr><th>#</th><th>Activity</th><th>Last day</th><th class="right">Days attended</th><th class="right">Score</th></tr></thead>
         <tbody>
             @foreach ($analysis['window'] as $record)
                 <tr>
                     <td>{{ $loop->iteration }}</td>
                     <td>{{ $record['title'] }}</td>
                     <td>{{ $record['date'] }}</td>
-                    <td>{{ ucfirst($record['status']) }}</td>
-                    <td class="right">{{ round($record['score'] * 100) }}</td>
+                    <td class="right">{{ $record['attended'] }} of {{ $record['days'] }}</td>
+                    <td class="right">{{ round($record['score'] * 100) }}%</td>
                 </tr>
             @endforeach
         </tbody>
     </table>
     <p class="note">
-        The student's last {{ $analysis['rolling_window'] }} activities, oldest to newest. Present or late = 100, absent = 0.
-        Trend compares the newer half with the older half. Students are flagged (*) when the average falls below {{ round($analysis['threshold']) }}%.
+        How it is computed:<br>
+        1. Each activity (all of its schedules together) gets a score: the days attended out of its days. Late counts as attended.<br>
+        2. The rolling average is the average score of the student's last {{ $analysis['rolling_window'] }} activities.<br>
+        3. The trend compares the newer half of those activities with the older half.<br>
+        4. A student is flagged (*) when the rolling average is below {{ round($analysis['threshold']) }}%.
     </p>
 @endif
 @endsection

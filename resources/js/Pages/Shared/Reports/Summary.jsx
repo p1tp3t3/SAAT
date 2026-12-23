@@ -10,7 +10,7 @@ import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 
 /**
- * Reports overview: totals, the rolling average analysis of the participants, recent and top activities, in the period
+ * Reports overview: totals, the rolling average analysis of the students, recent and top activities, in the period
  * and for the program picked in the filter bar.
  */
 export default function Summary({ totals, recentActivities, topActivities, analyses, rollingWindow, programs, filters, ...term }) {
@@ -28,11 +28,11 @@ export default function Summary({ totals, recentActivities, topActivities, analy
                     value={totals.activities}
                     icon="calendar"
                     description={`All activities (${totals.schedules} schedules)`}
-                    href={route('admin.reports.activities')}
+                    href={route('organizer.reports.activities')}
                 />
-                <StatCard label="Active" value={totals.active} icon="play" description="Schedules running now" href={route('admin.reports.activities', { status: 'active' })} />
-                <StatCard label="Participations" value={totals.participations} icon="group" description="Check-ins (present)" href={route('admin.reports.attendance')} />
-                <StatCard label="Attendances" value={totals.attendances} icon="checkCircle" description="Time In records" href={route('admin.reports.attendance')} />
+                <StatCard label="Active" value={totals.active} icon="play" description="Schedules running now" href={route('organizer.reports.activities', { status: 'active' })} />
+                <StatCard label="Participations" value={totals.participations} icon="group" description="Check-ins (present)" href={route('organizer.reports.attendance')} />
+                <StatCard label="Attendances" value={totals.attendances} icon="checkCircle" description="Time In records" href={route('organizer.reports.attendance')} />
             </Box>
 
             <RollingAverageTable

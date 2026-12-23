@@ -7,38 +7,56 @@ use App\Services\RollingAverage\AnalysisContext;
 use Closure;
 
 /**
- * Stage 1: the participant's attendance history. Every ended day (that is for them) of an activity open to them counts (an activity
- * of several days is one record per day; with a period, only its days): present = 1, and missed (no check-in) = 0 as an absence.
+ * Stage 1: the student's attendance history, one record per activity (all of its schedules together, however many
+ * days each lasts). It counts the activity's ended days that are for them (with a period, only its days):
+ *
+ *   score = days attended (present or late) / days counted
+ *
+ * e.g. schedule 1 of 3 days + schedule 2 of 4 days, 6 of the 7 attended: 0.86. Its status: present (every day), late
+ * (every day, some late), partial (some days) or absent (none). Its date: its latest day counted.
  */
 class CollectHistory
 {
-    public const SCORES = ['present' => 1.0, 'late' => 1.0, 'absent' => 0.0];
-
     public function handle(AnalysisContext $context, Closure $next): AnalysisContext
     {
         $checkIns = $context->user->attendances->keyBy(fn ($attendance) => $attendance->activity_schedule_id.'|'.$attendance->slot());
 
         $context->history = $context->endedActivities
-            ->filter(fn (ActivitySchedule $activity) => $activity->isEligibleFor($context->user))
-            ->flatMap(function (ActivitySchedule $activity) use ($checkIns, $context) {
-                $days = $activity->endedDaysFor($context->user);
+            ->filter(fn (ActivitySchedule $schedule) => $schedule->isEligibleFor($context->user))
+            // every day of the schedule counted, with what the student did
+            ->flatMap(function (ActivitySchedule $schedule) use ($checkIns, $context) {
+                $days = $schedule->endedDaysFor($context->user);
                 if ($context->period) {
                     [$from, $to] = $context->period;
                     $days = $days->filter(fn ($day) => $day->dateString() >= $from->toDateString() && $day->dateString() <= $to->toDateString())->values();
                 }
 
-                return $days->map(function ($day) use ($activity, $checkIns) {
-                    $status = $checkIns->get($activity->id.'|'.$day->slot())?->status;
-                    // late counts in full (it is attended)
-                    $status = in_array($status, ['present', 'late'], true) ? $status : 'absent';
+                return $days->map(fn ($day) => [
+                    'schedule' => $schedule,
+                    'date' => $day->ends_at,
+                    'status' => $checkIns->get($schedule->id.'|'.$day->slot())?->status,
+                ]);
+            })
+            // one record per activity
+            ->groupBy(fn (array $day) => $day['schedule']->activity_id ?: 'schedule-'.$day['schedule']->id)
+            ->map(function ($days) {
+                $attended = $days->whereIn('status', ['present', 'late'])->count();
+                $status = match (true) {
+                    $attended === 0 => 'absent',
+                    $attended < $days->count() => 'partial',
+                    $days->contains('status', 'late') => 'late',
+                    default => 'present',
+                };
+                $schedule = $days->first()['schedule'];
 
-                    return [
-                        'title' => $activity->title.($activity->dayCount() > 1 ? ' ('.$activity->dayName($day).')' : ''),
-                        'date' => $day->ends_at,
-                        'status' => $status,
-                        'score' => self::SCORES[$status],
-                    ];
-                });
+                return [
+                    'title' => $schedule->series?->title ?? $schedule->title,
+                    'date' => $days->max('date'),
+                    'status' => $status,
+                    'days' => $days->count(),
+                    'attended' => $attended,
+                    'score' => $attended / $days->count(),
+                ];
             })
             ->sortBy(fn (array $record) => $record['date']?->getTimestamp() ?? 0)
             ->values();

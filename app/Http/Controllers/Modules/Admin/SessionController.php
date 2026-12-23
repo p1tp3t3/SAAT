@@ -14,8 +14,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Session management (administrators): the participants' signed-in devices (one at a time), and signing a
- * participant out (so they can sign in on another device).
+ * Session management (administrators): the students' signed-in devices (one at a time), and signing a
+ * student out (so they can sign in on another device).
  */
 class SessionController extends Controller
 {
@@ -35,7 +35,7 @@ class SessionController extends Controller
     }
 
     /**
-     * Signs the participant out of every device. The ended sessions are gone from the sessions table afterwards:
+     * Signs the student out of every device. The ended sessions are gone from the sessions table afterwards:
      * their device, IP address and user agent are kept in the log entry of the sign-out (ActivityLog::details).
      */
     public function destroy(RevokeUserSessionsRequest $request, User $user): RedirectResponse|JsonResponse

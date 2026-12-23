@@ -1,6 +1,6 @@
 /**
  * An activity's schedule: its days, where a date can have several time slots (session 1, 2, ...), each with its own times,
- * participants, QR code, place and attendance (the server's App\Models\ActivitySchedule).
+ * students, QR code, place and attendance (the server's App\Models\ActivitySchedule).
  */
 
 /** A date has at most this many time slots (ActivitySchedule::MAX_SESSIONS). */

@@ -5,7 +5,7 @@ import { pct } from '@/utils/format';
 import Box from '@mui/material/Box';
 
 /**
- * Participants with their attendance numbers (ProgramAttendanceService::studentRows).
+ * Students with their attendance numbers (ProgramAttendanceService::studentRows).
  * Each row opens the student's profile (its About and Analytics tabs); label names the first column.
  */
 export default function StudentAttendanceTable({ list, label = 'Student', empty, searchPlaceholder, filter }) {

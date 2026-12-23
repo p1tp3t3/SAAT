@@ -64,7 +64,10 @@ class AppServiceProvider extends ServiceProvider
         // the activities (and their attendance): activity organizers and program heads, not administrators (system administrators)
         Gate::define('viewActivities', fn (User $user) => $user->hasRole(['Activity Organizer', 'Program Head']));
 
-        // participants and analytics: activity organizers only (administrators run the system:
+        // the student pages (/student/...): the Student role
+        Gate::define('viewStudent', fn (User $user) => $user->hasRole('Student'));
+
+        // students and analytics: activity organizers only (administrators run the system:
         // users, programs, security, maintenance and logs)
         Gate::define('viewActivityOrganizer', fn (User $user) => $user->hasRole('Activity Organizer'));
 

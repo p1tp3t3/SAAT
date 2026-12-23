@@ -54,7 +54,7 @@ class AttendanceRequestController extends Controller
         $this->authorizeReview($attendanceRequest);
 
         $name = $attendanceRequest->user->name;
-        $day = $attendanceRequest->day();
+        $day = $attendanceRequest->day;
         $attendance = $attendanceRequest->attendance();
         $timeIn = $attendanceRequest->mode === 'time-in';
         $timeInKiosk = $timeIn ? null : Attendance::otherKiosk($attendance?->kiosk_id, $attendanceRequest->kiosk_id);
@@ -77,10 +77,8 @@ class AttendanceRequestController extends Controller
         try {
             // saved at once (not left on the queue): the organizer sees it, and the Time Out can be approved next
             ProcessQRAttendanceJob::dispatchSync([
-                'activity_schedule_id' => $attendanceRequest->activity_schedule_id,
+                'activity_day_id' => $attendanceRequest->activity_day_id,
                 'user_id' => $attendanceRequest->user_id,
-                'attendance_date' => $attendanceRequest->attendance_date->format('Y-m-d'),
-                'session' => $attendanceRequest->session,
                 'mode' => $attendanceRequest->mode,
                 'scanned_at' => $attendanceRequest->submitted_at->toIso8601String(),
                 'status' => $timeIn ? Attendance::timeInStatus($day, $attendanceRequest->submitted_at) : ($attendance->attended() ? $attendance->status : 'present'),

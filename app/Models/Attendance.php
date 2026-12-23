@@ -2,52 +2,63 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\OnActivityDay;
 use App\Support\ActivityFiles;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
+/**
+ * A student's attendance on a day (time slot) of an activity (OnActivityDay): present, late or absent, where they were at
+ * Time In, and the kiosk it was taken at. Its Time In and Time Out are attendance_marks rows, read and set here as
+ * check_in_time, face_photo and agreed_at (Time In) and check_out_time, face_photo_out and agreed_out_at (Time Out).
+ */
 class Attendance extends Model
 {
-    protected $attributes = ['session' => 1];
+    use OnActivityDay;
 
     protected $fillable = [
-        'activity_schedule_id',
         'user_id',
-        'attendance_date',
-        'session',
-        'check_in_time',
-        'check_out_time',
         'status',
         'remarks',
         'latitude',
         'longitude',
         'accuracy',
         'distance_from_event',
+        'kiosk_id',
+        // (attendance_marks)
+        'check_in_time',
+        'check_out_time',
         'face_photo',
         'face_photo_out',
         'agreed_at',
         'agreed_out_at',
-        'kiosk_id',
-        'marked_at',
     ];
 
+    /** Its Time In and Time Out come with it. */
+    protected $with = ['marks'];
+
     protected $casts = [
-        'attendance_date' => 'date:Y-m-d',
-        'session' => 'integer',
-        'check_in_time' => 'datetime',
-        'check_out_time' => 'datetime',
         'latitude' => 'float',
         'longitude' => 'float',
         'accuracy' => 'float',
         'distance_from_event' => 'float',
-        'marked_at' => 'datetime',
-        'agreed_at' => 'datetime',
-        'agreed_out_at' => 'datetime',
     ];
 
-    protected $hidden = [
-        'face_photo',
-        'face_photo_out',
+    protected $hidden = ['marks', 'day'];
+
+    /** [attribute => [mark type, its column]] */
+    private const MARKS = [
+        'check_in_time' => ['in', 'marked_at'],
+        'face_photo' => ['in', 'face_photo'],
+        'agreed_at' => ['in', 'agreed_at'],
+        'check_out_time' => ['out', 'marked_at'],
+        'face_photo_out' => ['out', 'face_photo'],
+        'agreed_out_at' => ['out', 'agreed_at'],
     ];
 
     /** A Time In before the day's start is on time; from the start, late for this many minutes; then Time In is closed: absent. */
@@ -79,18 +90,6 @@ class Attendance extends Model
         return $filename ? ActivityFiles::log($this, $filename) : null;
     }
 
-    /** A record without a day (one made before days existed, or by hand) belongs to its activity's first day. */
-    protected static function booted(): void
-    {
-        static::creating(function (Attendance $attendance) {
-            if ($attendance->attendance_date === null && $attendance->activity_schedule_id) {
-                $first = ActivityDay::query()->where('activity_schedule_id', $attendance->activity_schedule_id)->orderBy('starts_at')->first();
-                $attendance->attendance_date = $first?->dateString() ?? now()->toDateString();
-                $attendance->session = $first?->session ?? 1;
-            }
-        });
-    }
-
     /** The day of the activity this record is for, as 'Y-m-d'. */
     public function dayDate(): ?string
     {
@@ -113,10 +112,118 @@ class Attendance extends Model
             && in_array($this->slot(), $this->activity->endedDays()->map->slot()->all(), true);
     }
 
-    /** The schedule of the activity it is for. */
-    public function activity(): BelongsTo
+    /** Its Time In and Time Out (attendance_marks). */
+    public function marks(): HasMany
     {
-        return $this->belongsTo(ActivitySchedule::class, 'activity_schedule_id');
+        return $this->hasMany(AttendanceMark::class);
+    }
+
+    /** Its Time In (for queries: whereHas, has). */
+    public function timeIn(): HasOne
+    {
+        return $this->hasOne(AttendanceMark::class)->where('type', 'in');
+    }
+
+    /** Its Time Out (for queries: whereHas, has). */
+    public function timeOut(): HasOne
+    {
+        return $this->hasOne(AttendanceMark::class)->where('type', 'out');
+    }
+
+    /** Ordered by the time of the Time In (newest first by default). */
+    public function scopeLatestTimeIn(Builder $query, string $direction = 'desc'): Builder
+    {
+        return $query->orderBy(AttendanceMark::query()->select('marked_at')->whereColumn('attendance_marks.attendance_id', $query->qualifyColumn('id'))->where('type', 'in')->limit(1), $direction);
+    }
+
+    /** With a Time In within this period (either end may be left out). */
+    public function scopeTimedInBetween(Builder $query, ?\DateTimeInterface $from, ?\DateTimeInterface $to): Builder
+    {
+        return $query->whereHas('timeIn', fn (Builder $mark) => $mark
+            ->when($from, fn (Builder $after) => $after->where('marked_at', '>=', $from))
+            ->when($to, fn (Builder $before) => $before->where('marked_at', '<=', $to)));
+    }
+
+    protected function checkInTime(): Attribute
+    {
+        return $this->markAttribute('check_in_time');
+    }
+
+    protected function facePhoto(): Attribute
+    {
+        return $this->markAttribute('face_photo');
+    }
+
+    protected function agreedAt(): Attribute
+    {
+        return $this->markAttribute('agreed_at');
+    }
+
+    protected function checkOutTime(): Attribute
+    {
+        return $this->markAttribute('check_out_time');
+    }
+
+    protected function facePhotoOut(): Attribute
+    {
+        return $this->markAttribute('face_photo_out');
+    }
+
+    protected function agreedOutAt(): Attribute
+    {
+        return $this->markAttribute('agreed_out_at');
+    }
+
+    /** One of the MARKS, read from and set on its mark. */
+    private function markAttribute(string $name): Attribute
+    {
+        [$type, $column] = self::MARKS[$name];
+
+        return Attribute::make(
+            get: fn () => $this->mark($type)?->{$column},
+            set: function ($value) use ($type, $column) {
+                $mark = $this->mark($type);
+                if (! $mark) {
+                    $mark = new AttendanceMark(['type' => $type]);
+                    $this->setRelation('marks', $this->marks->push($mark));
+                }
+                $mark->{$column} = $value;
+
+                return [];
+            },
+        )->withoutObjectCaching();
+    }
+
+    /** Its Time In (in) or Time Out (out), saved or not yet. */
+    private function mark(string $type): ?AttendanceMark
+    {
+        if (! $this->relationLoaded('marks')) {
+            $this->setRelation('marks', $this->exists ? $this->marks()->get() : new EloquentCollection);
+        }
+
+        return $this->getRelation('marks')->firstWhere('type', $type);
+    }
+
+    /** Saves its Time In and Time Out with it (one that has no time any more is removed). */
+    protected static function booted(): void
+    {
+        static::saved(function (Attendance $attendance) {
+            if (! $attendance->relationLoaded('marks')) {
+                return;
+            }
+            $kept = $attendance->marks->filter(function (AttendanceMark $mark) use ($attendance) {
+                if ($mark->marked_at === null) {
+                    $mark->exists && $mark->delete();
+
+                    return false;
+                }
+                $mark->attendance_id = $attendance->id;
+                $mark->save();
+
+                return true;
+            });
+            $attendance->setRelation('marks', $kept->values());
+        });
     }
 
     /** The kiosk it was taken at, the Time In and the Time Out, or null when it was not at one. */

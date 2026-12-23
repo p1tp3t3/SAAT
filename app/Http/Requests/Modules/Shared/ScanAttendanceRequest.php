@@ -10,7 +10,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
 
 /**
- * Time In / Time Out from the participant activity page (JSON endpoint).
+ * Time In / Time Out from the student activity page (JSON endpoint).
  * Attendance is only taken within the activity's day: from 15 or 30 minutes before the day starts (the activity's registration time; never before
  * midnight of its date) until the end of that date (Time In
  * only until 15 minutes after the start: the controller). Outside that, the scan is refused here (422, with

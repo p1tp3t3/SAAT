@@ -6,7 +6,7 @@ use App\Services\RollingAverage\AnalysisContext;
 use Closure;
 
 /**
- * Stage 2: the rolling window, the participant's last `window` activities (config attendance_analysis.rolling_window).
+ * Stage 2: the rolling window, the student's last `window` activities (config attendance_analysis.rolling_window).
  */
 class TakeRollingWindow
 {

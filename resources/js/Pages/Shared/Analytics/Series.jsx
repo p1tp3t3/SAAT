@@ -47,8 +47,8 @@ export default function Series({ series, summary, schedules, programs }) {
                 title={`${series.title} - Analytics`}
                 action={
                     <>
-                        <GenerateReportButton href={route('admin.activities.series.analytics.pdf', series.id)} />
-                        <BackButton href={route('admin.activities.series.show', series.id)} />
+                        <GenerateReportButton routeName="activities.series.analytics.generate" params={series.id} />
+                        <BackButton href={route('activities.series.show', series.id)} />
                     </>
                 }
             />
@@ -84,7 +84,7 @@ export default function Series({ series, summary, schedules, programs }) {
                     {
                         key: 'actions',
                         label: 'Actions',
-                        render: (item) => <RowActions actions={[{ label: 'View Analytics', icon: 'chart', href: route('admin.activities.analytics', item.id) }]} />,
+                        render: (item) => <RowActions actions={[{ label: 'View Analytics', icon: 'chart', href: route('activities.analytics', item.id) }]} />,
                     },
                 ]}
             />

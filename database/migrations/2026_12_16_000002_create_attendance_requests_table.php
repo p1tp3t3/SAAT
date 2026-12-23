@@ -16,13 +16,11 @@ return new class extends Migration
             $table->id();
             // made by the kiosk: a request it sends again (the answer was lost) is saved once
             $table->uuid('client_id')->unique();
-            $table->foreignId('activity_schedule_id')->constrained('activity_schedules')->cascadeOnDelete();
+            // the day (time slot) of the activity it is for
+            $table->foreignId('activity_day_id')->constrained('activity_days')->cascadeOnDelete();
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
             // the kiosk it was sent at
             $table->foreignId('kiosk_id')->nullable()->constrained('kiosks')->nullOnDelete();
-            $table->date('attendance_date');
-            // the time slot of the date it is for (activity_days.session)
-            $table->unsignedTinyInteger('session')->default(1);
             $table->enum('mode', ['time-in', 'time-out']);
             // when the student submitted it at the kiosk (created_at: when the server received it, later if the kiosk was offline)
             $table->dateTime('submitted_at');
@@ -35,7 +33,7 @@ return new class extends Migration
             $table->dateTime('reviewed_at')->nullable();
             $table->timestamps();
 
-            $table->index(['activity_schedule_id', 'user_id', 'attendance_date', 'session'], 'attendance_requests_student_day_index');
+            $table->index(['activity_day_id', 'user_id']);
         });
     }
 

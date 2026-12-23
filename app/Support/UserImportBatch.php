@@ -30,9 +30,9 @@ class UserImportBatch
      *
      * @param  array  $plan  UserImportService::plan() output
      */
-    public static function start(User $admin, array $plan, int $processed, Role $participantRole): Batch
+    public static function start(User $admin, array $plan, int $processed, Role $studentRole): Batch
     {
-        $jobs = array_map(fn (array $row) => new UserAccountGenerationJob($row, $participantRole->id), $plan['create']);
+        $jobs = array_map(fn (array $row) => new UserAccountGenerationJob($row, $studentRole->id), $plan['create']);
 
         $batch = Bus::batch($jobs)
             ->name('Import users ('.count($jobs).')')

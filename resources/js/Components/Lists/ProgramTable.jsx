@@ -34,7 +34,7 @@ export default function ProgramTable({ list, onEdit, onDelete, title, action, ar
                     key: 'actions',
                     label: 'Actions',
                     render: (program) => {
-                        const view = { label: 'View', icon: 'eye', href: route('admin.programs.show', program.id) };
+                        const view = { label: 'View', icon: 'eye', href: route('programs.show', program.id) };
                         const manage = !canManage
                             ? []
                             : archived

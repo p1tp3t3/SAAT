@@ -21,7 +21,7 @@ class AttendanceReportResource extends Resource
             'id' => $this->id,
             'activity_id' => RouteKey::encode((int) $this->activity_schedule_id, 'activity'),
             'activity' => $this->activity?->title ?? 'N/A',
-            'participant' => $this->user?->name ?? 'Unknown',
+            'student' => $this->user?->name ?? 'Unknown',
             'id_number' => $this->user?->id_number,
             'program' => $this->user?->program?->abbreviation ?? '—',
             'has_photo' => (bool) $this->face_photo,

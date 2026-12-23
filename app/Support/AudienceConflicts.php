@@ -57,7 +57,7 @@ class AudienceConflicts
 
             foreach ($sameDay as $day) {
                 $activity = $day->activity;
-                // the day's own participants, or its activity's
+                // the day's own students, or its activity's
                 $theirs = $activity->audienceOf($day);
                 $theirPrograms = $theirs['scope'] === 'specific'
                     ? $theirs['program_ids']

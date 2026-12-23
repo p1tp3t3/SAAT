@@ -37,7 +37,7 @@ class SystemReportService
     {
         $accounts = self::accounts(User::query(), $role, $programId, $yearLevel);
         // the students counted by program (of the year level picked)
-        $students = fn () => self::accounts(User::query(), 'Participant', null, $role === 'Participant' ? $yearLevel : null);
+        $students = fn () => self::accounts(User::query(), 'Student', null, $role === 'Student' ? $yearLevel : null);
         $created = fn (Builder $query) => $query
             ->when($from, fn ($query, $from) => $query->where('users.created_at', '>=', $from))
             ->when($to, fn ($query, $to) => $query->where('users.created_at', '<=', $to));
@@ -51,15 +51,15 @@ class SystemReportService
             ],
             'byRole' => Role::query()->when($role, fn ($query, $name) => $query->where('name', $name))->orderBy('id')->get()->map(fn (Role $role) => [
                 'key' => $role->name,
-                'label' => $role->display_name ?? $role->name,
+                'label' => $role->name,
                 'total' => (clone $accounts)->withRole($role->name)->count(),
                 'active' => (clone $accounts)->withRole($role->name)->where('activate', true)->count(),
                 'new' => $created((clone $accounts)->withRole($role->name))->count(),
             ])->values()->all(),
             // the students' programs (none when another role is picked)
             'byProgram' => Program::query()
-                ->when($role && $role !== 'Participant', fn ($query) => $query->whereRaw('1 = 0'))
-                ->when($role === 'Participant' && $programId, fn ($query) => $query->whereKey($programId))
+                ->when($role && $role !== 'Student', fn ($query) => $query->whereRaw('1 = 0'))
+                ->when($role === 'Student' && $programId, fn ($query) => $query->whereKey($programId))
                 ->orderBy('abbreviation')
                 ->get()
                 ->map(fn (Program $program) => [
@@ -127,7 +127,7 @@ class SystemReportService
     {
         return $users
             ->when($role, fn (Builder $query, string $role) => $query->withRole($role))
-            ->when($programId && in_array($role, ReportFilter::PROGRAM_ROLES, true), fn (Builder $query) => $role === 'Participant'
+            ->when($programId && in_array($role, ReportFilter::PROGRAM_ROLES, true), fn (Builder $query) => $role === 'Student'
                 ? $query->inProgram($programId)
                 : $query->whereHas('headedPrograms', fn (Builder $programs) => $programs->whereKey($programId)))
             ->when($yearLevel && $role === ReportFilter::YEAR_LEVEL_ROLE, fn (Builder $query) => $query
@@ -159,7 +159,7 @@ class SystemReportService
     public static function roleOptions(): array
     {
         return Role::query()->whereIn('name', ReportFilter::ROLES)->orderBy('id')->get()
-            ->map(fn (Role $role) => ['value' => $role->name, 'label' => $role->display_name ?: $role->name])
+            ->map(fn (Role $role) => ['value' => $role->name, 'label' => $role->name])
             ->values()
             ->all();
     }

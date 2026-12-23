@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 
 /**
  * One row of the filtered activities report (ActivityReportRequest): the activity and its performance
- * (the participants expected and those who attended, each counted once; the rate is of their check-ins on every day, from
+ * (the students expected and those who attended, each counted once; the rate is of their check-ins on every day, from
  * AttendanceAnalyticsService::activityPerformance).
  *
  * @mixin ActivitySchedule
@@ -16,7 +16,7 @@ use Illuminate\Http\Request;
 class ActivityReportResource extends Resource
 {
     /**
-     * @param  array{expected?: int, present?: int, expected_participants?: int, attended_participants?: int, attendance_rate?: ?float}|null  $performance
+     * @param  array{expected?: int, present?: int, expected_students?: int, attended_students?: int, attendance_rate?: ?float}|null  $performance
      */
     public function __construct(ActivitySchedule $activity, private ?array $performance = null)
     {
@@ -31,10 +31,10 @@ class ActivityReportResource extends Resource
             'title' => $this->title,
             'organizer' => $this->organizer?->name ?? 'Unknown',
             'status' => ucfirst($this->status),
-            'expected' => $this->performance['expected_participants'] ?? 0,
-            'attendances_count' => $this->performance['attended_participants'] ?? 0,
+            'expected' => $this->performance['expected_students'] ?? 0,
+            'attendances_count' => $this->performance['attended_students'] ?? 0,
             // what the rate is of, when there is one check-in for each of several days
-            'check_ins' => ($this->performance['attendance_rate'] ?? null) !== null && $this->performance['expected'] !== $this->performance['expected_participants']
+            'check_ins' => ($this->performance['attendance_rate'] ?? null) !== null && $this->performance['expected'] !== $this->performance['expected_students']
                 ? "{$this->performance['present']} of {$this->performance['expected']} check-ins"
                 : null,
             'attendance_rate' => $this->performance['attendance_rate'] ?? null,

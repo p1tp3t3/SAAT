@@ -11,7 +11,7 @@ import MuiLink from '@mui/material/Link';
  */
 export default function ActivityTable({ list, onAction, onCreate, filter, archived = false, showAttended = true }) {
     const restore = useRestoreSeries();
-    const open = (series) => route('admin.activities.series.show', series.id);
+    const open = (series) => route('activities.series.show', series.id);
 
     return (
         <DataTable

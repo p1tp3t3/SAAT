@@ -61,7 +61,6 @@ class ActivityController extends Controller
             'series' => ActivitySeriesResource::many($series),
             'activities' => ActivityResource::many($activities),
             'view' => $archived ? 'archived' : 'active',
-            'archivedCount' => Activity::query()->tap($mine)->archived()->count(),
             'legend' => $this->calendarLegend(),
             ...$term->props(),
         ]);
@@ -117,7 +116,7 @@ class ActivityController extends Controller
         $images->syncPoster($activity, $request);
 
         return $this->done(
-            $series ? redirect()->route('admin.activities.series.show', $series) : redirect()->route('admin.activities.index'),
+            $series ? redirect()->route('activities.series.show', $series) : redirect()->route('activities.index'),
             $series ? "{$activity->schedule_title} ({$activity->schedule_no}) added!" : 'Activity created successfully!',
             ['activity' => ['id' => $activity->getRouteKey()]],
             201,
@@ -134,13 +133,12 @@ class ActivityController extends Controller
         // the attendance (its count and log): the one who created it (an administrator's: the activity organizers)
         $seesAttendance = (bool) $activity->series?->attendanceSeenBy(request()->user());
         $attendanceLogs = $seesAttendance
-            ? Attendance::where('activity_schedule_id', $activity->id)->with(['user', Attendance::KIOSK])->latest('check_in_time')->get()
+            ? Attendance::forActivity($activity)->with(['user', Attendance::KIOSK])->latestTimeIn()->get()
             : collect();
 
         return Inertia::render('Shared/Activities/Show', [
             'activity' => ActivityResource::one($activity, [
                 'qr_generated' => $this->qrGenerated($activity),
-                'attendances_count' => $seesAttendance ? $activity->attendances()->count() : null,
                 'has_attendance' => $activity->attendances()->exists(),
                 'countdown' => $this->countdownText($activity),
             ]),
@@ -183,7 +181,7 @@ class ActivityController extends Controller
         $images->deleteUnusedVenuePhotos($activity, array_values($previousPhotos));
         $images->syncPoster($activity, $request);
 
-        return $this->done(redirect()->route('admin.activities.show', $activity), 'Activity updated successfully!', ['activity' => ['id' => $activity->getRouteKey()]]);
+        return $this->done(redirect()->route('activities.show', $activity), 'Activity updated successfully!', ['activity' => ['id' => $activity->getRouteKey()]]);
     }
 
     /** Deletes the schedule. One with attendance records is kept: its activity can be archived (ActivitySeriesController). */
@@ -199,7 +197,7 @@ class ActivityController extends Controller
         $images->deleteAll($activity);
         $activity->delete();
 
-        return $this->done(redirect()->route('admin.activities.series.show', $activity->series), "Schedule {$activity->schedule_no} deleted.");
+        return $this->done(redirect()->route('activities.series.show', $activity->series), "Schedule {$activity->schedule_no} deleted.");
     }
 
     /*
@@ -284,7 +282,7 @@ class ActivityController extends Controller
 
     /**
      * An activity's poster or a day's venue photo (?day=its slot; else the day whose place applies now), for anyone
-     * signed in who can see the activity (staff, a program head of one of its programs, or a participant it is open to).
+     * signed in who can see the activity (staff, a program head of one of its programs, or a student it is open to).
      */
     public function image(Request $request, ActivitySchedule $activity, string $kind, ActivityImageService $images): BinaryFileResponse
     {

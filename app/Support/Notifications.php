@@ -82,7 +82,7 @@ class Notifications
                 fn ($query) => $query->whereKey($activity->organizer_id))
             ->get(['id']);
 
-        self::send($reviewers, 'attendance', 'Attendance requests to review', $activity->title, route('admin.attendance-requests.index'));
+        self::send($reviewers, 'attendance', 'Attendance requests to review', $activity->title, route('attendance-requests.index'));
     }
 
     /**
@@ -111,14 +111,14 @@ class Notifications
             $heads = self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Program Head'))
                 ->when($programIds !== [], fn ($query) => $query->whereHas('headedPrograms', fn ($programs) => $programs->whereIn('program.id', $programIds)))
                 ->whereKeyNot($staff->pluck('id')->all())->get();
-            $students = self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Participant'))
+            $students = self::active()->whereHas('roles', fn ($roles) => $roles->where('name', 'Student'))
                 ->with(['program', 'enrollments'])->get()
                 ->filter(fn (User $student) => $activity->isEligibleOn($student, $day));
 
-            self::send($staff, 'upcoming', $title, $when, route('admin.activities.show', $activity));
+            self::send($staff, 'upcoming', $title, $when, route('activities.show', $activity));
             self::send($heads, 'upcoming', $title, $when, route('program-head.activity', $activity));
             // where that day is held (each day can be somewhere else)
-            self::send($students, 'upcoming', $title, $when.($day->location ? ' · '.$day->location : ''), route('participant.activities.show', $activity));
+            self::send($students, 'upcoming', $title, $when.($day->location ? ' · '.$day->location : ''), route('student.activities.show', $activity));
 
             $day->forceFill(['reminded_at' => now()])->save();
         }

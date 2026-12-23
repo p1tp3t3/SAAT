@@ -7,7 +7,7 @@ import Typography from '@mui/material/Typography';
 import { useCallback, useEffect } from 'react';
 
 /**
- * Camera dialog that reads an activity QR code. By default it opens the scanned link (participant home page);
+ * Camera dialog that reads an activity QR code. By default it opens the scanned link (student home page);
  * onDetect(value) handles the scan instead.
  */
 export default function QrScannerModal({ open, onClose, onDetect = followScannedUrl }) {

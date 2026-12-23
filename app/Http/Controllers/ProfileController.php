@@ -24,7 +24,7 @@ class ProfileController extends Controller
     public function show(Request $request): Response
     {
         $user = $request->user()->load('profile', 'program', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program');
-        $student = $user->hasRole('Participant');
+        $student = $user->hasRole('Student');
 
         return Inertia::render('Profile/Show', [
             // a student: their enrollments too (their check-ins are on the Attendance History page)

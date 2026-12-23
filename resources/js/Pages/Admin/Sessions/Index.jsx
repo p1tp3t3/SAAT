@@ -8,7 +8,7 @@ import { router } from '@inertiajs/react';
 import { useState } from 'react';
 
 /**
- * Session management (administrators): participants are signed in on one device at a time. Their signed-in
+ * Session management (administrators): students are signed in on one device at a time. Their signed-in
  * devices and when each session expires (unused for the session lifetime). Signing out ends their sessions everywhere.
  */
 export default function Index({ sessions }) {

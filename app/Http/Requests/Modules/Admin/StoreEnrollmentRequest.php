@@ -4,6 +4,7 @@ namespace App\Http\Requests\Modules\Admin;
 
 use App\Http\Requests\Concerns\ThrottlesRequest;
 use App\Models\Enrollment;
+use App\Models\Semester;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -23,11 +24,17 @@ class StoreEnrollmentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'semester_id' => ['required', 'integer', 'exists:semesters,id'],
+            // the current semester only (also again, for a student who shifts); enrollments are only added
+            'semester_id' => ['required', 'integer', Rule::in([Semester::current()?->id])],
             'program_id' => ['required', 'integer', 'exists:program,id'],
             'year_level' => ['required', 'integer', Rule::in(array_keys(Enrollment::YEAR_LEVELS))],
             'status' => ['required', Rule::in(Enrollment::STATUSES)],
         ];
+    }
+
+    public function messages(): array
+    {
+        return ['semester_id.in' => 'Only the current semester can be added.'];
     }
 
     public function attributes(): array

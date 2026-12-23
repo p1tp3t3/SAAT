@@ -1,4 +1,4 @@
-import ParticipantActivityTable from '@/Components/Lists/ParticipantActivityTable';
+import StudentActivityTable from '@/Components/Lists/StudentActivityTable';
 import BottomNav from '@/Components/Others/BottomNav';
 import PageMeta from '@/Components/Others/PageMeta';
 import { Link } from '@inertiajs/react';
@@ -7,7 +7,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 
 /**
- * Every activity the participant can join, with its status and whether they attended it.
+ * Every activity the student can join, with its status and whether they attended it.
  * missedOnly (?show=missed, from the dashboard's Missed card): the server sends only the completed ones they missed.
  */
 export default function Activities({ activities, missedOnly = false }) {
@@ -24,7 +24,7 @@ export default function Activities({ activities, missedOnly = false }) {
                         severity="info"
                         sx={{ mb: 2, alignItems: 'center' }}
                         action={
-                            <Button component={Link} href={route('participant.activities.index')} size="small" color="inherit">
+                            <Button component={Link} href={route('student.activities.index')} size="small" color="inherit">
                                 Show all
                             </Button>
                         }
@@ -32,7 +32,7 @@ export default function Activities({ activities, missedOnly = false }) {
                         Showing only the activities you missed.
                     </Alert>
                 )}
-                <ParticipantActivityTable list={activities} />
+                <StudentActivityTable list={activities} />
             </Box>
             <BottomNav hideFrom="lg" />
         </>

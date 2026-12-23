@@ -1,7 +1,7 @@
 import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
 import StatusChip from '@/Components/Others/StatusChip';
 
-/** Attendance report, the Absent card: each participant who did not attend an activity (on a day) that was for them. */
+/** Attendance report, the Absent card: each student who did not attend an activity (on a day) that was for them. */
 export default function AbsenceReportTable({ list, ...props }) {
     return (
         <DataTable
@@ -9,7 +9,7 @@ export default function AbsenceReportTable({ list, ...props }) {
             searchPlaceholder="Search absences..."
             columns={[
                 { key: 'activity', label: 'Activity', render: (row) => <StackedCell primary={row.activity} secondary={row.activity_number} /> },
-                { key: 'participant', label: 'Student', render: (row) => <StackedCell primary={row.participant} secondary={row.id_number} /> },
+                { key: 'student', label: 'Student', render: (row) => <StackedCell primary={row.student} secondary={row.id_number} /> },
                 { key: 'program', label: 'Program' },
                 { key: 'date', label: 'Date', sortValue: (row) => row.date_iso, render: (row) => <StackedCell primary={row.date} secondary={row.day} /> },
                 { key: 'time', label: 'Time', sortValue: (row) => row.date_iso.slice(11, 16), cellSx: { whiteSpace: 'nowrap' } },

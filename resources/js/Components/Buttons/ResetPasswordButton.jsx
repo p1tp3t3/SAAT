@@ -6,12 +6,12 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-/** The password a reset gives: "{ID number}-{last name}" (small letters, no spaces), as App\Models\User::resetPassword. */
-export const resetPasswordOf = (user) => `${user.id_number}-${(user.last_name ?? '').replace(/\s+/g, '').toLowerCase()}`;
+/** The password a reset (and a new account) gives: "{ID number}-{LAST NAME}" (capitals, no spaces), as App\Models\User::resetPassword. */
+export const resetPasswordOf = (user) => `${(user.id_number ?? '').trim().toUpperCase()}-${(user.last_name ?? '').replace(/\s+/g, '').toUpperCase()}`;
 
 /**
  * Users > Edit (the page and the dialog): resets another user's password to "{ID number}-{last name}", after a
- * confirmation; a participant or program head then chooses a new one at their next sign-in. Not shown for one's own
+ * confirmation; a student or program head then chooses a new one at their next sign-in. Not shown for one's own
  * account (Account Settings) or an account without an ID number.
  */
 export default function ResetPasswordButton({ user, disabled = false }) {

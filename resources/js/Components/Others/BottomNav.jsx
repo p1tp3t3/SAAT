@@ -32,7 +32,7 @@ function Tab({ highlighted, icon, label, ...props }) {
 }
 
 /**
- * Participant tab bar on phones (Home, Scan, History). The active tab gets the blue pill.
+ * Student tab bar on phones (Home, Scan, History). The active tab gets the blue pill.
  * onScan: when given, Scan is a button (opens the camera on the home page) and is always highlighted.
  * hideFrom: breakpoint from which the bar is hidden ('md' or 'lg').
  */
@@ -61,9 +61,9 @@ export default function BottomNav({ active, onScan, hideFrom = 'lg' }) {
                 {onScan ? (
                     <Tab onClick={onScan} highlighted icon="qr" label="Scan" />
                 ) : (
-                    <Tab component={Link} href={route('participant.scanner')} highlighted={highlighted === 'scanner'} icon="qr" label="Scan" />
+                    <Tab component={Link} href={route('student.scanner')} highlighted={highlighted === 'scanner'} icon="qr" label="Scan" />
                 )}
-                <Tab component={Link} href={route('participant.history')} highlighted={highlighted === 'history'} icon="clock" label="History" />
+                <Tab component={Link} href={route('student.history')} highlighted={highlighted === 'history'} icon="clock" label="History" />
             </Box>
         </Paper>
     );

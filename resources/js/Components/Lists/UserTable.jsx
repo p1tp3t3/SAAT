@@ -58,7 +58,7 @@ export default function UserTable({ list, currentUserId, onEdit, onDelete, title
                     render: (user) => (
                         <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
                             {user.roles.map((role) => (
-                                <StatusChip key={role.id} label={role.display_name} tone="primary" />
+                                <StatusChip key={role.id} label={role.name} tone="primary" />
                             ))}
                         </Stack>
                     ),
@@ -105,7 +105,7 @@ export default function UserTable({ list, currentUserId, onEdit, onDelete, title
                                     {
                                         label: 'View',
                                         icon: 'eye',
-                                        href: user.roles?.some((role) => role.name === 'Participant') ? route('students.profile', user.id) : route('admin.users.show', user.id),
+                                        href: user.roles?.some((role) => role.name === 'Student') ? route('students.profile', user.id) : route('admin.users.show', user.id),
                                         hidden: user.has_page === false,
                                     },
                                     { label: 'Edit', icon: 'pencil', onClick: () => onEdit(user) },

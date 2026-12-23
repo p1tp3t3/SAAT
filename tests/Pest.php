@@ -3,6 +3,7 @@
 use App\Models\ActivitySchedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /*
@@ -87,8 +88,20 @@ function campusPin(): array
     return ['latitude' => config('geofence.default_latitude'), 'longitude' => config('geofence.default_longitude')];
 }
 
-/** Where a participant stands for a check-in at the campus (the pin of days saved without one). */
+/** Where a student stands for a check-in at the campus (the pin of days saved without one). */
 function atCampus(): array
 {
     return ['latitude' => config('geofence.default_latitude'), 'longitude' => config('geofence.default_longitude'), 'accuracy' => 10];
+}
+
+/**
+ * A report made in the queue (GenerateReportJob; "sync" in the tests): starts it as $user, checks it is done (100 %), then
+ * gets its PDF (download: saved instead of shown).
+ */
+function queuedReport($user, string $url, bool $download = false): TestResponse
+{
+    $export = test()->actingAs($user)->postJson($url)->assertAccepted()
+        ->assertJsonPath('export.status', 'done')->assertJsonPath('export.progress', 100)->json('export');
+
+    return test()->actingAs($user)->get($download ? $export['download_url'] : $export['url']);
 }

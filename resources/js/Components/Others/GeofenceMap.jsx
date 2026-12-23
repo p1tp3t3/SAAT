@@ -629,7 +629,7 @@ const youStyle = { color: '#ffffff', weight: 3, fillColor: '#2563eb', fillOpacit
 const accuracyStyle = { color: '#2563eb', weight: 1, opacity: 0.4, fillColor: '#3b82f6', fillOpacity: 0.12 };
 const lineStyle = { color: '#1d4ed8', weight: 2, dashArray: '6 8' };
 
-/** Zooms to show the activity and the participant together; again whenever `fitKey` changes. */
+/** Zooms to show the activity and the student together; again whenever `fitKey` changes. */
 function FitBoth({ site, me, fitKey }) {
     const map = useMap();
     const hasMe = Boolean(me);
@@ -650,9 +650,9 @@ function FitBoth({ site, me, fitKey }) {
 }
 
 /**
- * Read-only map of an activity site (pin + geofence; with sitePhoto, tapping the pin shows the venue photo) and the participant's live position
+ * Read-only map of an activity site (pin + geofence; with sitePhoto, tapping the pin shows the venue photo) and the student's live position
  * (blue dot, accuracy circle and a dashed line to the site).
- * site: { lat, lng } or null (no activity site: only the participant is shown); me: { lat, lng, accuracy } or null while the location is unknown;
+ * site: { lat, lng } or null (no activity site: only the student is shown); me: { lat, lng, accuracy } or null while the location is unknown;
  * kiosks: the activity's kiosks to show (KioskMarkers).
  */
 export function LiveLocationMap({ site, radius, me, siteLabel = 'Activity site', sitePhoto = null, meLabel = 'You are here', kiosks = [], className = 'h-72' }) {

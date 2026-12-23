@@ -8,11 +8,11 @@ import { useState } from 'react';
 
 /**
  * Preview of a captured attendance photo.
- * photo: { url, participant, activity, capture, time, title } or null when closed.
+ * photo: { url, student, activity, capture, time, title } or null when closed.
  */
 export default function PhotoModal({ photo, onClose }) {
     const details = [
-        ['Student', photo?.participant],
+        ['Student', photo?.student],
         ['Activity', photo?.activity],
         ['Capture', photo?.capture],
         ['Attendance', photo?.time],

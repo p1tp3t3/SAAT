@@ -23,7 +23,7 @@ class AttendanceLog
             ->where('user_id', $user->id)
             ->whereHas('activity')
             ->when($attendedOnly, fn ($query) => $query->whereIn('status', Attendance::ATTENDED))
-            ->latest('check_in_time')
+            ->latestTimeIn()
             ->get();
 
         return AttendanceLogEntryResource::many($records);

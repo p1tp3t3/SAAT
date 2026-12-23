@@ -123,7 +123,7 @@ class ActivityResource extends Resource
         return ['kiosk_ids' => $day?->kiosks->modelKeys() ?? [], 'kiosk_codes' => $day?->kiosks->pluck('kiosk_code')->all() ?? []];
     }
 
-    /** Who the day is for (its own participants, or the activity's). */
+    /** Who the day is for (its own students, or the activity's). */
     private function dayAudience(ActivityDay $day): array
     {
         $audience = $this->resource->audienceOf($day);

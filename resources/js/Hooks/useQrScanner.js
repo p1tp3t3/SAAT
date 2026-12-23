@@ -91,7 +91,7 @@ export default function useQrScanner({ autoStart = false, onDetect } = {}) {
  * Same redirect rule as the Blade pages: follow any http(s) value after a short pause.
  */
 export function followScannedUrl(value) {
-    if (value.includes('/participant/activities/') || value.includes('/activities/') || value.startsWith('http')) {
+    if (value.includes('/student/activities/') || value.includes('/activities/') || value.startsWith('http')) {
         setTimeout(() => {
             window.location.href = value;
         }, 700);

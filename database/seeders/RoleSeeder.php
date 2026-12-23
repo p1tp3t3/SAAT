@@ -14,16 +14,13 @@ class RoleSeeder extends Seeder
         'Administrator' => 'System administrator with full access',
         'Activity Organizer' => 'User who creates and organizes activities',
         'Program Head' => 'Monitors the attendance and analytics of their programs',
-        'Participant' => 'Student who attends activities',
+        'Student' => 'Student who attends activities',
     ];
-
-    /** What a role is called on screen, when not its name (the Participant role is shown as Student). */
-    public const DISPLAY_NAMES = ['Participant' => 'Student'];
 
     public function run(): void
     {
         foreach (self::ROLES as $name => $description) {
-            Role::updateOrCreate(['name' => $name], ['display_name' => self::DISPLAY_NAMES[$name] ?? $name, 'description' => $description]);
+            Role::updateOrCreate(['name' => $name], ['description' => $description]);
         }
     }
 }

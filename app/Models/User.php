@@ -89,12 +89,18 @@ class User extends Authenticatable
     }
 
     /**
-     * The password an administrator resets an account to: "{ID number}-{last name}", the last name in small letters
-     * without spaces (2026-10001-delacruz). The account changes it at its next sign-in (needsAccountSetup).
+     * The password a new account starts with, and an administrator resets one to: "{ID number}-{LAST NAME}", the last name
+     * in capitals without spaces (2026-10001-DELACRUZ). The account changes it at its next sign-in (needsAccountSetup).
      */
     public function resetPassword(): string
     {
-        return $this->id_number.'-'.Str::lower(preg_replace('/\s+/u', '', (string) $this->profile?->last_name));
+        return $this->id_number.'-'.Str::upper(preg_replace('/\s+/u', '', (string) $this->profile?->last_name));
+    }
+
+    /** The ID number is kept in capitals (emp-0001: EMP-0001), without spaces around it. */
+    protected function idNumber(): Attribute
+    {
+        return Attribute::make(set: fn (?string $value) => filled($value) ? Str::upper(trim($value)) : null);
     }
 
     /** Whether the account only has to choose a new password (its profile was set up before; its password was reset). */
@@ -252,7 +258,7 @@ class User extends Authenticatable
 
     /**
      * The colour a new staff account of this role gets: administrators blue, activity organizers red, a program head
-     * the first program-head colour no other program head has (null for participants).
+     * the first program-head colour no other program head has (null for students).
      */
     public static function suggestedColor(?string $role, ?int $exceptUserId = null): ?string
     {
@@ -279,7 +285,7 @@ class User extends Authenticatable
 
     public function primaryRoleName(): ?string
     {
-        foreach (['Administrator', 'Activity Organizer', 'Program Head', 'Participant'] as $role) {
+        foreach (['Administrator', 'Activity Organizer', 'Program Head', 'Student'] as $role) {
             if ($this->hasRole($role)) {
                 return $role;
             }
@@ -315,12 +321,12 @@ class User extends Authenticatable
     {
         return $this->hasMany(Enrollment::class)->orderByDesc(
             Semester::query()->select('start_date')->whereColumn('semesters.id', 'enrollments.semester_id')
-        );
+        )->orderByDesc('enrollments.id'); // a student who shifted: the newest one of a semester first
     }
 
     /**
      * Their program and year level in a semester (Semester::periods), or null when they were not a student yet, or no longer:
-     * past activities keep the participants they had. For a list, load latestEnrollment and enrollments beforehand.
+     * past activities keep the students they had. For a list, load latestEnrollment and enrollments beforehand.
      * - the current semester (and days to come): their program now, and the year level they are enrolled in
      * - a past one: their enrollment in it; without one, the program of the enrollment before it (unless they dropped or
      *   graduated), or of their first one when their account is from then
@@ -354,7 +360,8 @@ class User extends Authenticatable
     /** The enrollment in the current semester (their current year level); see Semester::current(). */
     public function currentEnrollment(): HasOne
     {
-        return $this->hasOne(Enrollment::class)->where('semester_id', Semester::current()?->id);
+        // (the newest one, when they shifted in it)
+        return $this->hasOne(Enrollment::class)->ofMany(['id' => 'max'], fn ($enrollments) => $enrollments->where('semester_id', Semester::current()?->id));
     }
 
     /** The programs a Program Head monitors (they can hold several). */

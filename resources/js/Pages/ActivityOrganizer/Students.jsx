@@ -4,10 +4,10 @@ import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
 
 /**
- * Activity Organizer: the participants their activities are open to, with attendance at those activities and the
+ * Activity Organizer: the students their activities are open to, with attendance at those activities and the
  * rolling average (all programs, or one picked).
  */
-export default function Participants({ programs, selectedProgram, selectedYearLevel, schoolYears, selectedSchoolYear, selectedSemester, activityCount, participants }) {
+export default function Students({ programs, selectedProgram, selectedYearLevel, schoolYears, selectedSchoolYear, selectedSemester, activityCount, students }) {
     const program = programs.find((item) => item.id === selectedProgram);
     const subtitle = `Students of the ${activityCount} ${activityCount === 1 ? 'activity' : 'activities'} you manage · ${program ? program.abbreviation : 'all programs'}`;
 
@@ -23,7 +23,7 @@ export default function Participants({ programs, selectedProgram, selectedYearLe
                         <TermPicker schoolYears={schoolYears} selectedSchoolYear={selectedSchoolYear} selectedSemester={selectedSemester} />
                     </>
                 }
-                list={participants}
+                list={students}
                 label="Student"
                 searchPlaceholder="Search students..."
                 empty="No students for your activities yet."

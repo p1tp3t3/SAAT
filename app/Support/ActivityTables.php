@@ -131,8 +131,8 @@ class ActivityTables
             return;
         }
 
-        // a day can have its own participants (with activity_day_program and activity_day_year_level)
-        if (! Schema::hasColumn('activity_days', 'program_scope')) {
+        // a day can have its own students (with activity_day_program and activity_day_year_level)
+        if (! Schema::hasColumn('activity_days', 'program_scope') && ! Schema::hasColumn('activity_days', 'own_audience')) {
             Schema::table('activity_days', fn ($table) => $table->string('program_scope', 16)->nullable()->after('reminded_at'));
             $command->info('The days of an activity can now have their own students.');
         }
@@ -151,7 +151,7 @@ class ActivityTables
             Schema::table('activity_days', fn ($table) => $table->unsignedTinyInteger('session')->default(1)->after('date'));
             $command->info('The days of an activity can now have several time slots.');
         }
-        if (! Schema::hasColumn('attendances', 'session')) {
+        if (! Schema::hasColumn('attendances', 'session') && ! Schema::hasColumn('attendances', 'activity_day_id')) {
             Schema::table('attendances', fn ($table) => $table->unsignedTinyInteger('session')->default(1)->after('attendance_date'));
             $command->info('The attendances now record which time slot of the day they are for.');
         }
@@ -226,6 +226,10 @@ class ActivityTables
             'activity_days' => ['activity_schedule_id', 'date', 'session'],
             'attendances' => ['activity_schedule_id', 'user_id', 'attendance_date', 'session'],
         ] as $name => $columns) {
+            // (attendances refer to their day now: NormalizedTables)
+            if (! Schema::hasColumn($name, 'session')) {
+                continue;
+            }
             if (! Schema::hasIndex($name, $columns, 'unique')) {
                 Schema::table($name, fn ($table) => $table->unique($columns, $name === 'attendances' ? self::ATTENDANCE_UNIQUE : null));
             }
@@ -288,7 +292,7 @@ class ActivityTables
     private static function addForeignKeys(): void
     {
         foreach (self::FOREIGN_KEYS as [$table, $column, $on]) {
-            if (! collect(Schema::getForeignKeys($table))->contains(fn (array $key) => $key['columns'] === [$column])) {
+            if (Schema::hasColumn($table, $column) && ! collect(Schema::getForeignKeys($table))->contains(fn (array $key) => $key['columns'] === [$column])) {
                 Schema::table($table, fn ($blueprint) => $blueprint->foreign($column)->references('id')->on($on)->cascadeOnDelete());
             }
         }

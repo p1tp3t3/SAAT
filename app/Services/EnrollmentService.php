@@ -12,13 +12,18 @@ use Illuminate\Support\Facades\DB;
  */
 class EnrollmentService
 {
-    public function enroll(User $student, Semester $semester, int $programId, ?int $yearLevel, string $status = 'enrolled'): Enrollment
+    /**
+     * add: a new enrollment even when they have one in the semester (a student who shifts: the newest one is their program now);
+     * otherwise their newest enrollment in the semester is changed (made when they have none).
+     */
+    public function enroll(User $student, Semester $semester, int $programId, ?int $yearLevel, string $status = 'enrolled', bool $add = false): Enrollment
     {
-        return DB::transaction(function () use ($student, $semester, $programId, $yearLevel, $status) {
-            $enrollment = Enrollment::updateOrCreate(
-                ['user_id' => $student->id, 'semester_id' => $semester->id],
-                ['program_id' => $programId, 'year_level' => $yearLevel, 'status' => $status],
-            );
+        return DB::transaction(function () use ($student, $semester, $programId, $yearLevel, $status, $add) {
+            $values = ['program_id' => $programId, 'year_level' => $yearLevel, 'status' => $status];
+            $existing = $add ? null : Enrollment::where('user_id', $student->id)->where('semester_id', $semester->id)->latest('id')->first();
+            $enrollment = $existing
+                ? tap($existing)->update($values)
+                : Enrollment::create(['user_id' => $student->id, 'semester_id' => $semester->id, ...$values]);
 
             $student->forgetProgram();
 

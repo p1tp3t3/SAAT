@@ -47,7 +47,7 @@ const placeFrom = (source) => ({
 const isScheduleError = (key) =>
     key === 'start_date' || key === 'end_date' || key === 'schedule' || /^schedule\.\d+\.(date|session|start_time|end_time|registration_minutes)$/.test(key);
 
-/** A form error about who a day is for (with participants per day): set in the Schedule step, on that day's tab. */
+/** A form error about who a day is for (with students per day): set in the Schedule step, on that day's tab. */
 const isAudienceError = (key) => /^schedule\.\d+\.(program_scope|program_ids|year_levels)(\.|$)/.test(key);
 
 /** Who can attend, from the form's values or a day of the activity from the server. */
@@ -65,7 +65,7 @@ export function initialActivityData(activity, series = null) {
         series: series?.id ?? null,
         schedule_title: activity?.schedule_title ?? '',
         description: activity?.description ?? '',
-        // who can attend: the same participants every day (these fields), or each day's own (audiences, by slot: utils/schedule.js)
+        // who can attend: the same students every day (these fields), or each day's own (audiences, by slot: utils/schedule.js)
         ...audienceFrom(activity),
         separate_audiences: Boolean(activity?.separate_audiences),
         audiences: activity?.separate_audiences ? Object.fromEntries(activity.schedule.map((day) => [slotOf(day), audienceFrom(day)])) : {},
@@ -86,7 +86,7 @@ export function initialActivityData(activity, series = null) {
 }
 
 /**
- * What another schedule of an activity starts from: its latest one's description, times of a day, participants and place. The
+ * What another schedule of an activity starts from: its latest one's description, times of a day, students and place. The
  * dates are new, and so is the poster (it usually shows the date).
  */
 const anotherSchedule = (latest, date) => ({
@@ -114,7 +114,7 @@ function StepIndicator({ step }) {
 }
 
 /**
- * What is set per day (participants, places; by slot) once the schedule has changed: a new time slot starts from its
+ * What is set per day (students, places; by slot) once the schedule has changed: a new time slot starts from its
  * date's, and a one-day activity moved to another date keeps its own.
  */
 function carryOver(values, previous, next) {
@@ -161,7 +161,7 @@ function DayTabs({ days, value, onChange }) {
 }
 
 /**
- * The form of a schedule, one of the times an activity is held, in four steps (Schedule Details -> Schedule & Participants ->
+ * The form of a schedule, one of the times an activity is held, in four steps (Schedule Details -> Schedule & Students ->
  * Location -> Review: everything entered, checked before saving). The activity itself only has a title (SeriesFormModal).
  *
  * activity: the schedule being edited; or for a new one series: the activity it is added to ({ id, title }), latest: its latest
@@ -203,7 +203,7 @@ export default function ActivityWizard({
     const [geofenceError, setGeofenceError] = useState(null);
     // a place per day: the day whose place is shown
     const [placeTab, setPlaceTab] = useState(0);
-    // the open day of the schedule, and with participants per day the time slot whose participants are being changed
+    // the open day of the schedule, and with students per day the time slot whose students are being changed
     // (its slot), and whether one still needs a program
     const [openDate, setOpenDate] = useState('');
     const [openSlot, setOpenSlot] = useState(null);
@@ -220,7 +220,7 @@ export default function ActivityWizard({
         const first = days[0];
         const last = days[days.length - 1];
         const severalSlots = (list) => datesOf(list).length < list.length;
-        // a date just got several time slots: they are for different participants (it can be switched off)
+        // a date just got several time slots: they are for different students (it can be switched off)
         const split = severalSlots(days) && !severalSlots(heldDays(schedule));
         setData((current) => ({
             ...current,
@@ -230,14 +230,14 @@ export default function ActivityWizard({
             schedule: scheduleDaysPayload(next),
             start_date: first?.startTime ? `${first.date}T${first.startTime}` : '',
             end_date: last?.endTime ? `${last.date}T${last.endTime}` : '',
-            // back to one day with one time: the participants set for it are the activity's
+            // back to one day with one time: the students set for it are the activity's
             ...(current.separate_audiences && !next.multi && next.days.length < 2
                 ? { ...(current.audiences[slotOf(next.days[0] ?? {})] ?? audienceFrom(current)), separate_audiences: false }
                 : {}),
         }));
     };
 
-    // who the activity is for, or with participants per day who each day is for: a day already taken for them
+    // who the activity is for, or with students per day who each day is for: a day already taken for them
     // cannot be used (first come, first served)
     const clashAudience = ({ program_scope: scope, program_ids: ids, year_levels: levels }) => ({
         programIds: scope === 'specific' ? ids.map(Number) : programs.map((program) => Number(program.id)),
@@ -261,7 +261,7 @@ export default function ActivityWizard({
             .map((day) => [slotOf(day), audienceClashes(otherDays, [day.date], separateAudiences ? clashAudience(audienceOf(slotOf(day))) : audience)[day.date]])
             .filter(([, clash]) => clash),
     );
-    // the year levels already taken on its days, for its programs: disabled in Participants
+    // the year levels already taken on its days, for its programs: disabled in Students
     const takenFor = (dates, who) => takenYearLevels(otherDays, dates, clashAudience(who).programIds);
     const clashTexts = [
         ...new Set(
@@ -324,7 +324,7 @@ export default function ActivityWizard({
         const value = audienceOf(slotOf(day));
         return value.program_scope === 'specific' && value.program_ids.length === 0;
     };
-    /** What the server said about the participants of the day at this position, by field. */
+    /** What the server said about the students of the day at this position, by field. */
     const audienceErrorsOf = (index) =>
         Object.fromEntries(
             Object.entries(errors)
@@ -340,10 +340,10 @@ export default function ActivityWizard({
     const toggleAudiences = (event) => {
         clearAudienceErrors();
         setOpenSlot(null);
-        // each day starts from the participants of every day
+        // each day starts from the students of every day
         setData('separate_audiences', event.target.checked);
     };
-    /** Every day gets this day's times, participants and number of time slots. */
+    /** Every day gets this day's times, students and number of time slots. */
     const copyDay = (date) => {
         clearAudienceErrors();
         const slots = datedDays.filter((day) => day.date === date);
@@ -358,8 +358,8 @@ export default function ActivityWizard({
         }));
         notify(`Day ${datesOf(datedDays).indexOf(date) + 1} was copied to all days.`, 'success');
     };
-    /** Opens a time slot's participants (the day it is on, and its fields). */
-    const showParticipants = (day) => {
+    /** Opens a time slot's students (the day it is on, and its fields). */
+    const showStudents = (day) => {
         if (!day) return;
         setOpenDate(day.date);
         setOpenSlot(slotOf(day));
@@ -388,13 +388,13 @@ export default function ActivityWizard({
             }
             if (!separateAudiences && data.program_scope === 'specific' && data.program_ids.length === 0) {
                 setProgramError(true);
-                document.getElementById('activityParticipants')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                document.getElementById('activityStudents')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
                 return false;
             }
             const unset = separateAudiences ? datedDays.findIndex(needsProgram) : -1;
             if (unset !== -1) {
                 setAudienceError(true);
-                showParticipants(datedDays[unset]);
+                showStudents(datedDays[unset]);
                 return false;
             }
             if (liveStatus?.tone !== 'ok') {
@@ -436,7 +436,7 @@ export default function ActivityWizard({
         form.submit(() => (isEdit ? activityService.update(activity.id, form.data) : activityService.create(form.data)), {
             onSuccess: () => {
                 if (variant === 'edit') {
-                    router.visit(route('admin.activities.show', activity.id));
+                    router.visit(route('activities.show', activity.id));
                     return;
                 }
                 onSaved?.();
@@ -448,7 +448,7 @@ export default function ActivityWizard({
                 const audienceKey = Object.keys(formErrors).find(isAudienceError);
                 if (scheduleErrorKeys(formErrors).length || audienceKey || formErrors.program_ids || formErrors.year_levels) {
                     setStep(2);
-                    if (audienceKey) showParticipants(datedDays[Number(audienceKey.split('.')[1])]);
+                    if (audienceKey) showStudents(datedDays[Number(audienceKey.split('.')[1])]);
                 } else if (placeErrorKeys(formErrors).length) {
                     setStep(3);
                     const day = placeErrorKeys(formErrors)
@@ -506,13 +506,10 @@ export default function ActivityWizard({
                     onOpenDate={setOpenDate}
                     onCopy={copyDay}
                     options={
-                        <Box id="activityParticipants" sx={{ border: 1, borderColor: 'divider', borderRadius: '5px', p: 2 }}>
+                        <Box id="activityStudents" sx={{ border: 1, borderColor: 'divider', borderRadius: '5px', p: 2 }}>
                             <Typography sx={{ fontWeight: 600, fontSize: '0.95rem' }}>Students</Typography>
                             {(schedule.multi || datedDays.length > 1) && (
-                                <FormControlLabel
-                                    control={<Switch checked={separateAudiences} onChange={toggleAudiences} />}
-                                    label={`Different students ${eachDay(datedDays)}`}
-                                />
+                                <FormControlLabel control={<Switch checked={separateAudiences} onChange={toggleAudiences} />} label={`Different students ${eachDay(datedDays)}`} />
                             )}
                             {separateAudiences ? (
                                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>
@@ -539,7 +536,7 @@ export default function ActivityWizard({
                             )}
                         </Box>
                     }
-                    participants={
+                    students={
                         separateAudiences && datedDays.length > 0
                             ? {
                                   openSlot,

@@ -5,7 +5,7 @@ import StatusChip from '@/Components/Others/StatusChip';
 /**
  * A student's attendance log: each check-in they made (the activity, the day, Time In / Time Out, present or late).
  */
-export default function ParticipantHistoryTable({ list, title }) {
+export default function StudentHistoryTable({ list, title }) {
     return (
         <DataTable
             title={title}

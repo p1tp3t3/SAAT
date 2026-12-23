@@ -1,15 +1,15 @@
 import ContentCard from '@/Components/Others/ContentCard';
 import RollingAverage from '@/Components/Others/RollingAverage';
-import StatusChip from '@/Components/Others/StatusChip';
 import { pct, ucfirst } from '@/utils/format';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
 /**
- * The rolling average analysis of one participant (App\Services\RollingAverage\Stages): what it means (Decision Support),
+ * The rolling average analysis of one student (App\Services\RollingAverage\Stages): what it means (Decision Support),
  * its numbers, and the activities they come from.
- * analysis: AttendanceAnalysisService::present; window: [{ title, date, status, score }] oldest first.
+ * analysis: AttendanceAnalysisService::present; window: [{ title, date, status, days, attended, score }] oldest first, one per
+ * activity (all of its schedules together).
  */
 export default function RollingAverageAnalysis({ analysis, window, sx }) {
     if (!window.length) {
@@ -87,16 +87,19 @@ export default function RollingAverageAnalysis({ analysis, window, sx }) {
                             <Typography variant="body2">{record.title}</Typography>
                             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                                 {record.date}
+                                {record.days > 1 && ` · ${record.attended} of ${record.days} days`}
                             </Typography>
                         </Box>
-                        <StatusChip status={record.status} label={ucfirst(record.status)} />
+                        <Typography variant="body2" sx={{ fontWeight: 700, color: record.score === 0 ? 'error.main' : record.score < 1 ? 'warning.main' : 'success.main' }}>
+                            {Math.round(record.score * 100)}%
+                        </Typography>
                     </Box>
                 ))}
             </Box>
 
             <Typography variant="caption" component="div" sx={{ color: 'text.secondary', mt: 3 }}>
-                Rolling average = ({window.map((record) => Math.round(record.score * 100)).join(' + ')}) ÷ {window.length} = {pct(analysis.rolling_attendance)}. Present or late =
-                100, absent = 0.
+                Rolling average = ({window.map((record) => Math.round(record.score * 100)).join(' + ')}) ÷ {window.length} = {pct(analysis.rolling_attendance)}. Each activity is
+                the share of its days attended (all of its schedules together; late counts as attended): every day = 100, none = 0.
             </Typography>
         </ContentCard>
     );

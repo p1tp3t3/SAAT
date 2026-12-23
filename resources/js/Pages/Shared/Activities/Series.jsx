@@ -1,4 +1,5 @@
 import ActionButton from '@/Components/Buttons/ActionButton';
+import MoreActions from '@/Components/Buttons/MoreActions';
 import BackButton from '@/Components/Buttons/BackButton';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SeriesScheduleTable from '@/Components/Lists/SeriesScheduleTable';
@@ -60,33 +61,27 @@ export default function Series({ series, activities, programs, kiosks, scheduleA
                                 Restore
                             </ActionButton>
                         )}
+                        <BackButton href={route('activities.index')} />
+                        <MoreActions
+                            items={[
+                                // analytics are the activity organizer's / program head's who run it, not the administrator's
+                                series.can_manage && !auth.user.is_admin && { label: 'Analytics', icon: 'chart', href: route('activities.series.analytics', series.id) },
+                                usable && { label: 'Edit activity', icon: 'pencil', onClick: () => setRenaming(true) },
+                                // one or the other: with attendance records it is archived, without it is deleted
+                                usable &&
+                                    (series.attendances_count > 0
+                                        ? { label: 'Archive activity', icon: 'archive', danger: true, onClick: () => setAction({ type: 'archive', series }) }
+                                        : { label: 'Delete activity', icon: 'trash', danger: true, onClick: () => setAction({ type: 'delete', series }) }),
+                            ]}
+                        />
                         {usable && (
                             <>
+                                {/* the page's main action, last */}
                                 <PrimaryButton startIcon={<Icon name="plus" className="h-5 w-5" />} onClick={() => setModal({ activity: null })}>
                                     New Schedule
                                 </PrimaryButton>
-                                <ActionButton icon={<Icon name="pencil" className="h-4 w-4" />} onClick={() => setRenaming(true)}>
-                                    Edit
-                                </ActionButton>
-                                {/* one or the other: with attendance records it is archived, without it is deleted */}
-                                {series.attendances_count > 0 ? (
-                                    <ActionButton icon={<Icon name="archive" className="h-4 w-4" />} onClick={() => setAction({ type: 'archive', series })}>
-                                        Archive
-                                    </ActionButton>
-                                ) : (
-                                    <ActionButton icon={<Icon name="trash" className="h-4 w-4" />} onClick={() => setAction({ type: 'delete', series })}>
-                                        Delete
-                                    </ActionButton>
-                                )}
                             </>
                         )}
-                        {/* analytics are the activity organizer's / program head's who run it, not the administrator's */}
-                        {series.can_manage && !auth.user.is_admin && (
-                            <ActionButton icon={<Icon name="chart" className="h-4 w-4" />} href={route('admin.activities.series.analytics', series.id)}>
-                                Analytics
-                            </ActionButton>
-                        )}
-                        <BackButton href={route('admin.activities.index')} />
                     </>
                 }
             />

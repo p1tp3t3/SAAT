@@ -7,7 +7,7 @@ import { lazy, Suspense } from 'react';
 const LiveLocationMap = lazy(() => import('@/Components/Others/GeofenceMap').then((module) => ({ default: module.LiveLocationMap })));
 
 /**
- * Where a participant checked in, on a map with the check-in area of that day (each day can be held somewhere
+ * Where a student checked in, on a map with the check-in area of that day (each day can be held somewhere
  * else). record: a row of the attendance log ({ name, latitude, longitude, accuracy, distance, check_in_time, date });
  * day: that day of the activity's schedule ({ latitude, longitude, geofence_radius, location, date_display }).
  */

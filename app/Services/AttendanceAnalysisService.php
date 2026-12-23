@@ -16,7 +16,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * The rolling average analysis of each participant's attendance (config/attendance_analysis.php): data analytics
+ * The rolling average analysis of each student's attendance (config/attendance_analysis.php): data analytics
  * of what already happened, no prediction.
  *
  *   history → rolling window → rolling (moving) average → trend → pattern → below-threshold flag
@@ -37,14 +37,14 @@ class AttendanceAnalysisService
 
     public function __construct(private Pipeline $pipeline) {}
 
-    /** One participant's analysis (see analyzeMany). */
+    /** One student's analysis (see analyzeMany). */
     public function analyzeUser(User $user, ?int $window = null): array
     {
         return $this->analyzeMany(collect([$user]), $window)->first();
     }
 
     /**
-     * The analysis of several participants (load their attendances, program and currentEnrollment beforehand).
+     * The analysis of several students (load their attendances, program and currentEnrollment beforehand).
      */
     public function analyzeMany(Collection $users, ?int $window = null): Collection
     {
@@ -60,7 +60,7 @@ class AttendanceAnalysisService
     }
 
     /**
-     * The analysis of these participants over these activities' days in a period only (a report: the activities in
+     * The analysis of these students over these activities' days in a period only (a report: the activities in
      * the user's scope, the report's period). Load their attendances, program and currentEnrollment beforehand.
      */
     public function analyzeWithin(Collection $users, Collection $activities, Carbon $from, Carbon $to, ?int $window = null): Collection
@@ -77,13 +77,13 @@ class AttendanceAnalysisService
     }
 
     /**
-     * The participants with attendance history (for activity organizers: those their ended activities were open to).
+     * The students with attendance history (for activity organizers: those their ended activities were open to).
      */
     public function dashboardAnalyses(?int $organizerId = null): Collection
     {
         $students = User::query()
             ->with(['program', 'roles', 'latestEnrollment', 'currentEnrollment', 'enrollments', 'attendances'])
-            ->whereHas('roles', fn ($roles) => $roles->where('name', 'Participant'))
+            ->whereHas('roles', fn ($roles) => $roles->where('name', 'Student'))
             ->orderByName()
             ->get();
 
@@ -100,7 +100,7 @@ class AttendanceAnalysisService
     {
         // started ones too: an activity of several days counts its days that have ended (CollectHistory)
         return ActivitySchedule::query()
-            ->with('activityDays')
+            ->with('activityDays', 'series')
             ->status(['pending', 'active', 'completed'])
             ->startedBefore(now())
             ->get()

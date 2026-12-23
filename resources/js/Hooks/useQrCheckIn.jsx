@@ -141,7 +141,7 @@ export default function useQrCheckIn({ activities = [], maxGpsAccuracy = 100, on
             </Dialog>
             <FaceCaptureModal show={Boolean(photoFor)} label={photoFor?.title ?? ''} location={photoFor?.location ?? ''} onConfirm={submit} onCancel={cancelPhoto} />
             <LocationFailedDialog message={feedback} />
-            <AttendanceResultDialog result={result} doneHref={route('participant.history')} />
+            <AttendanceResultDialog result={result} doneHref={route('student.history')} />
         </>
     );
 

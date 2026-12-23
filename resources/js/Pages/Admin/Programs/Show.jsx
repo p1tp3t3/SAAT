@@ -1,9 +1,8 @@
 import AnalyticsOverview from '@/Components/Analytics/AnalyticsOverview';
-import ActionButton from '@/Components/Buttons/ActionButton';
+import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import BackButton from '@/Components/Buttons/BackButton';
 import RowActions from '@/Components/Buttons/RowActions';
 import DetailGrid from '@/Components/Cards/DetailGrid';
-import StatCard from '@/Components/Cards/StatCard';
 import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
 import { ProgramFormModal } from '@/Components/Modals/ProgramModals';
 import ContentCard from '@/Components/Others/ContentCard';
@@ -26,7 +25,7 @@ import { useState } from 'react';
  * A program: its details, how many students it has (by year level in the current semester), its program heads, its
  * students, the activities open to it and the analytics of its attendance. Administrators can edit it here; activity organizers only view it.
  */
-export default function Show({ program, stats, yearLevels, programHead = null, students, activities, analytics, canManage = false }) {
+export default function Show({ program, yearLevels, programHead = null, students, activities, analytics, canManage = false }) {
     const [editing, setEditing] = useState(false);
     const [tab, setTab] = useState('overview');
 
@@ -38,11 +37,11 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                 subtitle={program.abbreviation}
                 action={
                     <Stack direction="row" spacing={1.5}>
-                        <BackButton href={route('admin.programs.index', program.archived ? { view: 'archived' } : {})} />
+                        <BackButton href={route('programs.index', program.archived ? { view: 'archived' } : {})} />
                         {canManage && !program.archived && (
-                            <ActionButton icon={<Icon name="pencil" className="h-4 w-4" />} onClick={() => setEditing(true)}>
+                            <PrimaryButton startIcon={<Icon name="pencil" className="h-4 w-4" />} onClick={() => setEditing(true)}>
                                 Edit Program
-                            </ActionButton>
+                            </PrimaryButton>
                         )}
                     </Stack>
                 }
@@ -61,9 +60,9 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                 sx={{ mb: 3, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { textTransform: 'none', fontWeight: 600 } }}
             >
                 <Tab value="overview" label="Overview" />
-                <Tab value="students" label={`Students (${stats.students})`} />
+                <Tab value="students" label="Students" />
                 {/* (not for administrators: they see no activities nor attendance) */}
-                {activities && <Tab value="activities" label={`Activities (${stats.activities})`} />}
+                {activities && <Tab value="activities" label="Activities" />}
                 {analytics && <Tab value="analytics" label="Analytics" />}
             </Tabs>
 
@@ -103,26 +102,11 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                         )}
                     </Paper>
 
-                    <Box sx={{ mb: 3, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: activities ? 'repeat(2, 1fr)' : '1fr' } }}>
-                        <StatCard label="Students" value={stats.students} icon="users" description="Students in this program." onClick={() => setTab('students')} />
-                        {activities && (
-                            <StatCard
-                                label="Activities"
-                                value={stats.activities}
-                                icon="calendar"
-                                description={`Activities open to this program, for all programs or chosen for it (${stats.schedules} schedules).`}
-                                onClick={() => setTab('activities')}
-                            />
-                        )}
-                    </Box>
-
                     <Box sx={{ mb: 3, display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' } }}>
                         <ContentCard title="Program Information">
                             <DetailGrid
                                 columns={1}
                                 items={[
-                                    { label: 'Program', value: program.program_name },
-                                    { label: 'Abbreviation', value: program.abbreviation },
                                     { label: 'Status', value: <StatusChip status={program.archived ? 'archived' : 'active'} label={program.archived ? 'Archived' : 'In use'} /> },
                                     { label: 'Created', value: program.created_on ?? '—' },
                                     { label: 'Last Updated', value: program.updated_on ?? '—' },
@@ -184,7 +168,7 @@ export default function Show({ program, stats, yearLevels, programHead = null, s
                         {
                             key: 'actions',
                             label: 'Actions',
-                            render: (series) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('admin.activities.series.show', series.id) }]} />,
+                            render: (series) => <RowActions actions={[{ label: 'View', icon: 'eye', href: route('activities.series.show', series.id) }]} />,
                         },
                     ]}
                     rows={activities}

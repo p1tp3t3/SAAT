@@ -19,7 +19,7 @@ import { useState } from 'react';
  * The reusable activities (series) as a list, each with its schedules on its own page; the calendar shows the schedules
  * (activities).
  */
-export default function Index({ series, activities, legend = [], view = 'active', archivedCount = 0, schoolYears, selectedSchoolYear, selectedSemester }) {
+export default function Index({ series, activities, legend = [], view = 'active', schoolYears, selectedSchoolYear, selectedSemester }) {
     const { auth } = usePage().props;
     // creating an activity ({ date }: picked on the calendar)
     const [modal, setModal] = useState(null);
@@ -65,7 +65,7 @@ export default function Index({ series, activities, legend = [], view = 'active'
                     sx={{ flex: 1, minWidth: 0, '& .MuiTab-root': { textTransform: 'none', fontWeight: 600 } }}
                 >
                     <Tab value="active" label="Activities" />
-                    <Tab value="archived" label={`Archived (${archivedCount})`} />
+                    <Tab value="archived" label="Archived" />
                 </Tabs>
                 <ToggleButtonGroup
                     value={display}

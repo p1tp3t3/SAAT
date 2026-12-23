@@ -3,7 +3,7 @@
 namespace App\Support;
 
 /**
- * Encrypted ids for page addresses: /admin/activities/{key}, /participant/activities/{key} instead of the number.
+ * Encrypted ids for page addresses: /admin/activities/{key}, /student/activities/{key} instead of the number.
  * Deterministic (one AES block, key derived from the app key): the same record always gets the same key, so links
  * stay stable and pages can compare them; a changed or made-up key does not decrypt and is a "not found".
  *

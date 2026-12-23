@@ -13,6 +13,7 @@ import Box from '@mui/material/Box';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import Paper from '@mui/material/Paper';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 
@@ -21,8 +22,8 @@ function navFor(user) {
     if (user.is_admin) {
         return [
             { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
-            { key: 'kiosks', label: 'Kiosk Management', icon: 'monitor', href: route('admin.kiosks.index'), active: route().current('admin.kiosks.*') },
-            { key: 'programs', label: 'Programs', icon: 'program', href: route('admin.programs.index'), active: route().current('admin.programs.*') },
+            { key: 'kiosks', label: 'Kiosk Management', icon: 'monitor', href: route('kiosks.index'), active: route().current('kiosks.*') },
+            { key: 'programs', label: 'Programs', icon: 'program', href: route('programs.index'), active: route().current('programs.*') },
             {
                 key: 'accounts',
                 label: 'Accounts',
@@ -60,28 +61,28 @@ function navFor(user) {
     if (user.is_organizer) {
         return [
             { key: 'dashboard', label: 'Dashboard', icon: 'home', href: route('dashboard'), active: route().current('dashboard') },
-            { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
-            { key: 'kiosks', label: 'Kiosk Management', icon: 'monitor', href: route('admin.kiosks.index'), active: route().current('admin.kiosks.*') },
+            { key: 'activities', label: 'Activities', icon: 'calendar', href: route('activities.index'), active: route().current('activities.*') },
+            { key: 'kiosks', label: 'Kiosk Management', icon: 'monitor', href: route('kiosks.index'), active: route().current('kiosks.*') },
             {
                 key: 'attendance-requests',
                 label: 'Attendance Requests',
                 icon: 'inbox',
-                href: route('admin.attendance-requests.index'),
-                active: route().current('admin.attendance-requests.*'),
+                href: route('attendance-requests.index'),
+                active: route().current('attendance-requests.*'),
             },
-            { key: 'participants', label: 'Students', icon: 'users', href: route('admin.participants.index'), active: route().current('admin.participants.*') },
+            { key: 'students', label: 'Students', icon: 'users', href: route('organizer.students.index'), active: route().current('organizer.students.*') },
             // the programs: view only
-            { key: 'programs', label: 'Programs', icon: 'program', href: route('admin.programs.index'), active: route().current('admin.programs.*') },
+            { key: 'programs', label: 'Programs', icon: 'program', href: route('programs.index'), active: route().current('programs.*') },
             {
                 key: 'reports',
                 label: 'Reports',
                 icon: 'document',
                 children: [
                     { key: 'generate-report', label: 'Generate Report', href: route('reports.generate'), active: route().current('reports.generate') },
-                    { key: 'analytics', label: 'Analytics', href: route('admin.analytics'), active: route().current('admin.analytics') },
-                    { key: 'summary', label: 'Summary', href: route('admin.reports.summary'), active: route().current('admin.reports.summary') },
-                    { key: 'attendance', label: 'Attendance', href: route('admin.reports.attendance'), active: route().current('admin.reports.attendance') },
-                    { key: 'activity-reports', label: 'Activities', href: route('admin.reports.activities'), active: route().current('admin.reports.activities') },
+                    { key: 'analytics', label: 'Analytics', href: route('organizer.analytics'), active: route().current('organizer.analytics') },
+                    { key: 'summary', label: 'Summary', href: route('organizer.reports.summary'), active: route().current('organizer.reports.summary') },
+                    { key: 'attendance', label: 'Attendance', href: route('organizer.reports.attendance'), active: route().current('organizer.reports.attendance') },
+                    { key: 'activity-reports', label: 'Activities', href: route('organizer.reports.activities'), active: route().current('organizer.reports.activities') },
                 ],
             },
         ];
@@ -98,14 +99,14 @@ function navFor(user) {
                 active: route().current('program-head.attendance') || route().current('program-head.activity'),
             },
             // the activities they create for their programs
-            { key: 'activities', label: 'Activities', icon: 'calendar', href: route('admin.activities.index'), active: route().current('admin.activities.*') },
-            { key: 'kiosks', label: 'Kiosk Management', icon: 'monitor', href: route('admin.kiosks.index'), active: route().current('admin.kiosks.*') },
+            { key: 'activities', label: 'Activities', icon: 'calendar', href: route('activities.index'), active: route().current('activities.*') },
+            { key: 'kiosks', label: 'Kiosk Management', icon: 'monitor', href: route('kiosks.index'), active: route().current('kiosks.*') },
             {
                 key: 'attendance-requests',
                 label: 'Attendance Requests',
                 icon: 'inbox',
-                href: route('admin.attendance-requests.index'),
-                active: route().current('admin.attendance-requests.*'),
+                href: route('attendance-requests.index'),
+                active: route().current('attendance-requests.*'),
             },
             { key: 'students', label: 'Students', icon: 'users', href: route('program-head.students'), active: route().current('program-head.students*') },
             {
@@ -126,11 +127,11 @@ function navFor(user) {
             key: 'activities',
             label: 'Activities',
             icon: 'calendar',
-            href: route('participant.activities.index'),
-            active: route().current('participant.activities.*'),
+            href: route('student.activities.index'),
+            active: route().current('student.activities.*'),
         },
-        { key: 'scanner', label: 'Scanner', icon: 'qr', href: route('participant.scanner'), active: route().current('participant.scanner') },
-        { key: 'history', label: 'Attendance History', icon: 'clock', href: route('participant.history'), active: route().current('participant.history') },
+        { key: 'scanner', label: 'Scanner', icon: 'qr', href: route('student.scanner'), active: route().current('student.scanner') },
+        { key: 'history', label: 'Attendance History', icon: 'clock', href: route('student.history'), active: route().current('student.history') },
     ];
 }
 
@@ -145,6 +146,13 @@ export default function AuthenticatedLayout({ children }) {
     const user = usePage().props.auth.user;
     const [meta, setMeta, MetaProvider] = usePageMetaHost();
     const [drawerOpen, setDrawerOpen] = useState(false);
+    // desktop: the sidebar kept open (pushing the page), or the icon rail that widens on hover; remembered on this device
+    const [pinned, setPinned] = useState(() => typeof window !== 'undefined' && window.localStorage.getItem('saat.sidebar') === 'open');
+    const toggleLayout = () =>
+        setPinned((open) => {
+            window.localStorage.setItem('saat.sidebar', open ? 'rail' : 'open');
+            return !open;
+        });
 
     useEffect(() => router.on('navigate', () => setDrawerOpen(false)), []);
 
@@ -160,13 +168,20 @@ export default function AuthenticatedLayout({ children }) {
     return (
         <MetaProvider value={setMeta}>
             <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
-                {/* Desktop: a 72px icon rail that widens over the page on hover */}
+                {/* Desktop: a 72px icon rail that widens over the page on hover, or kept open (the toggle beside the logo) */}
                 <Box
                     component="aside"
-                    sx={{ width: RAIL_WIDTH, flexShrink: 0, position: 'relative', zIndex: (theme) => theme.zIndex.appBar + 1, display: { xs: 'none', lg: 'block' } }}
+                    sx={{
+                        width: pinned ? SIDEBAR_WIDTH : RAIL_WIDTH,
+                        transition: 'width .2s ease',
+                        flexShrink: 0,
+                        position: 'relative',
+                        zIndex: (theme) => theme.zIndex.appBar + 1,
+                        display: { xs: 'none', lg: 'block' },
+                    }}
                 >
                     <Box sx={{ position: 'absolute', top: 0, bottom: 0, left: 0 }}>
-                        <SidebarNav {...sidebar} hoverExpand />
+                        <SidebarNav {...sidebar} hoverExpand={!pinned} onToggleLayout={toggleLayout} />
                     </Box>
                 </Box>
                 <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} sx={{ display: { lg: 'none' } }} slotProps={{ paper: { sx: { width: SIDEBAR_WIDTH } } }}>
@@ -218,19 +233,47 @@ export default function AuthenticatedLayout({ children }) {
                             flexWrap: 'wrap',
                         }}
                     >
-                        <Box sx={{ minWidth: 0 }}>
-                            <Typography component="h1" noWrap sx={{ fontWeight: 700, fontSize: '0.9rem', lineHeight: 1.4, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                {heading}
-                            </Typography>
-                            {/* the page's description (PageHeader subtitle) */}
-                            {meta.subtitle && (
-                                <Typography component="div" noWrap sx={{ fontSize: '0.8125rem', lineHeight: 1.4, color: 'text.secondary' }}>
-                                    {meta.subtitle}
+                        <Box sx={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                            <Box sx={{ minWidth: 0 }}>
+                                <Typography component="h1" noWrap sx={{ fontWeight: 700, fontSize: { xs: '1rem', sm: '1.125rem' }, lineHeight: 1.3 }}>
+                                    {heading}
                                 </Typography>
-                            )}
+                                {/* the page's description (PageHeader subtitle) */}
+                                {meta.subtitle && (
+                                    <Typography component="div" noWrap sx={{ mt: 0.25, fontSize: '0.8125rem', lineHeight: 1.4, color: 'text.secondary' }}>
+                                        {meta.subtitle}
+                                    </Typography>
+                                )}
+                            </Box>
                         </Box>
                         {/* The page's <PageHeader action /> buttons */}
-                        {meta.action && <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>{meta.action}</Box>}
+                        {(meta.action || meta.back) && (
+                            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
+                                {meta.action}
+                                {/* the page's <BackButton />: back to the page it was opened from, at the end */}
+                                {meta.back && (
+                                    <Tooltip title={meta.back.label}>
+                                        <IconButton
+                                            component={Link}
+                                            href={meta.back.href}
+                                            aria-label={meta.back.label}
+                                            sx={{
+                                                flexShrink: 0,
+                                                // (as tall as the buttons beside it)
+                                                width: 38,
+                                                height: 38,
+                                                border: 1,
+                                                borderColor: 'divider',
+                                                color: 'text.secondary',
+                                                '&:hover': { color: 'primary.main', borderColor: 'primary.main' },
+                                            }}
+                                        >
+                                            <Icon name="arrowLeft" className="h-4 w-4" />
+                                        </IconButton>
+                                    </Tooltip>
+                                )}
+                            </Box>
+                        )}
                     </Paper>
 
                     <Box component="main" sx={{ flex: 1, overflow: 'auto' }}>
@@ -238,8 +281,26 @@ export default function AuthenticatedLayout({ children }) {
                             children
                         ) : (
                             <Box sx={{ px: { xs: 2, md: 4 }, py: 3 }}>
-                                {/* the report pages' filter bar: stays while you move between them */}
-                                {meta.filter && <ReportFilterBar {...meta.filter} inLayout />}
+                                {/* the report pages' filter bar: stays while you move between them, and at the top as you scroll */}
+                                {meta.filter && (
+                                    <Box
+                                        sx={{
+                                            position: 'sticky',
+                                            top: 0,
+                                            zIndex: 3,
+                                            bgcolor: 'background.default',
+                                            mt: -3,
+                                            pt: 3,
+                                            pb: 2,
+                                            mb: 1,
+                                            mx: { xs: -2, md: -4 },
+                                            px: { xs: 2, md: 4 },
+                                            '& > form': { mb: 0 },
+                                        }}
+                                    >
+                                        <ReportFilterBar {...meta.filter} inLayout />
+                                    </Box>
+                                )}
                                 {children}
                             </Box>
                         )}

@@ -10,12 +10,13 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
 /**
- * 100 test student accounts (Participants), spread over the seven default programs and the four year levels,
+ * 100 test student accounts (Students), spread over the seven default programs and the four year levels,
  * each enrolled in the current semester.
  *
  *   php artisan db:seed --class=StudentSeeder
  *
- * Accounts: student0001@campustrack.test ... student0100@campustrack.test (password: Password123!), each with
+ * Accounts: student0001@campustrack.test ... student0100@campustrack.test (password: their starting one, "{ID number}-{LAST NAME}",
+ * e.g. 2026-00001-SMITH; Password123! for the one already set up, SET_UP), each with
  * an ID number (users.id_number: the year they entered and their number, e.g. 2024-00012) and their name on the profile.
  * Same names on every run (fixed seed); students that already exist are skipped.
  */
@@ -70,6 +71,7 @@ class StudentSeeder extends Seeder
                 'email' => $email,
                 // a 1st year entered this school year, a 4th year three years before
                 'id_number' => sprintf(self::ID_NUMBER, $semester->schoolYear->start_date->year - ($yearLevel - 1), $number),
+                // set up: the demo password; the others the starting one, "{ID number}-{LAST NAME}" (below)
                 'password' => $password,
                 'activate' => true,
                 'email_verified_at' => now(),
@@ -78,7 +80,10 @@ class StudentSeeder extends Seeder
                 'already_updated_password' => in_array($number, self::SET_UP, true),
             ]);
             $user->profile()->create(['first_name' => $first, 'last_name' => $last]);
-            $user->addRole('Participant');
+            if (! in_array($number, self::SET_UP, true)) {
+                $user->update(['password' => $user->resetPassword()]);
+            }
+            $user->addRole('Student');
             $enrollments->enroll($user, $semester, $program->id, $yearLevel);
             $created++;
         }

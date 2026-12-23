@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\Report\AnalyticsActivityResource;
 use App\Http\Resources\Modules\Shared\Report\AnalyticsAttendanceResource;
+use App\Http\Resources\Modules\Shared\Report\ReportExportResource;
 use App\Http\Resources\Modules\Shared\RollingAverageResource;
 use App\Models\Activity;
 use App\Models\ActivityDay;
@@ -16,7 +17,8 @@ use App\Models\Semester;
 use App\Models\User;
 use App\Services\AttendanceAnalysisService;
 use App\Services\AttendanceAnalyticsService;
-use App\Support\PdfReport;
+use App\Support\ReportExports;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
@@ -30,11 +32,11 @@ class AnalyticsController extends Controller
         $activity->load('organizer');
 
         $attendances = Attendance::with('user.program', 'user.latestEnrollment', 'user.roles', 'user.enrollments', Attendance::KIOSK)
-            ->where('activity_schedule_id', $activity->id)
-            ->latest('check_in_time')
+            ->forActivity($activity)
+            ->latestTimeIn()
             ->get()
             ->filter(fn (Attendance $attendance) => $attendance->user
-                && $attendance->user->hasRole('Participant')
+                && $attendance->user->hasRole('Student')
                 && $activity->expects($attendance->user, $attendance->slot()))
             ->values();
 
@@ -81,26 +83,31 @@ class AnalyticsController extends Controller
         return Inertia::render('Shared/Analytics/Series', $this->seriesAnalytics($series, $analytics));
     }
 
-    /** The same as a PDF report (shown in the browser, or downloaded with ?download=1). */
-    public function seriesPdf(Request $request, Activity $series, AttendanceAnalyticsService $analytics)
+    /** The same as a PDF report: made in the queue (GenerateReportJob calls buildSeries). */
+    public function generateSeries(Request $request, Activity $series): JsonResponse
     {
         $this->authorizeSeries($series);
-        ini_set('memory_limit', '1024M');
-        set_time_limit(300);
+        $export = ReportExports::start($request->user(), 'series', ['series' => $series->id], $series->title.' - Analytics Report');
 
-        $series->load('organizer');
-        $pdf = PdfReport::make('reports.series', [
-            ...$this->seriesAnalytics($series, $analytics),
-            'activity' => $series,
-            'generatedAt' => now(),
-            'generatedBy' => $request->user()->name,
-        ]);
-        $file = 'activity_analytics_'.$series->activity_number.'_'.now()->format('Y-m-d_H-i-s').'.pdf';
-
-        return $request->boolean('download') ? $pdf->download($file) : $pdf->stream($file);
+        return response()->json(['export' => ReportExportResource::one(ReportExports::get($export['id']))], 202);
     }
 
-    /** An activity's analytics: for the activity organizer or program head who runs it (not administrators). */
+    /**
+     * The queries of an activity's analytics report (GenerateReportJob): [view, data, file name].
+     *
+     * @return array{0: string, 1: array, 2: string}
+     */
+    public function buildSeries(User $viewer, Activity $series, ?callable $progress = null): array
+    {
+        $progress ??= fn (int $percent) => null;
+        $series->load('organizer');
+        $progress(30);
+        $data = $this->seriesAnalytics($series, app(AttendanceAnalyticsService::class));
+        $progress(80);
+
+        return ['reports.series', [...$data, 'activity' => $series], 'activity_analytics_'.$series->activity_number];
+    }
+
     private function authorizeSeries(Activity $series): void
     {
         $user = auth()->user();
@@ -112,28 +119,28 @@ class AnalyticsController extends Controller
     {
         $schedules = $series->schedules()->reorder()->with('activityDays', 'series')->orderByStart()->get();
         $records = Attendance::with('user.program', 'user.latestEnrollment', 'user.roles', 'user.enrollments')
-            ->whereIn('activity_schedule_id', $schedules->pluck('id'))
+            ->forActivity($schedules->pluck('id'))
             ->whereIn('status', Attendance::ATTENDED)
             ->get()
             ->groupBy('activity_schedule_id');
-        $participants = User::query()->withRole('Participant')->with('program', 'latestEnrollment', 'roles', 'enrollments')->get();
+        $students = User::query()->withRole('Student')->with('program', 'latestEnrollment', 'roles', 'enrollments')->get();
         $byProgram = [];
         // a student's program on a date (the one they were expected by), by its abbreviation
         $abbreviations = Program::pluck('abbreviation', 'id');
         $programOn = fn (User $student, string $date) => $abbreviations->get($student->standingIn(Semester::idOn($date))['program_id'] ?? 0) ?? 'No program';
 
-        $rows = $schedules->map(function (ActivitySchedule $schedule) use ($records, $participants, $analytics, $programOn, &$byProgram) {
+        $rows = $schedules->map(function (ActivitySchedule $schedule) use ($records, $students, $analytics, $programOn, &$byProgram) {
             $held = $schedule->endedDays();
             $slots = $held->map->slot()->all();
             // check-ins on its held days, by students that day was for
             $attended = $records->get($schedule->id, collect())
-                ->filter(fn (Attendance $record) => $record->user && $record->user->hasRole('Participant')
+                ->filter(fn (Attendance $record) => $record->user && $record->user->hasRole('Student')
                     && in_array($record->slot(), $slots, true) && $schedule->expects($record->user, $record->slot()));
             $expected = $analytics->expectedOn($schedule, $held);
 
             // each program: its students expected on each held day, and their check-ins
             foreach ($held as $day) {
-                foreach ($participants as $student) {
+                foreach ($students as $student) {
                     if ($schedule->isEligibleOn($student, $day)) {
                         $key = $programOn($student, $day->dateString());
                         $byProgram[$key]['expected'] = ($byProgram[$key]['expected'] ?? 0) + 1;
@@ -188,16 +195,16 @@ class AnalyticsController extends Controller
         ];
     }
 
-    public function participant(User $user, AttendanceAnalysisService $analyses, AttendanceAnalyticsService $analytics): Response
+    public function student(User $user, AttendanceAnalysisService $analyses, AttendanceAnalyticsService $analytics): Response
     {
-        $this->authorizeParticipant($user);
+        $this->authorizeStudent($user);
         $user->load('program', 'roles');
 
-        $stats = $analytics->participantStats($user);
+        $stats = $analytics->studentStats($user);
         $analysis = $analyses->analyzeUser($user->fresh()->load(['program', 'latestEnrollment', 'currentEnrollment', 'attendances.activity']));
 
-        return Inertia::render('Shared/Analytics/Participant', [
-            'participant' => [
+        return Inertia::render('Shared/Analytics/Student', [
+            'student' => [
                 'id' => $user->id,
                 'name' => $user->name,
                 'program' => ProgramResource::one($user->program),
@@ -270,22 +277,22 @@ class AnalyticsController extends Controller
     /** Each program's students, and their check-ins out of those expected on these days. */
     protected function activityPrograms(ActivitySchedule $activity, Collection $attendances, Collection $days): Collection
     {
-        $participants = User::query()
+        $students = User::query()
             ->with('program', 'latestEnrollment', 'roles', 'enrollments')
-            ->withRole('Participant')
+            ->withRole('Student')
             ->get()
-            ->filter(fn (User $participant) => $activity->isEligibleFor($participant))
-            ->groupBy(fn (User $participant) => $participant->program_id ?? 0);
+            ->filter(fn (User $student) => $activity->isEligibleFor($student))
+            ->groupBy(fn (User $student) => $student->program_id ?? 0);
 
-        return $participants->map(function (Collection $programParticipants) use ($activity, $attendances, $days) {
-            $userIds = $programParticipants->pluck('id');
+        return $students->map(function (Collection $programStudents) use ($activity, $attendances, $days) {
+            $userIds = $programStudents->pluck('id');
             $attendedCount = $attendances->whereIn('user_id', $userIds)->whereIn('status', Attendance::ATTENDED)->count();
-            $expected = $programParticipants->sum(fn (User $participant) => $days->filter(fn (ActivityDay $day) => $activity->isEligibleOn($participant, $day))->count());
-            $program = $programParticipants->first()->program;
+            $expected = $programStudents->sum(fn (User $student) => $days->filter(fn (ActivityDay $day) => $activity->isEligibleOn($student, $day))->count());
+            $program = $programStudents->first()->program;
 
             return [
                 'program' => $program instanceof Program ? $program->abbreviation : null,
-                'participants' => $programParticipants->count(),
+                'students' => $programStudents->count(),
                 'expected' => $expected,
                 'attended' => $attendedCount,
                 'attendance_rate' => $expected ? min(100, round($attendedCount / $expected * 100, 2)) : null,
@@ -305,25 +312,25 @@ class AnalyticsController extends Controller
         abort(403);
     }
 
-    protected function authorizeParticipant(User $participant): void
+    protected function authorizeStudent(User $student): void
     {
         $user = auth()->user();
 
         // student analytics are for activity organizers (and program heads), not administrators
-        if ($participant->id === $user->id) {
+        if ($student->id === $user->id) {
             return;
         }
 
         if ($user->hasRole('Activity Organizer')
-            && $participant->hasRole('Participant')
-            && ActivitySchedule::availableTo($participant)->organizedBy($user->id)->exists()) {
+            && $student->hasRole('Student')
+            && ActivitySchedule::availableTo($student)->organizedBy($user->id)->exists()) {
             return;
         }
 
         // a Program Head sees the students of the programs they hold
         if ($user->hasRole('Program Head')
-            && $participant->hasRole('Participant')
-            && in_array((int) $participant->program_id, $user->headedProgramIds(), true)) {
+            && $student->hasRole('Student')
+            && in_array((int) $student->program_id, $user->headedProgramIds(), true)) {
             return;
         }
 

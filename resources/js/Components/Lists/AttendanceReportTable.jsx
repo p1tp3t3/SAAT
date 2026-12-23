@@ -19,14 +19,14 @@ export default function AttendanceReportTable({ list, onPhoto, ...props }) {
             );
         }
 
-        const url = route('admin.activities.attendance.photo', [row.activity_id, row.id, ...(out ? ['out'] : [])]);
+        const url = route('activities.attendance.photo', [row.activity_id, row.id, ...(out ? ['out'] : [])]);
         const label = out ? 'Time Out' : 'Time In';
 
         return (
             <PhotoThumb
                 url={url}
-                alt={`${label} photo of ${row.participant}`}
-                onOpen={() => onPhoto({ url, participant: row.participant, activity: row.activity, capture: label, time: out ? row.check_out : row.check_in })}
+                alt={`${label} photo of ${row.student}`}
+                onOpen={() => onPhoto({ url, student: row.student, activity: row.activity, capture: label, time: out ? row.check_out : row.check_in })}
             />
         );
     };
@@ -38,7 +38,7 @@ export default function AttendanceReportTable({ list, onPhoto, ...props }) {
             columns={[
                 { key: 'activity', label: 'Activity', cellSx: { fontWeight: 500 } },
                 idNumberColumn(),
-                { key: 'participant', label: 'Student' },
+                { key: 'student', label: 'Student' },
                 { key: 'photo_in', label: 'Time In Photo', render: (row) => photoCell(row, 'in') },
                 { key: 'check_in', label: 'Time In' },
                 { key: 'photo_out', label: 'Time Out Photo', render: (row) => photoCell(row, 'out') },

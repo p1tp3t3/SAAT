@@ -26,7 +26,7 @@ return new class extends Migration
             $table->foreignId('school_year_id')->nullable()->constrained('school_years')->cascadeOnDelete();
             $table->foreignId('semester_id')->nullable()->constrained('semesters')->cascadeOnDelete();
             $table->foreignId('program_id')->nullable()->constrained('program')->nullOnDelete();
-            // an administrator's reports: the role of the accounts (Administrator, Activity Organizer, Program Head, Participant)
+            // an administrator's reports: the role of the accounts (Administrator, Activity Organizer, Program Head, Student)
             $table->string('role', 40)->nullable();
             // and for students, their year level (1-4)
             $table->unsignedTinyInteger('year_level')->nullable();

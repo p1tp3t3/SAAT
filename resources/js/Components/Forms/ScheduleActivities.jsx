@@ -54,10 +54,10 @@ export function ActivityTooltip({ entries, note }) {
 }
 
 /**
- * Other activities, each once, with the times and participants of its days (a box with a title).
+ * Other activities, each once, with the times and students of its days (a box with a title).
  *
  * entries: [{ id, title, schedule_title, date, start, end, status, program_scope, programs, year_levels }]; limit: how many activities are
- * listed until "Show all"; clashes: the dates taken for the chosen participants (audienceClashes; in red);
+ * listed until "Show all"; clashes: the dates taken for the chosen students (audienceClashes; in red);
  * showDates: false when they are all on one date, already said above.
  */
 export default function ScheduleActivities({ id, title, entries, limit, clashes, showDates = true }) {

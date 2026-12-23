@@ -57,7 +57,7 @@ export default function KioskAttendanceModal({ kiosk, onClose }) {
             <PhotoThumb
                 url={url}
                 alt={`${label} photo of ${row.name}`}
-                onOpen={() => setPhoto({ url, participant: row.name, activity: chosen?.title, capture: label, time: type === 'out' ? row.check_out_full : row.check_in_full })}
+                onOpen={() => setPhoto({ url, student: row.name, activity: chosen?.title, capture: label, time: type === 'out' ? row.check_out_full : row.check_in_full })}
             />
         );
     };

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Resources\Modules\Participant;
+namespace App\Http\Resources\Modules\Student;
 
 use App\Http\Resources\Modules\Shared\ActivityResource;
 use App\Models\ActivitySchedule;
@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
  *
  * @mixin ActivitySchedule
  */
-class ParticipantActivityResource extends ActivityResource
+class StudentActivityResource extends ActivityResource
 {
     public function toArray(Request $request): array
     {

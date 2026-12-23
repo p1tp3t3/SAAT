@@ -12,7 +12,7 @@ export function averageRolling(analyses) {
 /** Flagged by the pipeline: moving average attendance below the threshold (75%). */
 export const isBelowThreshold = (analysis) => Boolean(analysis?.below_threshold);
 
-/** The participants below the threshold. */
+/** The students below the threshold. */
 export const belowThreshold = (analyses) => analyses.filter(isBelowThreshold);
 
 /** The threshold the server uses (75 unless configured otherwise). */

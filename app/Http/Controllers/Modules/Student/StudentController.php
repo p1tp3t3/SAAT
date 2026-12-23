@@ -1,10 +1,10 @@
 <?php
 
-namespace App\Http\Controllers\Modules\Participant;
+namespace App\Http\Controllers\Modules\Student;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\Modules\Participant\ParticipantActivityResource;
-use App\Http\Resources\Modules\Participant\StandbyKioskResource;
+use App\Http\Resources\Modules\Student\StandbyKioskResource;
+use App\Http\Resources\Modules\Student\StudentActivityResource;
 use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
@@ -20,17 +20,17 @@ use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 
-class ParticipantController extends Controller
+class StudentController extends Controller
 {
     /**
-     * Participant dashboard: attendance stats and open activities.
+     * Student dashboard: attendance stats and open activities.
      */
     public function index(Request $request): Response
     {
         $activities = $this->theirs($request->user(), ActivitySchedule::query()->notArchived()->latest(), ['pending', 'active', 'cancelled']);
 
-        return Inertia::render('Participant/Dashboard', [
-            'activities' => ParticipantActivityResource::many($activities),
+        return Inertia::render('Student/Dashboard', [
+            'activities' => StudentActivityResource::many($activities),
             'maxGpsAccuracy' => (float) config('geofence.max_accuracy_meters', 100),
             'stats' => $this->stats($request->user()),
         ]);
@@ -53,13 +53,13 @@ class ParticipantController extends Controller
     }
 
     /**
-     * The participant's own attendance numbers for the dashboard. The rate is the one staff see on their profile
-     * (AttendanceAnalyticsService::participantStats): of their days that have ended, those they attended.
+     * The student's own attendance numbers for the dashboard. The rate is the one staff see on their profile
+     * (AttendanceAnalyticsService::studentStats): the average share of each activity's ended days they attended.
      */
     private function stats(User $user): array
     {
-        $rate = app(AttendanceAnalyticsService::class)->participantStats($user)['attendance_rate'];
-        $attendances = Attendance::where('user_id', $user->id)->whereIn('status', Attendance::ATTENDED)->pluck('activity_schedule_id');
+        $rate = app(AttendanceAnalyticsService::class)->studentStats($user)['attendance_rate'];
+        $attendances = Attendance::where('user_id', $user->id)->whereIn('status', Attendance::ATTENDED)->get()->pluck('activity_schedule_id');
 
         return [
             'attended' => $attendances->unique()->count(),
@@ -72,12 +72,12 @@ class ParticipantController extends Controller
     }
 
     /**
-     * The completed activities (archived ones too) the participant was eligible for and missed at least one
+     * The completed activities (archived ones too) the student was eligible for and missed at least one
      * day of (that was held): the dashboard's Missed count and the list it opens.
      */
     private function missedActivityIds(User $user): Collection
     {
-        $attended = Attendance::where('user_id', $user->id)->whereIn('status', Attendance::ATTENDED)->get(['activity_schedule_id', 'attendance_date', 'session'])
+        $attended = Attendance::where('user_id', $user->id)->whereIn('status', Attendance::ATTENDED)->get()
             ->map(fn (Attendance $attendance) => $attendance->activity_schedule_id.'|'.$attendance->slot());
 
         return $this->theirs($user, ActivitySchedule::query(), ['completed'])
@@ -87,20 +87,20 @@ class ParticipantController extends Controller
     }
 
     /**
-     * Every activity the participant is eligible for (newest first), with whether they attended it.
+     * Every activity the student is eligible for (newest first), with whether they attended it.
      * ?show=missed: only the completed ones they missed (the dashboard's Missed card), archived ones included.
      */
     public function activities(Request $request): Response
     {
         $user = $request->user();
-        $records = Attendance::where('user_id', $user->id)->get(['activity_schedule_id', 'attendance_date', 'session', 'status'])->groupBy('activity_schedule_id');
+        $records = Attendance::where('user_id', $user->id)->get()->groupBy('activity_schedule_id');
         $missedOnly = $request->query('show') === 'missed';
 
         $activities = $this->theirs($user, ActivitySchedule::query()
             ->when($missedOnly, fn ($query) => $query->whereIn('id', $this->missedActivityIds($user)), fn ($query) => $query->notArchived())
             ->orderByStart('desc'));
 
-        return Inertia::render('Participant/Activities', [
+        return Inertia::render('Student/Activities', [
             'activities' => $activities->map(function (ActivitySchedule $activity) use ($records, $user) {
                 $mine = $records->get($activity->id, collect());
                 // a schedule of several days (for them): how many of its held days they attended
@@ -108,7 +108,7 @@ class ParticipantController extends Controller
                 $held = $activity->endedDaysFor($user)->map->slot();
                 $attendedDays = $mine->whereIn('status', Attendance::ATTENDED)->map->slot()->unique()->intersect($held)->count();
 
-                return ParticipantActivityResource::one($activity, [
+                return StudentActivityResource::one($activity, [
                     'my_status' => $mine->first()?->status,
                     'my_days' => $days->count() > 1 ? ['attended' => $attendedDays, 'held' => $held->count(), 'total' => $days->count()] : null,
                 ]);
@@ -124,19 +124,19 @@ class ParticipantController extends Controller
     {
         $activities = $this->theirs($request->user(), ActivitySchedule::query()->notArchived()->orderByStart(), ['pending', 'active']);
 
-        return Inertia::render('Participant/Scanner', [
-            'activities' => ParticipantActivityResource::many($activities),
+        return Inertia::render('Student/Scanner', [
+            'activities' => StudentActivityResource::many($activities),
             'maxGpsAccuracy' => (float) config('geofence.max_accuracy_meters', 100),
         ]);
     }
 
     /**
-     * The participant's latest attendance records.
+     * The student's latest attendance records.
      */
     public function history(Request $request): Response
     {
         // every check-in that counts as attended, newest first (the same log staff see on the student's profile)
-        return Inertia::render('Participant/History', [
+        return Inertia::render('Student/History', [
             'history' => AttendanceLog::forUser($request->user(), attendedOnly: true),
         ]);
     }
@@ -152,14 +152,14 @@ class ParticipantController extends Controller
             $theirs = $activity->dayOfCode($code)->setRelation('activity', $activity)->forStudent($request->user(), now());
             if ($theirs->activity->isNot($activity)) {
                 // (a kiosk that is not for theirs: only its page, with its own kiosks on the map)
-                return to_route('participant.activities.show', ['activity' => $theirs->activity, ...($theirs->servedBy($kiosk->id) ? ['scan' => 1, 'code' => $kiosk->codeFor($theirs)] : [])]);
+                return to_route('student.activities.show', ['activity' => $theirs->activity, ...($theirs->servedBy($kiosk->id) ? ['scan' => 1, 'code' => $kiosk->codeFor($theirs)] : [])]);
             }
         }
 
         abort_unless($activity->isEligibleFor($request->user()) && ! $activity->isArchived(), 404);
 
-        return Inertia::render('Participant/Activity', [
-            'activity' => ParticipantActivityResource::one($activity->narrowedTo($request->user())),
+        return Inertia::render('Student/Activity', [
+            'activity' => StudentActivityResource::one($activity->narrowedTo($request->user())),
             'maxGpsAccuracy' => (float) config('geofence.max_accuracy_meters', 100),
         ]);
     }
@@ -176,12 +176,12 @@ class ParticipantController extends Controller
                 ->values()),
             // the kiosk of their Time In, until they Time Out (Attendance::otherKiosk)
             'time_out_at' => Attendance::with('kiosk:id,kiosk_code')
-                ->where('activity_schedule_id', $activity->id)
+                ->forActivity($activity)
+                ->onDate(today())
                 ->where('user_id', $request->user()->id)
-                ->whereDate('attendance_date', today())
-                ->whereNotNull('check_in_time')
-                ->whereNull('check_out_time')
-                ->latest('check_in_time')
+                ->has('timeIn')
+                ->doesntHave('timeOut')
+                ->latestTimeIn()
                 ->first()?->kiosk?->kiosk_code,
         ]);
     }

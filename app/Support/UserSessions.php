@@ -10,7 +10,7 @@ use Illuminate\Support\Str;
 
 /**
  * Signed-in sessions (the database session driver's `sessions` table).
- * A participant may be signed in on one device at a time: a session counts while it was used within the session
+ * A student may be signed in on one device at a time: a session counts while it was used within the session
  * lifetime (config session.lifetime). Administrators view and revoke them (Admin\SessionController).
  */
 class UserSessions
@@ -66,10 +66,10 @@ class UserSessions
             ->join(', ', ' and ');
     }
 
-    /** Only participants are held to one device. */
+    /** Only students are held to one device. */
     public static function limitedToOneDevice(User $user): bool
     {
-        return $user->hasRole('Participant') && ! $user->hasRole(['Administrator', 'Activity Organizer', 'Program Head']);
+        return $user->hasRole('Student') && ! $user->hasRole(['Administrator', 'Activity Organizer', 'Program Head']);
     }
 
     /** "Chrome on Windows", from a user agent. */

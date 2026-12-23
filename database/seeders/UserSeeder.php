@@ -20,7 +20,7 @@ class UserSeeder extends Seeder
     public const ACCOUNTS = [
         ['admin@campustrack.test', 'Campus', 'Admin', 'Administrator', 'EMP-0001'],
         ['organizer@campustrack.test', 'Activity', 'Organizer', 'Activity Organizer', 'EMP-0002'],
-        ['participant@campustrack.test', 'Campus', 'Participant', 'Participant', '2026-10000'], // past the students' numbers (StudentSeeder: 1-100)
+        ['participant@campustrack.test', 'Campus', 'Student', 'Student', '2026-10000'], // past the students' numbers (StudentSeeder: 1-100)
         ['programhead@campustrack.test', 'Program', 'Head', 'Program Head', 'EMP-0003'],
         // a program head for each of the other programs
         ['programhead.beed@campustrack.test', 'BEED', 'Head', 'Program Head', 'EMP-0004'],
@@ -80,7 +80,7 @@ class UserSeeder extends Seeder
             }
 
             // a student has a program
-            if ($role === 'Participant' && $user->enrollments()->doesntExist() && ($program = Program::where('abbreviation', self::STUDENT_PROGRAM[0])->value('id'))) {
+            if ($role === 'Student' && $user->enrollments()->doesntExist() && ($program = Program::where('abbreviation', self::STUDENT_PROGRAM[0])->value('id'))) {
                 app(EnrollmentService::class)->enrollCurrent($user, $program, self::STUDENT_PROGRAM[1]);
             }
         }

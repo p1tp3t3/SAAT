@@ -1,4 +1,5 @@
 import ActionButton from '@/Components/Buttons/ActionButton';
+import MoreActions from '@/Components/Buttons/MoreActions';
 import NotificationList, { applyDeleted, NotificationEmpty } from '@/Components/Lists/NotificationList';
 import BottomNav from '@/Components/Others/BottomNav';
 import Icon from '@/Components/Others/Icon';
@@ -53,7 +54,7 @@ export default function Index({ items, pageLimit }) {
     const unread = countUnread(items);
     const shown = tab === 'unread' ? items.filter(isUnread) : items;
     // students get the phone bottom tab bar
-    const student = auth.user.is_participant && !auth.user.is_admin && !auth.user.is_organizer && !auth.user.is_program_head;
+    const student = auth.user.is_student && !auth.user.is_admin && !auth.user.is_organizer && !auth.user.is_program_head;
 
     return (
         <>
@@ -66,9 +67,7 @@ export default function Index({ items, pageLimit }) {
                         <ActionButton onClick={markAllRead} disabled={!unread} icon={<Icon name="check" className="h-4 w-4" />}>
                             Mark all as read
                         </ActionButton>
-                        <ActionButton onClick={deleteAll} disabled={!items.length || deleting} icon={<Icon name="trash" className="h-4 w-4" />}>
-                            Delete all
-                        </ActionButton>
+                        <MoreActions items={[{ label: 'Delete all', icon: 'trash', danger: true, disabled: !items.length || deleting, onClick: deleteAll }]} />
                     </Stack>
                 }
             />
@@ -80,8 +79,8 @@ export default function Index({ items, pageLimit }) {
                         aria-label="Notification filter"
                         sx={{ px: 1, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { textTransform: 'none', fontWeight: 600 } }}
                     >
-                        <Tab value="all" label={`All (${items.length})`} />
-                        <Tab value="unread" label={`Unread (${unread})`} />
+                        <Tab value="all" label="All" />
+                        <Tab value="unread" label="Unread" />
                     </Tabs>
                     {shown.length === 0 ? (
                         tab === 'unread' && items.length ? (

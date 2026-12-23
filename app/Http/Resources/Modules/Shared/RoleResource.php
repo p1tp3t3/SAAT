@@ -23,7 +23,6 @@ class RoleResource extends Resource
         return [
             'id' => $this->id,
             'name' => $this->name,
-            'display_name' => $this->display_name,
             ...($this->withDescription ? ['description' => $this->description] : []),
         ];
     }

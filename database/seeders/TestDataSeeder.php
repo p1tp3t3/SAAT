@@ -28,6 +28,6 @@ class TestDataSeeder extends Seeder
         Program::query()->notArchived()->where('id', '!=', $program->id)->orderBy('abbreviation')->limit(2)->get()
             ->each(fn (Program $headed) => User::factory()->programHead()->create()->headedPrograms()->sync([$headed->id]));
 
-        User::factory()->count(40)->participant()->inProgram($program)->create();
+        User::factory()->count(40)->student()->inProgram($program)->create();
     }
 }

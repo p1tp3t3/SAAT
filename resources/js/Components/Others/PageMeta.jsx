@@ -18,18 +18,18 @@ const PageMetaContext = createContext(null);
 
 /**
  * For layouts: [meta, setSlot, Provider]. Wrap the page in <Provider value={setSlot}> and read meta.
- * Three slots: 'page' (from <PageMeta />), 'header' (from <PageHeader />, which wins for heading/subtitle) and
- * 'filter' (from <ReportFilterBar />: the layout shows the filter bar under the title bar, and keeps it while you move
+ * Four slots: 'page' (from <PageMeta />), 'header' (from <PageHeader />, which wins for heading/subtitle), 'back' (from
+ * <BackButton />: the arrow at the end of the title bar) and 'filter' (from <ReportFilterBar />: the layout shows the filter bar under the title bar, and keeps it while you move
  * between the pages that have it).
  */
 export function usePageMetaHost() {
-    const [slots, setSlots] = useState({ page: {}, header: null, filter: null });
+    const [slots, setSlots] = useState({ page: {}, header: null, back: null, filter: null });
     const setSlot = useCallback((slot, value) => setSlots((current) => ({ ...current, [slot]: value })), []);
 
-    const { page, header, filter } = slots;
+    const { page, header, back, filter } = slots;
     const meta = header ? { ...page, heading: header.title ?? page.heading, subtitle: header.subtitle ?? page.subtitle, action: header.action } : page;
 
-    return [{ ...meta, filter }, setSlot, PageMetaContext.Provider];
+    return [{ ...meta, back, filter }, setSlot, PageMetaContext.Provider];
 }
 
 /** For components that feed the layout: the slot setter, or null outside a layout. */

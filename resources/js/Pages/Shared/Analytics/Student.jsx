@@ -2,12 +2,12 @@ import BackButton from '@/Components/Buttons/BackButton';
 import PageMeta from '@/Components/Others/PageMeta';
 import RollingAverageAnalysis from '@/Components/Cards/RollingAverageAnalysis';
 import MetricTile from '@/Components/Cards/MetricTile';
-import ParticipantHistoryTable from '@/Components/Lists/ParticipantHistoryTable';
+import StudentHistoryTable from '@/Components/Lists/StudentHistoryTable';
 import PageHeader from '@/Components/Others/PageHeader';
 import { pct } from '@/utils/format';
 import Box from '@mui/material/Box';
 
-export default function Participant({ participant, stats, history, analysis, analysisWindow }) {
+export default function Student({ student, stats, history, analysis, analysisWindow }) {
     const metrics = [
         ['Eligible Activities', stats.eligible],
         ['Attended', stats.attended],
@@ -20,9 +20,9 @@ export default function Participant({ participant, stats, history, analysis, ana
             <PageMeta title={`${student.name} - Analytics`} />
             <PageHeader
                 title={`${student.name} - Analytics`}
-                subtitle={participant.program?.abbreviation ?? 'Program not assigned'}
-                // opened from the program head's Students, or the activity organizer's Participants
-                action={<BackButton href={route().current('program-head.*') ? route('program-head.students') : route('admin.participants.index')} />}
+                subtitle={student.program?.abbreviation ?? 'Program not assigned'}
+                // opened from the program head's Students, or the activity organizer's Students
+                action={<BackButton href={route().current('program-head.*') ? route('program-head.students') : route('organizer.students.index')} />}
             />
 
             <Box sx={{ mb: 4, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' } }}>
@@ -33,7 +33,7 @@ export default function Participant({ participant, stats, history, analysis, ana
 
             <RollingAverageAnalysis analysis={analysis} window={analysisWindow} sx={{ mb: 4 }} />
 
-            <ParticipantHistoryTable list={history} />
+            <StudentHistoryTable list={history} />
         </>
     );
 }

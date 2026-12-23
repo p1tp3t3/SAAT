@@ -1,5 +1,5 @@
 import PageMeta from '@/Components/Others/PageMeta';
-import ActionButton from '@/Components/Buttons/ActionButton';
+import MoreActions from '@/Components/Buttons/MoreActions';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import ImportResultsCard from '@/Components/Cards/ImportResultsCard';
 import UserTable from '@/Components/Lists/UserTable';
@@ -39,16 +39,17 @@ export default function Index({ users, roles, programs, filters = {}, schoolYear
                 action={
                     <>
                         {/* the main action solid, the others outlined (as on the other pages' headers) */}
-                        <ActionButton
-                            icon={<Icon name="refresh" className="h-4 w-4" />}
-                            onClick={() => setBulkOpen(true)}
-                            title="Change students' program and year level from a file (e.g. for a new semester)"
-                        >
-                            Update Year Levels
-                        </ActionButton>
-                        <ActionButton icon={<Icon name="upload" className="h-4 w-4" />} onClick={() => setImportOpen(true)}>
-                            Import Users
-                        </ActionButton>
+                        <MoreActions
+                            items={[
+                                { label: 'Import Users', icon: 'upload', onClick: () => setImportOpen(true) },
+                                {
+                                    label: 'Update Year Levels',
+                                    icon: 'refresh',
+                                    hint: "Change students' program and year level from a file (e.g. for a new semester)",
+                                    onClick: () => setBulkOpen(true),
+                                },
+                            ]}
+                        />
                         <PrimaryButton startIcon={<Icon name="userAdd" className="h-5 w-5" />} onClick={() => setUserModal({ user: null })}>
                             Add User
                         </PrimaryButton>
@@ -109,7 +110,7 @@ export default function Index({ users, roles, programs, filters = {}, schoolYear
                             <MenuItem value="">All roles</MenuItem>
                             {roles.map((role) => (
                                 <MenuItem key={role.id} value={role.name}>
-                                    {role.display_name || role.name}
+                                    {role.name}
                                 </MenuItem>
                             ))}
                         </TextField>

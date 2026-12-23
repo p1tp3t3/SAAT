@@ -225,7 +225,7 @@ export default function DataTable({
 
 /** Two-line cell: bold primary text with a smaller line under it. */
 /**
- * The "ID Number" column of a list of people (users, students, participants). get(row): the row's ID number
+ * The "ID Number" column of a list of people (users, students, students). get(row): the row's ID number
  * (default row.id_number).
  */
 export const idNumberColumn = (get = (row) => row.id_number) => ({

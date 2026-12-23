@@ -11,7 +11,7 @@ export function distanceInMeters(fromLat, fromLng, toLat, toLng) {
 export const formatDistance = (distance) => (distance >= 1000 ? `${(distance / 1000).toFixed(1)} km away` : `${Math.round(distance)} meters away`);
 
 /**
- * Where a reading puts the participant: inside | edge | outside | imprecise.
+ * Where a reading puts the student: inside | edge | outside | imprecise.
  * A reading that places them inside the area counts, however rough (the accuracy is the device's own figure, so
  * refusing it would only turn away people who are there). A reading outside the area that is rougher than
  * maxAccuracy is "imprecise" (they may be inside: try again). Same rule as the server (AttendanceController::scan).
@@ -31,7 +31,7 @@ export function locationVerdict(distance, accuracy, radius, maxAccuracy) {
 }
 
 /**
- * Where the participant stands relative to a geofence: { text, tone } with tone ok | warning | error.
+ * Where the student stands relative to a geofence: { text, tone } with tone ok | warning | error.
  * The same rules the activity page uses before marking attendance.
  */
 export function geofenceStatus(distance, accuracy, radius, maxAccuracy) {

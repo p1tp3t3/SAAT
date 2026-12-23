@@ -430,7 +430,7 @@ export default function Kiosk({ activities, kiosk, feedUrl, locationUrl, channel
                                                     onOpen={() =>
                                                         setPhoto({
                                                             url: row.photo_url,
-                                                            participant: row.name,
+                                                            student: row.name,
                                                             activity: titleOf(row),
                                                             capture: 'Time In',
                                                             time: row.check_in_full,

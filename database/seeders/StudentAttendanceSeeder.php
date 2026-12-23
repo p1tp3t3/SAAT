@@ -10,6 +10,7 @@ use App\Support\ActivityFiles;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -86,7 +87,7 @@ class StudentAttendanceSeeder extends Seeder
 
                 // each day is its own check-in
                 foreach ($activity->days() as $day) {
-                    // (the day can have its own participants)
+                    // (the day can have its own students)
                     if (! $activity->isEligibleOn($student, $day)) {
                         continue;
                     }
@@ -109,7 +110,19 @@ class StudentAttendanceSeeder extends Seeder
         $this->drawSamplePhotos($activities, collect($rows));
 
         foreach (array_chunk($rows, 500) as $chunk) {
-            Attendance::insert($chunk);
+            DB::table('attendances')->insert(array_column($chunk, 'attendance'));
+        }
+        // their Time In and Time Out (attendance_marks)
+        $ids = DB::table('attendances')->whereIn('user_id', $students->pluck('id'))->get(['id', 'activity_day_id', 'user_id'])
+            ->mapWithKeys(fn ($record) => [$record->activity_day_id.'|'.$record->user_id => $record->id]);
+        $marks = collect($rows)->flatMap(fn (array $row) => collect($row['marks'])->map(fn (array $mark) => [
+            'attendance_id' => $ids[$row['attendance']['activity_day_id'].'|'.$row['attendance']['user_id']],
+            ...$mark,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]));
+        foreach ($marks->chunk(500) as $chunk) {
+            DB::table('attendance_marks')->insert($chunk->values()->all());
         }
 
         $this->command?->info(sprintf(
@@ -121,7 +134,10 @@ class StudentAttendanceSeeder extends Seeder
         ));
     }
 
-    /** One day's check-in (from 15 minutes before the start to 15 after it, when Time In closes); most also check out. */
+    /**
+     * One day's check-in (from 15 minutes before the start to 15 after it, when Time In closes); most also check out:
+     * [activity_id, attendance (its row), marks (the rows of its Time In and Time Out)].
+     */
     private function checkIn(User $student, ActivitySchedule $activity, ActivityDay $day, $now): array
     {
         // most time in before the start; about 1 in 5 in the 15 minutes from it (late)
@@ -132,26 +148,24 @@ class StudentAttendanceSeeder extends Seeder
         $figure = $student->id % self::SAMPLE_FIGURES;
 
         return [
-            'activity_schedule_id' => $activity->id,
-            'user_id' => $student->id,
-            'attendance_date' => $day->dateString(),
-            'session' => $day->session,
-            'check_in_time' => $checkIn,
-            'check_out_time' => $checkOut,
-            // (the same rule as a real Time In)
-            'status' => Attendance::timeInStatus($day, $checkIn),
-            'latitude' => $geofence ? round($day->latitude + mt_rand(-40, 40) / 100000, 7) : null,
-            'longitude' => $geofence ? round($day->longitude + mt_rand(-40, 40) / 100000, 7) : null,
-            'accuracy' => $geofence ? round(mt_rand(400, 2500) / 100, 2) : null,
-            'distance_from_event' => $geofence ? round(mt_rand(300, 9000) / 100, 2) : null,
+            'activity_id' => $activity->id,
+            'attendance' => [
+                'activity_day_id' => $day->id,
+                'user_id' => $student->id,
+                // (the same rule as a real Time In)
+                'status' => Attendance::timeInStatus($day, $checkIn),
+                'latitude' => $geofence ? round($day->latitude + mt_rand(-40, 40) / 100000, 7) : null,
+                'longitude' => $geofence ? round($day->longitude + mt_rand(-40, 40) / 100000, 7) : null,
+                'accuracy' => $geofence ? round(mt_rand(400, 2500) / 100, 2) : null,
+                'distance_from_event' => $geofence ? round(mt_rand(300, 9000) / 100, 2) : null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
             // the photos and the confirmation (ticked under the photo) of the Time In, and of the Time Out
-            'face_photo' => self::samplePhoto('in', $figure),
-            'face_photo_out' => $checkOut ? self::samplePhoto('out', $figure) : null,
-            'agreed_at' => $checkIn,
-            'agreed_out_at' => $checkOut,
-            'marked_at' => $checkIn,
-            'created_at' => $now,
-            'updated_at' => $now,
+            'marks' => array_filter([
+                ['type' => 'in', 'marked_at' => $checkIn, 'face_photo' => self::samplePhoto('in', $figure), 'agreed_at' => $checkIn],
+                $checkOut ? ['type' => 'out', 'marked_at' => $checkOut, 'face_photo' => self::samplePhoto('out', $figure), 'agreed_at' => $checkOut] : null,
+            ]),
         ];
     }
 
@@ -174,7 +188,7 @@ class StudentAttendanceSeeder extends Seeder
         }
 
         $disk = Storage::disk('local');
-        $used = $rows->groupBy('activity_schedule_id')->map(fn (Collection $checkIns) => $checkIns->pluck('face_photo')->concat($checkIns->pluck('face_photo_out'))->filter()->unique());
+        $used = $rows->groupBy('activity_id')->map(fn (Collection $checkIns) => $checkIns->flatMap(fn (array $row) => array_column($row['marks'], 'face_photo'))->filter()->unique());
         $folders = $activities->mapWithKeys(fn (ActivitySchedule $activity) => [$activity->id => ActivityFiles::logs($activity)]);
         foreach (['in', 'out'] as $type) {
             for ($figure = 0; $figure < self::SAMPLE_FIGURES; $figure++) {

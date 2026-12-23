@@ -62,7 +62,7 @@ export default function Requests({ requests }) {
                 list={requests.filter((row) => row.status === status)}
                 empty={`No ${status} requests.`}
                 busy={approving}
-                onPhoto={(row) => setPhoto({ url: row.photo_url, participant: row.name, activity: row.activity, capture: row.mode, time: row.submitted_at })}
+                onPhoto={(row) => setPhoto({ url: row.photo_url, student: row.name, activity: row.activity, capture: row.mode, time: row.submitted_at })}
                 onApprove={approve}
                 onReject={setRejecting}
                 filter={

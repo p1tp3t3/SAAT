@@ -4,7 +4,6 @@ namespace App\Http\Requests\Modules\Shared;
 
 use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
-use App\Models\Attendance;
 use App\Models\Program;
 use App\Support\AudienceConflicts;
 use Illuminate\Foundation\Http\FormRequest;
@@ -32,14 +31,14 @@ abstract class ActivityRequest extends FormRequest
      * below check them as before (they are not saved: the days are).
      *
      * A date can have several time slots (e.g. BSIT in the morning, BEED in the afternoon): an entry each, with the same
-     * date, its number in schedule[i][session] (1 when left out) and its own times, place and participants.
+     * date, its number in schedule[i][session] (1 when left out) and its own times, place and students.
      *
      * Where each day is held: one place for every day (location, latitude, longitude, geofence_radius,
      * venue_photo, remove_venue_photo), or with separate_locations, a place per day (schedule[i][location], ...).
      * Check-in is always verified against the day's map pin, so every day needs one.
      *
-     * Who it is for: the same participants every day (program_scope, program_ids, year_levels), or with
-     * separate_audiences, participants per day (schedule[i][program_scope], ...): the activity then has none of its own.
+     * Who it is for: the same students every day (program_scope, program_ids, year_levels), or with
+     * separate_audiences, students per day (schedule[i][program_scope], ...): the activity then has none of its own.
      */
     protected function prepareForValidation(): void
     {
@@ -85,13 +84,13 @@ abstract class ActivityRequest extends FormRequest
         return $this->boolean('separate_locations');
     }
 
-    /** Each day has its own participants (else the same ones every day). */
+    /** Each day has its own students (else the same ones every day). */
     public function separateAudiences(): bool
     {
         return $this->boolean('separate_audiences') && $this->scheduleInput() !== [];
     }
 
-    /** A day's own participants from the form: [program_scope, program_ids, year_levels] (nothing when they are the same every day). */
+    /** A day's own students from the form: [program_scope, program_ids, year_levels] (nothing when they are the same every day). */
     private function dayAudience(array $day): array
     {
         if (! $this->separateAudiences()) {
@@ -105,7 +104,7 @@ abstract class ActivityRequest extends FormRequest
     }
 
     /**
-     * The days to save: [date, session, starts_at, ends_at, registration_minutes], the day's own participants (dayAudience) and its place (location,
+     * The days to save: [date, session, starts_at, ends_at, registration_minutes], the day's own students (dayAudience) and its place (location,
      * latitude, longitude, geofence_radius), with its venue photo as venue_photo_upload / remove_venue_photo and shared_place (the
      * place is the one for every day). Without a schedule, one day from start_date to end_date.
      *
@@ -202,7 +201,7 @@ abstract class ActivityRequest extends FormRequest
             // all or specific programs can be limited to year levels (none = every year level)
             'year_levels' => ['nullable', 'array'],
             'year_levels.*' => ['integer', 'distinct', 'between:1,4'],
-            // or (separate_audiences) participants per day
+            // or (separate_audiences) students per day
             'separate_audiences' => ['nullable', 'boolean'],
             ...($this->separateAudiences() ? [
                 'schedule.*.program_scope' => ['required', 'in:all,specific'],
@@ -216,7 +215,7 @@ abstract class ActivityRequest extends FormRequest
 
     /**
      * A program head creates activities for the programs they hold only: specific programs, all of them theirs (on every
-     * day, when each day has its own participants).
+     * day, when each day has its own students).
      */
     protected function ownProgramsRules(): array
     {
@@ -342,7 +341,7 @@ abstract class ActivityRequest extends FormRequest
                     array_map('intval', (array) ($audience['year_levels'] ?? [])),
                     $current instanceof ActivitySchedule ? $current->id : null,
                 );
-                // with participants per day, each day (time slot) is checked for its own
+                // with students per day, each day (time slot) is checked for its own
                 $days = $this->scheduleDays();
                 $found = $this->separateAudiences()
                     ? array_map(fn (array $day) => $find([$day], $day), $days)
@@ -367,12 +366,13 @@ abstract class ActivityRequest extends FormRequest
         $shared = $this->only(['program_scope', 'program_ids', 'year_levels']);
 
         // nor a whole date with check-ins (they would no longer count anywhere)
-        if ($activity instanceof ActivitySchedule) {
-            $dates = collect($this->scheduleDays())->pluck('date')->all();
-            Attendance::query()->where('activity_schedule_id', $activity->id)->whereIn('attendance_date', $activity->dayDates())->distinct()->pluck('attendance_date')
-                ->reject(fn ($date) => in_array($date->format('Y-m-d'), $dates, true))
-                ->each(fn ($date) => $validator->errors()->add('schedule', $date->format('M d').' already has check-ins, so it cannot be removed or moved to another date.'));
-        }
+        $recorded = $activity instanceof ActivitySchedule
+            ? ActivityDay::query()->withoutEagerLoads()->where('activity_schedule_id', $activity->id)->has('attendances')->orderBy('date')->get(['date', 'session'])
+            : collect();
+        $dates = collect($this->scheduleDays())->pluck('date')->all();
+        $recorded->map(fn (ActivityDay $day) => $day->dateString())->unique()
+            ->reject(fn (string $date) => in_array($date, $dates, true))
+            ->each(fn (string $date) => $validator->errors()->add('schedule', Carbon::parse($date)->format('M d').' already has check-ins, so it cannot be removed or moved to another date.'));
 
         foreach (collect($this->scheduleInput())->groupBy('date') as $date => $slots) {
             $name = Carbon::parse($date)->format('M d');
@@ -397,11 +397,8 @@ abstract class ActivityRequest extends FormRequest
                 }
             }
 
-            if ($activity instanceof ActivitySchedule) {
-                $recorded = Attendance::query()->where('activity_schedule_id', $activity->id)->whereDate('attendance_date', $date)->distinct()->pluck('session');
-                if ($recorded->diff($slots->pluck('session'))->isNotEmpty()) {
-                    $validator->errors()->add('schedule', "{$name}: a time slot that already has check-ins cannot be removed.");
-                }
+            if ($recorded->filter(fn (ActivityDay $day) => $day->dateString() === $date)->pluck('session')->diff($slots->pluck('session'))->isNotEmpty()) {
+                $validator->errors()->add('schedule', "{$name}: a time slot that already has check-ins cannot be removed.");
             }
         }
     }

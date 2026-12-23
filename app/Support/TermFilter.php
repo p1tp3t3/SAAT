@@ -173,9 +173,7 @@ class TermFilter
     /** Attendance records whose check-in is in it (a query). */
     public function attendances(Builder $query): Builder
     {
-        return $query->when($this->active(), fn ($attendances) => $attendances
-            ->when($this->from(), fn ($query, $from) => $query->where('check_in_time', '>=', $from))
-            ->when($this->to(), fn ($query, $to) => $query->where('check_in_time', '<=', $to)));
+        return $query->when($this->active(), fn ($attendances) => $attendances->timedInBetween($this->from(), $this->to()));
     }
 
     /**

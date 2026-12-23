@@ -12,11 +12,11 @@ use Illuminate\Support\Collection;
 
 class AttendanceAnalyticsService
 {
-    /** @var array<string, array<int, int>> the participants' ids per audience (audienceIds) */
+    /** @var array<string, array<int, int>> the students' ids per audience (audienceIds) */
     private array $audienceIds = [];
 
-    /** @var Collection<int, User>|null every participant, loaded once (audienceIds) */
-    private ?Collection $participants = null;
+    /** @var Collection<int, User>|null every student, loaded once (audienceIds) */
+    private ?Collection $students = null;
 
     /** @var array<string, array> what the totals count, worked out once per request (tally) */
     private array $tallies = [];
@@ -43,7 +43,7 @@ class AttendanceAnalyticsService
 
         return [
             'total_activities' => $total,
-            'total_participants' => $expected,
+            'total_students' => $expected,
             'total_attendance' => $attended,
             'present' => $attended,
             // of those attended, how many timed in late (Attendance::timeInStatus)
@@ -67,7 +67,7 @@ class AttendanceAnalyticsService
     }
 
     /**
-     * The absences the totals count (globalSummary), the latest first: each participant a day was for who did not attend it.
+     * The absences the totals count (globalSummary), the latest first: each student a day was for who did not attend it.
      *
      * @return Collection<int, array{activity: ActivitySchedule, day: ActivityDay, user: User}>
      */
@@ -81,7 +81,7 @@ class AttendanceAnalyticsService
 
                 return $item['activity']->endedDays()->flatMap(fn (ActivityDay $day) => collect($this->audienceIds($item['activity'], $day, $programId))
                     ->diff($attended->get($day->slot(), []))
-                    ->map(fn (int $id) => ['activity' => $item['activity'], 'day' => $day, 'user' => $this->participants->find($id)]));
+                    ->map(fn (int $id) => ['activity' => $item['activity'], 'day' => $day, 'user' => $this->students->find($id)]));
             })
             ->sortBy([fn (array $a, array $b) => $b['day']->starts_at <=> $a['day']->starts_at, fn (array $a, array $b) => strcasecmp($a['user']->name, $b['user']->name)])
             ->values();
@@ -111,7 +111,7 @@ class AttendanceAnalyticsService
 
     /**
      * What the totals count: how many activities there are, and those with days that have ended (in the period), each with the
-     * records of its participants on those days. Only days that have taken place are expected (upcoming, running and
+     * records of its students on those days. Only days that have taken place are expected (upcoming, running and
      * cancelled ones are not); an activity of several days expects its students on each day.
      *
      * @return array{0: int, 1: Collection<int, array{activity: ActivitySchedule, records: Collection<int, Attendance>}>}
@@ -139,7 +139,7 @@ class AttendanceAnalyticsService
 
     /**
      * Each activity's expected, attended and rate; a period (its days in it) or a program (its students) narrows them.
-     * expected and present count a student once per day; expected_participants and attended_participants once in all.
+     * expected and present count a student once per day; expected_students and attended_students once in all.
      */
     public function activityPerformance(?int $organizerId = null, ?string $from = null, ?string $to = null, ?int $programId = null): Collection
     {
@@ -164,8 +164,8 @@ class AttendanceAnalyticsService
                 'activity' => $activity,
                 'expected' => $expected,
                 'present' => $attended,
-                'expected_participants' => $this->participantsOn($activity, $held ? $activity->endedDays() : $activity->days(), $programId),
-                'attended_participants' => $checkIns->unique('user_id')->count(),
+                'expected_students' => $this->studentsOn($activity, $held ? $activity->endedDays() : $activity->days(), $programId),
+                'attended_students' => $checkIns->unique('user_id')->count(),
                 // nobody is absent from (and there is no rate for) an activity that has not taken place yet
                 'absent' => $held ? max(0, $expected - $attended) : 0,
                 'attendance_rate' => $held && $expected ? round($attended / $expected * 100, 2) : null,
@@ -182,7 +182,7 @@ class AttendanceAnalyticsService
     }
 
     /**
-     * How many check-ins are expected on these days of the activity: on each, the participants that day is for
+     * How many check-ins are expected on these days of the activity: on each, the students that day is for
      * (of one program, when given).
      *
      * @param  Collection<int, ActivityDay>  $days
@@ -192,22 +192,22 @@ class AttendanceAnalyticsService
         return $days->sum(fn (ActivityDay $day) => count($this->audienceIds($activity, $day, $programId)));
     }
 
-    /** How many different participants these days are for (each counted once). */
-    private function participantsOn(ActivitySchedule $activity, Collection $days, ?int $programId = null): int
+    /** How many different students these days are for (each counted once). */
+    private function studentsOn(ActivitySchedule $activity, Collection $days, ?int $programId = null): int
     {
         return $days->flatMap(fn (ActivityDay $day) => $this->audienceIds($activity, $day, $programId))->unique()->count();
     }
 
     /**
-     * The participants a day is for (ActivitySchedule::isEligibleOn), of a program now when given; each audience is looked up once per request.
+     * The students a day is for (ActivitySchedule::isEligibleOn), of a program now when given; each audience is looked up once per request.
      *
      * @return array<int, int>
      */
     private function audienceIds(ActivitySchedule $activity, ActivityDay $day, ?int $programId = null): array
     {
-        $this->participants ??= User::query()->withRole('Participant')->with(['latestEnrollment', 'enrollments', 'profile', 'program'])->get();
+        $this->students ??= User::query()->withRole('Student')->with(['latestEnrollment', 'enrollments', 'profile', 'program'])->get();
 
-        return $this->audienceIds[json_encode([$activity->audienceOf($day), Semester::idOn($day->dateString()), $programId])] ??= $this->participants
+        return $this->audienceIds[json_encode([$activity->audienceOf($day), Semester::idOn($day->dateString()), $programId])] ??= $this->students
             ->filter(fn (User $user) => ($programId === null || $user->program_id === $programId) && $activity->isEligibleOn($user, $day))
             ->pluck('id')
             ->all();
@@ -226,11 +226,11 @@ class AttendanceAnalyticsService
             ->filter(fn (ActivitySchedule $activity) => $this->heldDays($activity) > 0);
 
         return $programs->map(function (Program $program) use ($activities) {
-            $participants = $program->users->filter(fn (User $user) => $user->hasRole('Participant'));
+            $students = $program->users->filter(fn (User $user) => $user->hasRole('Student'));
             $eligible = 0;
             $attended = 0;
 
-            foreach ($participants as $user) {
+            foreach ($students as $user) {
                 $userActivities = $activities->filter(fn (ActivitySchedule $activity) => $activity->isEligibleFor($user));
                 $userActivityIds = $userActivities->pluck('id');
                 // each day (for them) that has taken place is one expected attendance
@@ -244,7 +244,7 @@ class AttendanceAnalyticsService
 
             return [
                 'program' => $program,
-                'participants' => $participants->count(),
+                'students' => $students->count(),
                 'activities' => $eligible,
                 'expected' => $eligible,
                 'attended' => $attended,
@@ -254,61 +254,77 @@ class AttendanceAnalyticsService
         });
     }
 
-    public function participantStats(User $user): array
+    /**
+     * A student's attendance, per activity (as the rolling average: all of an activity's schedules and days
+     * together, CollectHistory): the activities with an ended day for them (eligible), those they came to on at least
+     * one day (attended) or on none (missed), and the rate: the average share of each activity's days they attended.
+     */
+    public function studentStats(User $user): array
     {
-        $isParticipant = $user->hasRole('Participant');
+        $isStudent = $user->hasRole('Student');
 
-        $eligibleActivities = $isParticipant
-            ? ActivitySchedule::query()->with('activityDays')->availableTo($user)->get()
-            : collect();
-
-        $attendances = $isParticipant
+        $attendances = $isStudent
             ? $user->attendances()
                 ->with('activity')
                 ->get()
                 ->filter(fn (Attendance $item) => $item->activity && $item->activity->expects($user, $item->slot()))
             : collect();
 
-        // every day (for them) that has ended is one expected attendance
-        $eligibleActivities = $eligibleActivities->filter(fn (ActivitySchedule $activity) => $this->heldDays($activity) > 0);
-        $eligible = $eligibleActivities->sum(fn (ActivitySchedule $activity) => $activity->endedDaysFor($user)->count());
-        $attended = $attendances->whereIn('status', Attendance::ATTENDED)
-            ->filter(fn (Attendance $item) => $this->isHeldDay($eligibleActivities->firstWhere('id', $item->activity_schedule_id), $item, $user))
-            ->unique(fn (Attendance $item) => $item->activity_schedule_id.'|'.$item->slot())
-            ->count();
+        $activities = $isStudent ? $this->studentActivities($user) : collect();
 
         return [
             'user' => $user,
-            'eligible' => $eligible,
-            'attended' => $attended,
-            'missed' => max(0, $eligible - $attended),
-            'attendance_rate' => $eligible ? round($attended / $eligible * 100, 2) : null,
+            'eligible' => $activities->count(),
+            'attended' => $activities->where('attended', '>', 0)->count(),
+            'missed' => $activities->where('attended', 0)->count(),
+            'attendance_rate' => $activities->isNotEmpty() ? round($activities->avg(fn (array $activity) => $activity['attended'] / $activity['days']) * 100, 2) : null,
             'history' => $attendances->sortByDesc('check_in_time')->values(),
         ];
     }
 
     /**
-     * The days participantStats counts, the latest first: each day (for them) that has ended, with their record, or none when
-     * they missed it.
+     * The days studentStats counts, the latest first: each day (for them) that has ended, with their record, or none when
+     * they missed it, and what they did at its activity overall (activity_attended: on at least one of its days).
      *
-     * @return Collection<int, array{activity: ActivitySchedule, day: ActivityDay, record: ?Attendance}>
+     * @return Collection<int, array{activity: ActivitySchedule, day: ActivityDay, record: ?Attendance, activity_attended: bool}>
      */
-    public function participantDays(User $user): Collection
+    public function studentDays(User $user): Collection
     {
         $records = $user->attendances()->with(Attendance::KIOSK)->whereIn('status', Attendance::ATTENDED)->get()->keyBy(fn (Attendance $item) => $item->activity_schedule_id.'|'.$item->slot());
 
-        return ActivitySchedule::query()->with('activityDays')->availableTo($user)->get()->toBase()
+        $days = ActivitySchedule::query()->with('activityDays')->availableTo($user)->get()->toBase()
             ->filter(fn (ActivitySchedule $activity) => $this->heldDays($activity) > 0)
             ->flatMap(fn (ActivitySchedule $activity) => $activity->endedDaysFor($user)->toBase()->map(fn (ActivityDay $day) => [
                 'activity' => $activity,
                 'day' => $day,
                 'record' => $records->get($activity->id.'|'.$day->slot()),
-            ]))
+            ]));
+        $attendedActivities = $days->groupBy(fn (array $item) => self::activityKey($item['activity']))
+            ->filter(fn (Collection $items) => $items->contains(fn (array $item) => $item['record'] !== null))
+            ->keys();
+
+        return $days
+            ->map(fn (array $item) => [...$item, 'activity_attended' => $attendedActivities->contains(self::activityKey($item['activity']))])
             ->sortByDesc(fn (array $item) => $item['day']->starts_at)
             ->values();
     }
 
-    /** Days of the activity that have ended (0 for a cancelled one): each expected its participants. */
+    /** Each activity the student was expected at (its schedules together): its ended days for them, and how many they attended. */
+    private function studentActivities(User $user): Collection
+    {
+        return $this->studentDays($user)
+            ->groupBy(fn (array $item) => self::activityKey($item['activity']))
+            ->map(fn (Collection $items) => ['days' => $items->count(), 'attended' => $items->whereNotNull('record')->count()])
+            ->values();
+    }
+
+    /** An activity (all of its schedules): the schedule's activity, or the schedule itself when it has none. */
+    private static function activityKey(ActivitySchedule $schedule): string
+    {
+        return $schedule->activity_id ? (string) $schedule->activity_id : 'schedule-'.$schedule->id;
+    }
+
+    /** Days of the activity that have ended (0 for a cancelled one): each expected its students. */
     private function heldDays(?ActivitySchedule $activity): int
     {
         return $activity && $activity->status !== 'cancelled' ? $activity->endedDays()->count() : 0;
@@ -322,7 +338,7 @@ class AttendanceAnalyticsService
             && in_array($attendance->slot(), $activity->endedDaysFor($user)->map->slot()->all(), true);
     }
 
-    /** The activity has ended and was not cancelled: its participants were expected to attend. */
+    /** The activity has ended and was not cancelled: its students were expected to attend. */
     private function hasTakenPlace(?ActivitySchedule $activity): bool
     {
         return $activity !== null
@@ -333,7 +349,7 @@ class AttendanceAnalyticsService
     private function eligibleAttendances(Collection $attendances, ?int $programId = null): Collection
     {
         return $attendances->filter(fn (Attendance $attendance) => $attendance->user
-            && $attendance->user->hasRole('Participant')
+            && $attendance->user->hasRole('Student')
             && ($programId === null || (int) $attendance->user->program_id === $programId)
             && $attendance->activity
             && $attendance->activity->expects($attendance->user, $attendance->slot()));

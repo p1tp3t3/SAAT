@@ -1,10 +1,22 @@
 {{--
     Attendance Analytics (ReportGeneratorController): the rolling average analysis of each student over the activity
-    days in the period: those below the threshold, those whose participation is declining, then every student.
+    days in the period: each year level's, program's and each program's year levels', those below the threshold, those whose participation is declining,
+    then every student.
 --}}
 @extends('reports.layout')
 
 @section('title', $title)
+
+@push('styles')
+<style>
+    .chart .scale { position: relative; height: 9px; }
+    .chart .scale span { position: absolute; top: 0; width: 30px; margin-left: -15px; text-align: center; font-weight: normal; }
+    .chart .track { position: relative; height: 9px; background: #e6e6e6; }
+    .chart .bar { height: 9px; background: #444; }
+    .chart tr.part td { font-weight: bold; font-size: 11px; padding: 8px 0 3px; border-bottom: 0; }
+    .chart .limit { position: absolute; top: -3px; width: 0; height: 15px; border-left: 1px solid #000; }
+</style>
+@endpush
 
 @section('content')
 @include('reports.partials.meta')
@@ -17,6 +29,61 @@
         <td><div class="muted">Average Rolling Attendance</div><div class="value">{{ $totals['average'] }}</div></td>
     </tr>
 </table>
+
+{{-- each chart: its parts (By Program and Year Level: one per program, each under its name) --}}
+@foreach (['Year Level' => ['' => $byYearLevel], 'Program' => ['' => $byProgram], 'Program and Year Level' => $byProgramYear] as $group => $parts)
+    @if (collect($parts)->flatten(1)->isNotEmpty())
+        <h2>By {{ $group }}</h2>
+        {{-- a bar chart: each group's rolling average on a 0-100% scale, the line marks the threshold (a program's kept on one page) --}}
+        @foreach ($parts as $part => $list)
+        <table class="records chart {{ $part !== '' ? 'keep' : '' }}">
+            <thead>
+                @if ($part !== '')
+                    <tr class="part"><td colspan="6">{{ $part }}</td></tr>
+                @endif
+                <tr>
+                    <th style="width: 13%">{{ $group === 'Program' ? 'Program' : 'Year Level' }}</th>
+                    <th class="right" style="width: 8%">Students</th>
+                    <th class="right" style="width: 8%">Activities</th>
+                    <th style="width: 51%">
+                        <div class="scale">
+                            @foreach ([0, 25, 50, 75, 100] as $tick)
+                                <span style="left: {{ $tick }}%">{{ $tick }}%</span>
+                            @endforeach
+                        </div>
+                    </th>
+                    <th class="right" style="width: 9%">Rolling Avg</th>
+                    <th style="width: 11%">Trend</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($list as $row)
+                    <tr>
+                        <td>{{ $row['label'] }}</td>
+                        <td class="right">{{ $row['students'] }}</td>
+                        <td class="right">{{ $row['analyzed'] }}</td>
+                        <td>
+                            <div class="track">
+                                <div class="bar" style="width: {{ $row['bar'] }}%"></div>
+                                <div class="limit" style="left: {{ $threshold }}%"></div>
+                            </div>
+                        </td>
+                        <td class="right {{ $row['below'] ? 'flag' : '' }}">{{ $row['rolling'] }}</td>
+                        <td>{{ $row['trend'] }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+        @endforeach
+    @endif
+@endforeach
+@if ($byYearLevel->isNotEmpty() || $byProgram->isNotEmpty() || $byProgramYear->isNotEmpty())
+<p class="note">
+    By year level, by program, and by each program's year levels: each group's students together. For each of the group's last {{ $window }} activities in the period,
+    attended / expected over all of its days (all of its schedules together); those rates averaged. The bars show it on a 0-100% scale;
+    the line in each bar marks the {{ round($threshold) }}% threshold. Marked * below {{ round($threshold) }}%.
+</p>
+@endif
 
 <h2>Students Below the {{ round($threshold) }}% Threshold</h2>
 <table class="records">
@@ -118,7 +185,7 @@
     </tbody>
 </table>
 <p class="note">
-    Rolling Avg: the moving average of each student's last {{ $window }} activity days in the period (late counts as attended; a missed day counts as absent).
+    Rolling Avg: the moving average of each student's last {{ $window }} activities in the period, each one the share of its days they attended (all of its schedules together; late counts as attended).
     Trend compares the newer half of those days with the older half. Marked * below {{ round($threshold) }}%.
     This is an analysis of attendance already recorded, not a prediction.
 </p>

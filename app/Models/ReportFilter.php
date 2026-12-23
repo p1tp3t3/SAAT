@@ -7,8 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * A saved report filter (Generate Report): the type of report, its period (a date range, or a school year and
- * optionally one of its semesters) and optionally a program. Each one generates its report as a PDF
+ * A saved report filter (Generate Report): the type of report, its period (a date range, a school year, or a semester:
+ * school_year_id is only kept for a whole school year, a semester's is its own) and optionally a program. Each one generates its report as a PDF
  * (App\Http\Controllers\Modules\Shared\Report\ReportGeneratorController).
  */
 class ReportFilter extends Model
@@ -33,12 +33,6 @@ class ReportFilter extends Model
         return array_key_exists($this->type, self::ADMIN_TYPES);
     }
 
-    /** The role's name as shown ("Participant" is a student). */
-    public static function roleLabel(?string $role): ?string
-    {
-        return $role === null ? null : (Role::where('name', $role)->value('display_name') ?: $role);
-    }
-
     /** The types of report a user can make: [value => label]. */
     public static function typesFor(User $user): array
     {
@@ -51,13 +45,13 @@ class ReportFilter extends Model
     protected $fillable = ['user_id', 'name', 'type', 'period', 'date_from', 'date_to', 'school_year_id', 'semester_id', 'program_id', 'role', 'year_level'];
 
     /** The roles an administrator's report can be narrowed to. */
-    public const ROLES = ['Administrator', 'Activity Organizer', 'Program Head', 'Participant'];
+    public const ROLES = ['Administrator', 'Activity Organizer', 'Program Head', 'Student'];
 
     /** The roles that belong to a program (a student's program, the programs a program head heads): only they take one. */
-    public const PROGRAM_ROLES = ['Program Head', 'Participant'];
+    public const PROGRAM_ROLES = ['Program Head', 'Student'];
 
     /** The role that has a year level (students). */
-    public const YEAR_LEVEL_ROLE = 'Participant';
+    public const YEAR_LEVEL_ROLE = 'Student';
 
     protected $casts = [
         'date_from' => 'date',

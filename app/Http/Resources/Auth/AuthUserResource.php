@@ -28,10 +28,10 @@ class AuthUserResource extends Resource
             'is_admin' => $this->hasRole('Administrator'),
             'is_organizer' => $this->hasRole('Activity Organizer'),
             'is_program_head' => $this->hasRole('Program Head'),
-            'is_participant' => $this->hasRole('Participant'),
+            'is_student' => $this->hasRole('Student'),
             'program' => $this->program?->only(['id', 'program_name', 'abbreviation']),
             // a student's year level this semester ("2nd Year"), for the sidebar
-            'year_level_label' => $this->hasRole('Participant') ? Enrollment::yearLevelLabel($this->currentEnrollment?->year_level) : null,
+            'year_level_label' => $this->hasRole('Student') ? Enrollment::yearLevelLabel($this->currentEnrollment?->year_level) : null,
             // a program head's programs ("BSHM, BSTM"), for the sidebar
             'headed_programs' => $this->hasRole('Program Head') ? $this->headedPrograms()->orderBy('abbreviation')->pluck('abbreviation')->values() : [],
         ];

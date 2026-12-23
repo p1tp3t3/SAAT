@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Modules\Shared\Report;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Shared\Report\StoreReportFilterRequest;
 use App\Http\Resources\Modules\Shared\ProgramResource;
+use App\Http\Resources\Modules\Shared\Report\ReportExportResource;
 use App\Http\Resources\Modules\Shared\Report\ReportFilterResource;
 use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
@@ -14,10 +15,12 @@ use App\Models\Program;
 use App\Models\ReportFilter;
 use App\Models\User;
 use App\Services\AttendanceAnalysisService;
+use App\Services\ProgramAttendanceService;
 use App\Services\SystemReportService;
-use App\Support\PdfReport;
+use App\Support\ReportExports;
 use App\Support\TermFilter;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -70,44 +73,50 @@ class ReportGeneratorController extends Controller
         return $this->done(back(), 'Report filter deleted.');
     }
 
-    /** A saved filter's report, as a PDF (inline, for the Report tab; ?download=1 saves it). */
-    public function pdf(Request $request, ReportFilter $filter, AttendanceAnalysisService $analyses, SystemReportService $system)
+    /** A saved filter's report: made in the queue (GenerateReportJob calls build); the page follows its progress (reports.exports.show). */
+    public function generate(Request $request, ReportFilter $filter): JsonResponse
     {
         $user = $request->user();
         // their own filter, of a type they can still make
         abort_unless($filter->user_id === $user->id && array_key_exists($filter->type, ReportFilter::typesFor($user)), 403);
+        // a program head no longer heading the program
+        abort_if($filter->program_id && ! $this->programs($user)->contains('id', $filter->program_id), 403);
 
-        // a PDF of a few thousand rows needs more than PHP's usual 128 MB
-        ini_set('memory_limit', '1024M');
-        set_time_limit(300);
+        $export = ReportExports::start($user, 'filter', ['filter' => $filter->id], $filter->name ?: $filter->typeLabel());
 
+        return response()->json(['export' => ReportExportResource::one(ReportExports::get($export['id']))], 202);
+    }
+
+    /**
+     * The queries of a saved filter's report (GenerateReportJob): [view, data, file name]. progress(percent): how far it is.
+     *
+     * @return array{0: string, 1: array, 2: string}
+     */
+    public function build(User $user, ReportFilter $filter, ?callable $progress = null): array
+    {
+        $progress ??= fn (int $percent) => null;
         $filter->load(['program', 'schoolYear', 'semester.schoolYear']);
         [$from, $to, $periodLabel] = $filter->period();
         $programId = $filter->program_id;
-        // a program head no longer heading the program
-        abort_if($programId && ! $this->programs($user)->contains('id', $programId), 403);
+        $progress(20);
 
         // an administrator's: the system (every account, the whole log)
         if (array_key_exists($filter->type, ReportFilter::ADMIN_TYPES)) {
+            $system = app(SystemReportService::class);
             $common = [
                 'title' => $filter->typeLabel(),
                 'period' => $periodLabel,
                 'scope' => $filter->type === 'users' ? 'Every account' : 'The whole system',
-                'role' => ReportFilter::roleLabel($filter->role) ?? 'All roles',
+                'role' => $filter->role ?? 'All roles',
                 // program heads and students: their program
                 'program' => $filter->program?->abbreviation,
                 'yearLevel' => $filter->year_level ? (Enrollment::YEAR_LEVELS[$filter->year_level] ?? null) : null,
-                'generatedAt' => now(),
-                'generatedBy' => $user->name,
             ];
             [$view, $data] = $filter->type === 'users'
                 ? ['reports.users', $system->users($from, $to, $filter->role, $programId, $filter->year_level)]
                 : ['reports.logs', $system->logs($from, $to, $filter->role, $programId, $filter->year_level)];
 
-            $pdf = PdfReport::make($view, [...$common, ...$data]);
-            $name = ($filter->type === 'logs' ? 'activity_logs' : $filter->type).'_report_'.now()->format('Y-m-d_H-i-s').'.pdf';
-
-            return $request->boolean('download') ? $pdf->download($name) : $pdf->stream($name);
+            return [$view, [...$common, ...$data], ($filter->type === 'logs' ? 'activity_logs' : $filter->type).'_report'];
         }
 
         $common = [
@@ -117,10 +126,10 @@ class ReportGeneratorController extends Controller
                 ? 'Activities open to '.$this->programs($user)->pluck('abbreviation')->implode(', ')
                 : 'Activities organized by '.$user->name,
             'program' => $filter->program?->abbreviation,
-            'generatedAt' => now(),
-            'generatedBy' => $user->name,
         ];
+        $progress(30);
 
+        $analyses = app(AttendanceAnalysisService::class);
         [$view, $data] = match ($filter->type) {
             'attendance' => ['reports.attendance', $this->attendanceData($user, $from, $to, $programId)],
             'activities' => ['reports.activities', $this->activitiesData($user, $from, $to, $programId)],
@@ -129,10 +138,7 @@ class ReportGeneratorController extends Controller
         };
 
         // every report is on upright (portrait) A4 pages
-        $pdf = PdfReport::make($view, [...$common, ...$data]);
-        $name = $filter->type.'_report_'.now()->format('Y-m-d_H-i-s').'.pdf';
-
-        return $request->boolean('download') ? $pdf->download($name) : $pdf->stream($name);
+        return [$view, [...$common, ...$data], $filter->type.'_report'];
     }
 
     /** Attendance records: each check-in in the period, at the activities in scope. */
@@ -140,10 +146,10 @@ class ReportGeneratorController extends Controller
     {
         $attendances = Attendance::query()
             ->with(['activity.activityDays', 'activity.organizer', 'user.program', Attendance::KIOSK])
-            ->whereIn('activity_schedule_id', $this->activities($user)->pluck('id'))
-            ->whereBetween('check_in_time', [$from, $to])
+            ->forActivity($this->activities($user)->pluck('id'))
+            ->timedInBetween($from, $to)
             ->whereHas('user', fn ($query) => $this->students($query, $user, $programId))
-            ->orderBy('check_in_time')
+            ->latestTimeIn('asc')
             // grouped by activity in the report (each in the order of its first check-in)
             ->get();
         $attended = $attendances->whereIn('status', Attendance::ATTENDED)->count();
@@ -288,9 +294,29 @@ class ReportGeneratorController extends Controller
             ->values();
 
         $average = $rows->whereNotNull('rolling_value')->avg('rolling_value');
+        // each year level's and each program's rolling average, as a group (as on the Analytics page; newest activities first)
+        // (those with no activity analysed in the period are left out)
+        $groupRows = fn (Collection $groups) => $groups->filter(fn (array $group) => $group['activities_analyzed'] > 0)->values()->map(fn (array $group) => [
+            'label' => $group['label'],
+            'students' => $group['students'],
+            'analyzed' => $group['activities_analyzed'],
+            'rolling' => $percent($group['rolling_attendance']),
+            // the bar's length (0-100)
+            'bar' => min(100, max(0, (float) $group['rolling_attendance'])),
+            'trend' => ucfirst($group['trend'] ?? 'stable'),
+            'below' => (bool) $group['below_threshold'],
+        ]);
+        $groups = app(ProgramAttendanceService::class);
+        $newest = $activities->reverse()->values();
 
         return [
             'rows' => $rows,
+            'byYearLevel' => $groupRows($groups->yearLevelRollingAverages($students, $newest)),
+            // (a report of one program: its own row only, so none)
+            'byProgram' => $programId ? collect() : $groupRows($groups->programRollingAverages($students, $newest)),
+            // each program's year levels (a report of one program: the same as By Year Level, so none)
+            'byProgramYear' => $programId ? collect() : $students->groupBy(fn (User $student) => $student->program?->abbreviation ?? 'No program')->sortKeys()
+                ->map(fn (Collection $program) => $groupRows($groups->yearLevelRollingAverages($program, $newest)))->filter->isNotEmpty(),
             'below' => $rows->where('below', true)->sortBy('rolling_value')->values(),
             'declining' => $rows->where('declining', true)->where('below', false)->values(),
             'window' => max(1, (int) config('attendance_analysis.rolling_window', 5)),
@@ -343,7 +369,7 @@ class ReportGeneratorController extends Controller
             ->keyBy(fn (ActivityDay $day) => $day->slot()));
 
         return Attendance::query()
-            ->whereIn('activity_schedule_id', $activities->pluck('id'))
+            ->forActivity($activities->pluck('id'))
             ->whereIn('user_id', $students->pluck('id'))
             ->get()
             ->filter(function (Attendance $record) use ($byId, $held, $students) {
@@ -357,7 +383,7 @@ class ReportGeneratorController extends Controller
     /** The students in scope (a program head: their programs'), narrowed to a program. */
     private function students(Builder $query, User $user, ?int $programId): Builder
     {
-        return $query->withRole('Participant')
+        return $query->withRole('Student')
             ->when(! $user->hasRole('Activity Organizer'), fn ($students) => $students->inPrograms($user->headedProgramIds()))
             ->when($programId, fn ($students) => $students->inProgram($programId));
     }

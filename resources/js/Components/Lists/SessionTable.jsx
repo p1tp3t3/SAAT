@@ -1,7 +1,7 @@
 import RowActions from '@/Components/Buttons/RowActions';
 import DataTable, { StackedCell, idNumberColumn } from '@/Components/Lists/DataTable';
 
-/** Participants' signed-in devices (session management). onSignOut(row) signs a participant out everywhere. */
+/** Students' signed-in devices (session management). onSignOut(row) signs a student out everywhere. */
 export default function SessionTable({ list, onSignOut }) {
     return (
         <DataTable

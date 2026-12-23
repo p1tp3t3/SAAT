@@ -42,7 +42,7 @@ class UserResource extends Resource
             'deletable' => isset($this->attendances_count) ? ! $this->resource->hasLinkedRecords() : null,
             'program_id' => $this->program_id,
             'program' => ProgramResource::one($this->program),
-            // a participant's year level in the current semester
+            // a student's year level in the current semester
             'year_level' => $enrollmentLoaded ? $this->currentEnrollment?->year_level : null,
             'year_level_label' => $enrollmentLoaded ? Enrollment::yearLevelLabel($this->currentEnrollment?->year_level) : null,
             // programs a Program Head holds (empty for everyone else)

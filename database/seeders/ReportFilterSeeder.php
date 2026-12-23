@@ -29,7 +29,7 @@ class ReportFilterSeeder extends Seeder
             return;
         }
 
-        $term = ['period' => 'term', 'school_year_id' => $year->id, 'semester_id' => $semester?->id];
+        $term = ['period' => 'term', 'school_year_id' => $semester ? null : $year->id, 'semester_id' => $semester?->id];
         $wholeYear = ['period' => 'term', 'school_year_id' => $year->id, 'semester_id' => null];
         $lastMonth = ['period' => 'dates', 'date_from' => now()->subDays(30)->toDateString(), 'date_to' => now()->toDateString()];
         $program = fn (string $abbreviation) => Program::where('abbreviation', $abbreviation)->value('id');
@@ -37,10 +37,10 @@ class ReportFilterSeeder extends Seeder
         $filters = [
             'admin@campustrack.test' => [
                 ['All accounts - this semester', 'users', $term],
-                ['BSIT 1st year students', 'users', [...$wholeYear, 'role' => 'Participant', 'program_id' => $program('BSIT'), 'year_level' => 1]],
+                ['BSIT 1st year students', 'users', [...$wholeYear, 'role' => 'Student', 'program_id' => $program('BSIT'), 'year_level' => 1]],
                 ['Program heads', 'users', [...$wholeYear, 'role' => 'Program Head']],
                 ['Activity logs - last 30 days', 'logs', $lastMonth],
-                ['Students\' activity logs - this semester', 'logs', [...$term, 'role' => 'Participant']],
+                ['Students\' activity logs - this semester', 'logs', [...$term, 'role' => 'Student']],
             ],
             'organizer@campustrack.test' => [
                 ['Attendance - this semester', 'attendance', $term],

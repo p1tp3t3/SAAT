@@ -16,7 +16,7 @@ const LiveLocationMap = lazy(() => import('@/Components/Others/GeofenceMap').the
 const toneColor = { ok: 'success', warning: 'warning', error: 'error' };
 
 /**
- * "Check In" on the participant activity page: live map (you + the activity area) when the activity has a geofence,
+ * "Check In" on the student activity page: live map (you + the activity area) when the activity has a geofence,
  * and the distance. open: check-in is still possible (else the card says it is closed); onRetry: the Try Again
  * button after a QR check-in (without one, the card points to the Scanner), with the progress in `status`.
  * live: { me, distance, accuracy, text, tone, error }; onRefresh re-reads the location.
@@ -81,7 +81,7 @@ export default function LocationCheckCard({ activity, geofenceEnabled, live, rad
                         {status || (
                             <>
                                 Scan the QR code shown at the venue on the{' '}
-                                <MuiLink component={Link} href={route('participant.scanner')}>
+                                <MuiLink component={Link} href={route('student.scanner')}>
                                     Scanner
                                 </MuiLink>
                                 , then take your attendance photo.

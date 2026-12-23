@@ -100,8 +100,8 @@ export default function Users({ totals, byRole, byProgram, newAccounts, accounts
                     {
                         key: 'role',
                         label: 'Role',
-                        sortValue: (user) => user.roles[0]?.display_name ?? '',
-                        render: (user) => user.roles.map((role) => role.display_name).join(', ') || '—',
+                        sortValue: (user) => user.roles[0]?.name ?? '',
+                        render: (user) => user.roles.map((role) => role.name).join(', ') || '—',
                     },
                     {
                         key: 'program',

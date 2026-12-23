@@ -45,7 +45,7 @@ class ActivityLogSeeder extends Seeder
             [1, 'users', 'admin.users.assign-role', 'Changed the role of :student'],
             [1, 'users', 'admin.users.reset-password', 'Reset the password of :student'],
             [1, 'profile', 'admin.account.password', 'Changed their password'],
-            [1, 'programs', 'admin.programs.update', 'Updated program :program'],
+            [1, 'programs', 'programs.update', 'Updated program :program'],
             [1, 'settings', 'admin.backups.store', 'Made a backup'],
             [1, 'settings', 'admin.settings.clear-cache', 'Cleared the cache'],
             [1, 'imports', 'admin.users.import', 'Uploaded a user import file'],
@@ -53,22 +53,22 @@ class ActivityLogSeeder extends Seeder
         'Activity Organizer' => [
             [5, 'auth', 'login', 'Signed in'],
             [2, 'auth', 'logout', 'Signed out'],
-            [2, 'activities', 'admin.activities.store', 'Created activity :activity'],
-            [3, 'activities', 'admin.activities.update', 'Updated activity :activity'],
-            [1, 'activities', 'admin.activities.activate', 'Activated activity :activity'],
-            [1, 'activities', 'admin.activities.complete', 'Completed activity :activity'],
-            [1, 'kiosks', 'admin.kiosks.store', 'Added a kiosk'],
-            [2, 'attendance', 'admin.attendance-requests.approve', 'Approved the attendance request of :student (Time In) at :activity'],
-            [1, 'attendance', 'admin.attendance-requests.reject', 'Rejected the attendance request of :student (Time In) at :activity'],
+            [2, 'activities', 'activities.store', 'Created activity :activity'],
+            [3, 'activities', 'activities.update', 'Updated activity :activity'],
+            [1, 'activities', 'activities.activate', 'Activated activity :activity'],
+            [1, 'activities', 'activities.complete', 'Completed activity :activity'],
+            [1, 'kiosks', 'kiosks.store', 'Added a kiosk'],
+            [2, 'attendance', 'attendance-requests.approve', 'Approved the attendance request of :student (Time In) at :activity'],
+            [1, 'attendance', 'attendance-requests.reject', 'Rejected the attendance request of :student (Time In) at :activity'],
         ],
         'Program Head' => [
             [5, 'auth', 'login', 'Signed in'],
             [2, 'auth', 'logout', 'Signed out'],
-            [1, 'activities', 'admin.activities.store', 'Created activity :activity'],
-            [2, 'activities', 'admin.activities.update', 'Updated activity :activity'],
+            [1, 'activities', 'activities.store', 'Created activity :activity'],
+            [2, 'activities', 'activities.update', 'Updated activity :activity'],
             [1, 'profile', 'profile.photo.update', 'Changed their profile picture'],
         ],
-        'Participant' => [
+        'Student' => [
             [6, 'auth', 'login', 'Signed in'],
             [2, 'auth', 'logout', 'Signed out'],
             [3, 'auth', 'login.failed', 'Failed sign-in for :email'],
@@ -81,7 +81,7 @@ class ActivityLogSeeder extends Seeder
     ];
 
     /** How often each role appears. */
-    private const ROLE_WEIGHTS = ['Administrator' => 3, 'Activity Organizer' => 3, 'Program Head' => 2, 'Participant' => 5];
+    private const ROLE_WEIGHTS = ['Administrator' => 3, 'Activity Organizer' => 3, 'Program Head' => 2, 'Student' => 5];
 
     private const AGENTS = [
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
@@ -109,7 +109,7 @@ class ActivityLogSeeder extends Seeder
 
         $activities = Activity::query()->orderBy('id')->pluck('title')->all();
         $programs = Program::query()->orderBy('abbreviation')->pluck('abbreviation')->all();
-        $students = User::query()->withRole('Participant')->with('profile')->orderBy('id')->limit(50)->get();
+        $students = User::query()->withRole('Student')->with('profile')->orderBy('id')->limit(50)->get();
 
         mt_srand(self::SEED);
         $now = Carbon::now();
@@ -164,8 +164,8 @@ class ActivityLogSeeder extends Seeder
     {
         $rows = [];
 
-        User::query()->withRole('Participant')->orderBy('id')
-            ->with(['attendances' => fn ($query) => $query->with('activity')->latest('check_in_time')])
+        User::query()->withRole('Student')->orderBy('id')
+            ->with(['attendances' => fn ($query) => $query->with('activity')->latestTimeIn()])
             ->chunk(200, function ($students) use (&$rows, $now) {
                 foreach ($students as $student) {
                     $agent = self::AGENTS[mt_rand(0, count(self::AGENTS) - 1)];

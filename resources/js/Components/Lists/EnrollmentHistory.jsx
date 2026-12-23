@@ -1,23 +1,23 @@
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
-import RowActions from '@/Components/Buttons/RowActions';
 import SelectInput from '@/Components/Inputs/SelectInput';
 import DataTable from '@/Components/Lists/DataTable';
-import { useConfirm } from '@/Providers/ConfirmProvider';
 import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
 import Icon from '@/Components/Others/Icon';
 import StatusChip from '@/Components/Others/StatusChip';
 import { programOptions, ucfirst } from '@/utils/format';
-import { router, useForm } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 import Button from '@mui/material/Button';
+import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
+import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import { checkForm, required } from '@/utils/validation';
 
 const statusOptions = ['enrolled', 'dropped', 'graduated'].map((status) => ({ value: status, label: ucfirst(status) }));
 const statusTone = { enrolled: 'success', dropped: 'error', graduated: 'primary' };
 
-/** Add or change a student's enrollment for one semester (program, year level, status). */
-function EnrollmentModal({ open, onClose, user, enrollment, semesters, programs, yearLevels }) {
+/** Add a student's enrollment for a semester they have none in yet (program, year level, status). Enrollments are not edited or removed. */
+function EnrollmentModal({ open, onClose, user, semesters, programs, yearLevels }) {
     const form = useForm({ semester_id: '', program_id: '', year_level: '', status: 'enrolled' });
 
     useEffect(() => {
@@ -26,13 +26,14 @@ function EnrollmentModal({ open, onClose, user, enrollment, semesters, programs,
         }
         form.clearErrors();
         form.setData({
-            semester_id: enrollment?.semester_id ?? semesters.find((semester) => semester.is_current)?.value ?? '',
-            program_id: enrollment?.program_id ?? user.program_id ?? '',
-            year_level: enrollment?.year_level ?? '',
-            status: enrollment?.status ?? 'enrolled',
+            // always the current semester (shown, not chosen)
+            semester_id: semesters[0]?.value ?? '',
+            program_id: user.program_id ?? '',
+            year_level: '',
+            status: 'enrolled',
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open, enrollment]);
+    }, [open]);
 
     const submit = (event) => {
         event.preventDefault();
@@ -44,21 +45,19 @@ function EnrollmentModal({ open, onClose, user, enrollment, semesters, programs,
 
     return (
         <DialogShell show={open} onClose={onClose} maxWidth="sm" labelledBy="enrollmentTitle">
-            <ModalHeader id="enrollmentTitle" title={enrollment ? 'Edit Enrollment' : 'Add Enrollment'} onClose={onClose} />
+            <ModalHeader id="enrollmentTitle" title="Add Enrollment" onClose={onClose} />
             <ModalForm onSubmit={submit} noValidate busy={form.processing}>
                 <ModalBody>
                     <Stack spacing={2.5}>
-                        <SelectInput
-                            id="enrollmentSemester"
-                            label="Semester"
-                            required
-                            disabled={Boolean(enrollment)}
-                            value={form.data.semester_id}
-                            onChange={(event) => form.setData('semester_id', event.target.value)}
-                            options={semesters}
-                            error={form.errors.semester_id}
-                            helperText="Enrolling in the current semester (the one covering today) also changes the student's current program."
-                        />
+                        <Box>
+                            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                                Semester
+                            </Typography>
+                            <Typography sx={{ fontWeight: 600 }}>{semesters[0]?.label ?? 'No current semester'}</Typography>
+                            <Typography variant="caption" sx={{ color: form.errors.semester_id ? 'error.main' : 'text.secondary', display: 'block', mt: 0.5 }}>
+                                {form.errors.semester_id ?? 'Adding one again (a student who shifts) keeps the old one in the history; the newest is their program now.'}
+                            </Typography>
+                        </Box>
                         <SelectInput
                             id="enrollmentProgram"
                             label="Program"
@@ -71,6 +70,7 @@ function EnrollmentModal({ open, onClose, user, enrollment, semesters, programs,
                         <SelectInput
                             id="enrollmentYearLevel"
                             label="Year Level"
+                            placeholder="Select year level"
                             required
                             value={form.data.year_level}
                             onChange={(event) => form.setData('year_level', event.target.value)}
@@ -102,27 +102,23 @@ function EnrollmentModal({ open, onClose, user, enrollment, semesters, programs,
  * A student's enrollment per semester, newest first: the program and year level they had in each semester.
  */
 export default function EnrollmentHistory({ user, list, semesters, programs, yearLevels }) {
-    const [editing, setEditing] = useState(null); // null = closed, {} = new, enrollment = edit
-    const confirm = useConfirm();
-
-    const remove = async (enrollment) => {
-        const ok = await confirm({
-            title: 'Remove this enrollment?',
-            message: `${enrollment.semester} (${enrollment.program}${enrollment.year_level_label ? `, ${enrollment.year_level_label}` : ''}) will be removed from the history.`,
-            confirmLabel: 'Remove',
-            tone: 'danger',
-        });
-        if (ok) {
-            router.delete(route('admin.users.enrollments.destroy', [user.id, enrollment.id]), { preserveScroll: true });
-        }
-    };
+    const [adding, setAdding] = useState(false);
+    // only the current semester (also again: a student who shifts gets a newer one there)
+    const free = semesters.filter((semester) => semester.is_current);
 
     return (
         <>
             <DataTable
                 title="Enrollment History"
                 action={
-                    <Button variant="contained" size="small" startIcon={<Icon name="plus" className="h-4 w-4" />} onClick={() => setEditing({})} disabled={!semesters.length}>
+                    <Button
+                        variant="contained"
+                        size="small"
+                        startIcon={<Icon name="plus" className="h-4 w-4" />}
+                        onClick={() => setAdding(true)}
+                        disabled={!free.length}
+                        title={free.length ? undefined : 'There is no current semester'}
+                    >
                         Add Enrollment
                     </Button>
                 }
@@ -131,18 +127,6 @@ export default function EnrollmentHistory({ user, list, semesters, programs, yea
                     { key: 'program', label: 'Program' },
                     { key: 'year_level_label', label: 'Year Level', render: (row) => row.year_level_label ?? 'Not set' },
                     { key: 'status', label: 'Status', render: (row) => <StatusChip label={ucfirst(row.status)} tone={statusTone[row.status]} /> },
-                    {
-                        key: 'actions',
-                        label: 'Actions',
-                        render: (row) => (
-                            <RowActions
-                                actions={[
-                                    { label: 'Edit', icon: 'pencil', onClick: () => setEditing(row) },
-                                    { label: 'Remove', icon: 'trash', danger: true, onClick: () => remove(row) },
-                                ]}
-                            />
-                        ),
-                    },
                 ]}
                 rows={list}
                 searchable={false}
@@ -150,15 +134,7 @@ export default function EnrollmentHistory({ user, list, semesters, programs, yea
                 empty="No enrollments yet."
                 sx={{ mb: 4 }}
             />
-            <EnrollmentModal
-                open={editing !== null}
-                onClose={() => setEditing(null)}
-                user={user}
-                enrollment={editing?.id ? editing : null}
-                semesters={semesters}
-                programs={programs}
-                yearLevels={yearLevels}
-            />
+            <EnrollmentModal open={adding} onClose={() => setAdding(false)} user={user} semesters={free} programs={programs} yearLevels={yearLevels} />
         </>
     );
 }

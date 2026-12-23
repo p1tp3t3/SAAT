@@ -10,7 +10,7 @@ import ListItemText from '@mui/material/ListItemText';
 import Typography from '@mui/material/Typography';
 
 /**
- * Participants flagged by the rolling average analysis (from a dashboard's stat card), lowest rolling average first.
+ * Students flagged by the rolling average analysis (from a dashboard's stat card), lowest rolling average first.
  * studentHref(analysis): the page of one student's analytics.
  */
 export default function BelowThresholdModal({ open, onClose, analyses = [], studentHref, title = 'Below the Attendance Threshold' }) {
@@ -31,7 +31,7 @@ export default function BelowThresholdModal({ open, onClose, analyses = [], stud
                         {below.map((analysis, index) => (
                             <ListItemButton key={analysis.user_id} component={Link} href={studentHref(analysis)} divider={index < below.length - 1} sx={{ gap: 2 }}>
                                 <ListItemText
-                                    primary={analysis.participant_name}
+                                    primary={analysis.student_name}
                                     secondary={
                                         <>
                                             {analysis.program ? `${analysis.program} · ` : ''}

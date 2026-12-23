@@ -3,7 +3,6 @@
 use App\Http\Middleware\BlockDuringMaintenance;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureAccountIsSetUp;
-use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\LogUserActivity;
 use App\Http\Middleware\RememberReportFilter;
@@ -43,7 +42,6 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->alias([
-            'role' => EnsureUserHasRole::class,
             // the report pages' shared filter, remembered between them
             'report.filter' => RememberReportFilter::class,
             'maintenance' => BlockDuringMaintenance::class,

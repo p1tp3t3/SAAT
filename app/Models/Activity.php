@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * An activity that can be held again and again. Each time it is held is a schedule (App\Models\ActivitySchedule), with its own days,
- * participants, place and attendance:
+ * students, place and attendance:
  *
  *   ACT-2025-0915-01 Founders Day
  *     2025-10-01-01   Day 1, Day 2

@@ -64,7 +64,7 @@ class Program extends Model
     }
 
     /**
-     * Days of activities limited to this program, when the days have their own participants (activity_day_program).
+     * Days of activities limited to this program, when the days have their own students (activity_day_program).
      */
     public function activitySchedules(): BelongsToMany
     {

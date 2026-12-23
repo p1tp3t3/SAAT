@@ -12,7 +12,7 @@ import { alpha } from '@mui/material/styles';
 const meters = (value, prefix = '') => (value !== undefined && Number.isFinite(Number(value)) ? `${prefix}${Math.round(Number(value))} meters` : '—');
 
 /**
- * "TIME IN / TIME OUT SUCCESSFUL" after a participant marks attendance: its times, distance and accuracy (not their profile).
+ * "TIME IN / TIME OUT SUCCESSFUL" after a student marks attendance: its times, distance and accuracy (not their profile).
  * result: the scan response, or null.
  */
 export default function AttendanceResultDialog({ result, doneHref }) {

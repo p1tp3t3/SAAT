@@ -16,14 +16,12 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
- * The kiosks of the organizers of the test activities (ActivitySeeder): two for each organizer, used at all of their activities, the one
+ * The kiosks of the organizers of the test activities (ActivitySeeder): two for each organizer (not the administrator: administrators
+ * have no kiosks, they only view and disconnect them), used at all of their activities, the one
  * each check-in was taken at, and the attendance requests sent at them by ID number at the latest completed activities: approved (they are
  * attendance), rejected with a reason, and waiting for an organizer. Runs after StudentAttendanceSeeder, whose check-ins and sample photos it uses.
  *
  *   php artisan db:seed --class=KioskSeeder
- *
- * The administrator's kiosks (of their test activities) are also open to the activity organizers in Kiosk Management, to check the
- * attendance taken at them (Kiosk::scopeOpenTo).
  *
  * Each kiosk has its own pin color (Kiosk::newColor) and the place it last stood at. An organizer who already has kiosks keeps them:
  * only a place that is missing is added.
@@ -57,7 +55,8 @@ class KioskSeeder extends Seeder
         }
 
         DB::transaction(function () use ($activities) {
-            $activities->groupBy('organizer_id')->each(function (Collection $own, int $organizerId) {
+            $admins = User::withRole('Administrator')->pluck('id');
+            $activities->groupBy('organizer_id')->reject(fn (Collection $own, int $organizerId) => $admins->contains($organizerId))->each(function (Collection $own, int $organizerId) {
                 if (! Kiosk::where('organizer_id', $organizerId)->exists()) {
                     $this->addKiosks($organizerId, $own);
                 }
@@ -66,7 +65,7 @@ class KioskSeeder extends Seeder
             });
 
             // (once)
-            if (AttendanceRequest::whereIn('activity_schedule_id', $activities->pluck('id'))->doesntExist()) {
+            if (AttendanceRequest::forActivity($activities->pluck('id'))->doesntExist()) {
                 $students = User::where('email', 'like', 'student%@campustrack.test')->with(['program', 'latestEnrollment', 'enrollments'])->orderBy('email')->get();
                 $activities->filter(fn (ActivitySchedule $activity) => $activity->status === 'completed' && ! $activity->isArchived() && $activity->attendances()->exists())
                     ->take(self::ACTIVITIES)
@@ -83,7 +82,7 @@ class KioskSeeder extends Seeder
         foreach (range(0, self::KIOSKS - 1) as $index) {
             $kiosk = Kiosk::forceCreate(['organizer_id' => $organizerId, 'created_at' => $activities->min('created_at')]);
 
-            Attendance::whereIn('activity_schedule_id', $activities->pluck('id'))->whereRaw('id % 4 in ('.($index === 0 ? '0, 1' : '2').')')->update(['kiosk_id' => $kiosk->id]);
+            Attendance::forActivity($activities->pluck('id'))->whereRaw('id % 4 in ('.($index === 0 ? '0, 1' : '2').')')->update(['kiosk_id' => $kiosk->id]);
         }
     }
 
@@ -127,7 +126,11 @@ class KioskSeeder extends Seeder
             return;
         }
         $kiosks = $activity->kiosks()->pluck('kiosks.id');
-        $records = $activity->attendances()->whereDate('attendance_date', $day->dateString())->where('session', $day->session)->whereIn('user_id', $students->pluck('id'))->orderBy('id')->get();
+        // (an administrator's activity has no kiosks: no requests)
+        if ($kiosks->isEmpty()) {
+            return;
+        }
+        $records = $day->attendances()->whereIn('user_id', $students->pluck('id'))->orderBy('id')->get();
 
         // approved: some of the day's check-ins were made by ID number (no location, unlike a scan)
         $records->whereNotNull('kiosk_id')->take(self::REQUESTS['approved'])->each(function (Attendance $attendance) use ($activity, $day) {
@@ -167,11 +170,9 @@ class KioskSeeder extends Seeder
 
         (new AttendanceRequest)->forceFill([
             'client_id' => (string) Str::uuid(),
-            'activity_schedule_id' => $activity->id,
+            'activity_day_id' => $day->id,
             'user_id' => $userId,
             'kiosk_id' => $kioskId,
-            'attendance_date' => $day->dateString(),
-            'session' => $day->session,
             'mode' => 'time-in',
             'submitted_at' => $at,
             'face_photo' => (string) $photo,

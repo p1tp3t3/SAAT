@@ -44,7 +44,6 @@ class ProgramController extends Controller
         return Inertia::render('Admin/Programs/Index', [
             'programs' => ProgramListResource::many($programs),
             'view' => $view,
-            'archivedCount' => Program::archived()->count(),
             'canManage' => Gate::allows('viewAdmin'),
         ]);
     }
@@ -52,7 +51,7 @@ class ProgramController extends Controller
     /** A program: its details, program head, students (by year level in the current semester) and activities. */
     public function show(Program $program, ProgramAttendanceService $attendance): Response
     {
-        $students = User::query()->withRole('Participant')->inProgram($program->id)->with('currentEnrollment')->orderByName()->get();
+        $students = User::query()->withRole('Student')->inProgram($program->id)->with('currentEnrollment')->orderByName()->get();
         // its program head (one per program; a program head can handle several programs)
         $head = User::query()->whereHas('headedPrograms', fn ($programs) => $programs->whereKey($program->id))->first();
         $activities = ActivitySchedule::query()->notArchived()->forPrograms([$program->id])->orderByStart('desc')->get();
@@ -69,11 +68,6 @@ class ProgramController extends Controller
 
         return Inertia::render('Admin/Programs/Show', [
             'program' => ProgramDetailResource::one($program),
-            'stats' => [
-                'students' => $students->count(),
-                'activities' => ActivitySchedule::countActivities($activities),
-                'schedules' => $activities->count(),
-            ],
             'yearLevels' => [
                 ...collect(Enrollment::YEAR_LEVELS)->map(fn (string $label, int $level) => ['level' => $level, 'label' => $label, 'count' => $byYear->get($level, 0)])->values(),
                 ['level' => null, 'label' => 'Not enrolled this semester', 'count' => $byYear->get(0, 0)],
@@ -95,7 +89,7 @@ class ProgramController extends Controller
     {
         $program = Program::create($request->validated());
 
-        return $this->done(redirect()->route('admin.programs.index'), 'Program created successfully.', ['program' => ProgramResource::one($program)], 201);
+        return $this->done(redirect()->route('programs.index'), 'Program created successfully.', ['program' => ProgramResource::one($program)], 201);
     }
 
     public function edit(Program $program): Response
@@ -107,7 +101,7 @@ class ProgramController extends Controller
     {
         $program->update($request->validated());
 
-        return $this->done(redirect()->route('admin.programs.index'), 'Program updated successfully.', ['program' => ProgramResource::one($program->fresh())]);
+        return $this->done(redirect()->route('programs.index'), 'Program updated successfully.', ['program' => ProgramResource::one($program->fresh())]);
     }
 
     /** Deleted when nothing uses it; otherwise archived, so the users, enrollments and activities keep it. */
@@ -118,7 +112,7 @@ class ProgramController extends Controller
             $program->update(['archived_at' => $program->archived_at ?? now()]);
 
             return $this->done(
-                redirect()->route('admin.programs.index'),
+                redirect()->route('programs.index'),
                 "Program archived: {$records} linked ".($records === 1 ? 'record uses' : 'records use').' it, so it is kept for them and no longer offered for new accounts or activities.',
                 ['archived' => true],
             );
@@ -126,7 +120,7 @@ class ProgramController extends Controller
 
         $program->delete();
 
-        return $this->done(redirect()->route('admin.programs.index'), 'Program deleted successfully.', ['archived' => false]);
+        return $this->done(redirect()->route('programs.index'), 'Program deleted successfully.', ['archived' => false]);
     }
 
     /** Offers an archived program again for new accounts and activities. */

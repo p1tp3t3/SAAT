@@ -1,7 +1,7 @@
 import { confirmCreate, confirmUpdate, useConfirm } from '@/Providers/ConfirmProvider';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import ResetPasswordButton from '@/Components/Buttons/ResetPasswordButton';
-import UserFields, { fullName, nameData, userRules } from '@/Components/Forms/UserFields';
+import UserFields, { editData, fullName, nameData, userRules } from '@/Components/Forms/UserFields';
 import ConfirmDialog from '@/Components/Modals/ConfirmDialog';
 import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
 import { router, useForm } from '@inertiajs/react';
@@ -16,7 +16,10 @@ import { checkForm } from '@/utils/validation';
  */
 export function UserFormModal({ show, onClose, user = null, roles, programs = [], showProgram = true }) {
     const isEdit = !!user;
-    const form = useForm({ ...nameData(null), email: '', password: '', role: '', program_id: '', program_ids: [], year_level: '', color: '' });
+    const form = useForm({ id_number: '', ...nameData(null), email: '', role: '', program_id: '', program_ids: [], year_level: '', color: '' });
+
+    // editing: Update is only possible once something that is sent was changed
+    const [loaded, setLoaded] = useState(null);
 
     useEffect(() => {
         if (!show) {
@@ -24,18 +27,22 @@ export function UserFormModal({ show, onClose, user = null, roles, programs = []
         }
 
         form.clearErrors();
-        form.setData({
+        const values = {
+            id_number: user?.id_number ?? '',
             ...nameData(user),
             email: user?.email ?? '',
-            password: '',
             role: user?.roles?.[0]?.name ?? '',
             program_id: user?.program_id ?? '',
             program_ids: user?.program_ids ?? [],
             year_level: user?.year_level ?? '',
             color: user?.color ?? '',
-        });
+        };
+        form.setData(values);
+        setLoaded(values);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [show, user]);
+
+    const changed = !isEdit || (loaded && JSON.stringify(editData(form.data)) !== JSON.stringify(editData(loaded)));
 
     const confirm = useConfirm();
 
@@ -52,9 +59,9 @@ export function UserFormModal({ show, onClose, user = null, roles, programs = []
         const options = { preserveScroll: true, onSuccess: onClose };
 
         if (isEdit) {
-            form.put(route('admin.users.update', user.id), options);
+            form.transform(editData).put(route('admin.users.update', user.id), options);
         } else {
-            form.post(route('admin.users.store'), options);
+            form.transform((data) => data).post(route('admin.users.store'), options);
         }
     };
 
@@ -78,7 +85,13 @@ export function UserFormModal({ show, onClose, user = null, roles, programs = []
                 </ModalBody>
 
                 <ModalFooter>
-                    <PrimaryButton type="submit" loading={form.processing} loadingText={isEdit ? 'Updating...' : 'Creating...'}>
+                    <PrimaryButton
+                        type="submit"
+                        disabled={!changed}
+                        title={changed ? undefined : 'Nothing was changed'}
+                        loading={form.processing}
+                        loadingText={isEdit ? 'Updating...' : 'Creating...'}
+                    >
                         {isEdit ? 'Update User' : 'Create User'}
                     </PrimaryButton>
                 </ModalFooter>

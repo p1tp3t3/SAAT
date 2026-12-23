@@ -12,6 +12,7 @@ const tones = {
     // attendance
     present: 'success',
     late: 'warning',
+    partial: 'warning',
     attended: 'primary',
     absent: 'error',
     // import rows

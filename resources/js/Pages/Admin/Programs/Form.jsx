@@ -36,7 +36,7 @@ export default function Form({ program }) {
             return;
         }
         await form.submit(() => (isEdit ? programService.update(program.id, form.data) : programService.create(form.data)), {
-            onSuccess: () => router.visit(route('admin.programs.index')),
+            onSuccess: () => router.visit(route('programs.index')),
             // Field errors show under each field; this pop-up says something went wrong.
             onError: (fieldErrors, failure) => notify(submitErrorMessage(fieldErrors, failure), 'error'),
         });
@@ -47,7 +47,7 @@ export default function Form({ program }) {
     return (
         <>
             <PageMeta title={heading} />
-            <PageHeader title={heading} subtitle={isEdit ? "Change this program's details" : 'Add a new program'} action={<BackButton href={route('admin.programs.index')} />} />
+            <PageHeader title={heading} subtitle={isEdit ? "Change this program's details" : 'Add a new program'} action={<BackButton href={route('programs.index')} />} />
             <ContentCard maxWidth={672} component="form" onSubmit={submit} noValidate busy={form.processing}>
                 <Stack spacing={3}>
                     <ProgramFields form={form} />
@@ -55,7 +55,7 @@ export default function Form({ program }) {
                         <PrimaryButton type="submit" size="large" loading={form.processing} loadingText="Saving...">
                             {isEdit ? 'Update Program' : 'Save Program'}
                         </PrimaryButton>
-                        <SecondaryButton size="large" href={route('admin.programs.index')} disabled={form.processing}>
+                        <SecondaryButton size="large" href={route('programs.index')} disabled={form.processing}>
                             Cancel
                         </SecondaryButton>
                     </Stack>

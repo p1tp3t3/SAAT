@@ -17,7 +17,7 @@ beforeEach(function () {
     $this->withoutVite();
     $this->seed(DatabaseSeeder::class);
 
-    $this->student = User::factory()->needsSetup()->participant()->create(['password' => 'Given123!']);
+    $this->student = User::factory()->needsSetup()->student()->create(['password' => 'Given123!']);
     // the picture is uploaded on the page first (profile.photo.update)
     $this->student->profile->update(['avatar' => 'student.jpg']);
 });
@@ -32,7 +32,7 @@ $valid = fn (array $overrides = []) => [
 
 it('sends a new account to the account setup page until it is set up', function () {
     $this->actingAs($this->student)->get(route('dashboard'))->assertRedirect(route('account.setup'));
-    $this->actingAs($this->student)->get(route('participant.history'))->assertRedirect(route('account.setup'));
+    $this->actingAs($this->student)->get(route('student.history'))->assertRedirect(route('account.setup'));
 
     $this->actingAs($this->student)->get(route('account.setup'))
         ->assertOk()
@@ -96,7 +96,7 @@ it('makes the accounts the administrator adds set up their account', function ()
     $admin = User::where('email', 'admin@campustrack.test')->first();
 
     $this->actingAs($admin)->post(route('admin.users.store'), [
-        'first_name' => 'New', 'last_name' => 'Organizer', 'email' => 'new.head@example.com', 'password' => 'Temporary123!',
+        'id_number' => 'EMP-8888', 'first_name' => 'New', 'last_name' => 'Organizer', 'email' => 'new.head@example.com', 'password' => 'Temporary123!',
         'role' => 'Program Head', 'program_ids' => [Program::first()->id],
     ])->assertSessionHasNoErrors();
 

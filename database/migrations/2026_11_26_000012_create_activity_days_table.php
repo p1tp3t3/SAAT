@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * The days of a schedule (a date can have several time slots: sessions 1, 2, ... for different participants), each with its own times, QR code, status and place (map pin and check-in radius).
+ * The days of a schedule (a date can have several time slots: sessions 1, 2, ... for different students), each with its own times, QR code, status and place (map pin and check-in radius).
  */
 return new class extends Migration
 {
@@ -26,9 +26,9 @@ return new class extends Migration
             $table->string('status', 16)->default('pending')->index();
             // when its "starts soon" notifications were sent
             $table->timestamp('reminded_at')->nullable();
-            // who the day is for: empty = the activity's participants; all / specific = its own
-            // (activity_day_program, activity_day_year_level)
-            $table->string('program_scope', 16)->nullable();
+            // the day has its own students (else the activity's): its programs (none: every program) in activity_day_program,
+            // its year levels (none: every year level) in activity_day_year_level
+            $table->boolean('own_audience')->default(false);
             $table->string('location')->nullable();
             // the venue photo's file name (storage)
             $table->string('venue_photo')->nullable();

@@ -29,7 +29,7 @@ export function directionsUrl({ origin, destination, mode = 'walking' }) {
 
 /**
  * "Directions" button: pick how to travel, then Google Maps opens in a new tab with the route
- * from `origin` ({ lat, lng }, optional: the participant's location) to `destination` ({ lat, lng }, the venue).
+ * from `origin` ({ lat, lng }, optional: the student's location) to `destination` ({ lat, lng }, the venue).
  */
 export default function DirectionsButton({ origin, destination, size = 'small', variant = 'outlined', fullWidth, sx }) {
     if (!point(destination)) return null;

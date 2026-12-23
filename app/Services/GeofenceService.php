@@ -7,16 +7,16 @@ class GeofenceService
     public function check(
         float $eventLatitude,
         float $eventLongitude,
-        float $participantLatitude,
-        float $participantLongitude,
+        float $studentLatitude,
+        float $studentLongitude,
         float $radiusMeters,
         ?float $accuracyMeters = null
     ): array {
         $distance = $this->distanceInMeters(
             $eventLatitude,
             $eventLongitude,
-            $participantLatitude,
-            $participantLongitude
+            $studentLatitude,
+            $studentLongitude
         );
 
         $accuracyMeters = max(0, $accuracyMeters ?? 0);

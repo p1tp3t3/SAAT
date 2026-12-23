@@ -36,7 +36,7 @@ class KioskResource extends Resource
             'own' => $own = (int) $this->organizer_id === (int) $request->user()?->id,
             // who handles it: "You", or the owner's name, and their role
             'handled_by' => $own ? 'You' : $this->organizer?->name,
-            'handled_by_role' => $this->organizer?->roles->first()?->display_name,
+            'handled_by_role' => $this->organizer?->roles->first()?->name,
             // one with attendance is kept
             'has_records' => $this->resource->hasRecords(),
         ];

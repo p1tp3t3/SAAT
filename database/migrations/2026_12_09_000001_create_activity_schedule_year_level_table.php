@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * The year levels a schedule (activity_schedules) is limited to, one row each; none: every year level. A day with its own participants has
+ * The year levels a schedule (activity_schedules) is limited to, one row each; none: every year level. A day with its own students has
  * its own (activity_day_year_level).
  */
 return new class extends Migration

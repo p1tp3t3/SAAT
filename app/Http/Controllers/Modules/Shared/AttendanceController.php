@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Modules\Shared;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Shared\ScanAttendanceRequest;
 use App\Http\Resources\Modules\Shared\AttendanceLogResource;
-use App\Http\Resources\Modules\Shared\ParticipantCardResource;
+use App\Http\Resources\Modules\Shared\StudentCardResource;
 use App\Jobs\ProcessQRAttendanceJob;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
@@ -34,16 +34,16 @@ class AttendanceController extends Controller
         abort_unless((bool) $activity->series?->attendanceSeenBy(request()->user()), 403);
 
         $attendances = Attendance::query()
-            ->where('activity_schedule_id', $activity->id)
+            ->forActivity($activity)
             ->with(['user:id,email', Attendance::KIOSK])
-            ->latest('check_in_time')
+            ->latestTimeIn()
             ->latest('id')
             ->limit(15)
             ->get();
 
         return response()->json([
             'attendances' => AttendanceLogResource::many($attendances),
-            'count' => Attendance::where('activity_schedule_id', $activity->id)->count(),
+            'count' => Attendance::forActivity($activity)->count(),
         ]);
     }
 
@@ -108,7 +108,6 @@ class AttendanceController extends Controller
         // attendance is per day: the day this check-in is for, within its hours (checked by ScanAttendanceRequest)
         $day = $request->attendanceDay();
         $dayLabel = $activity->dayLabel($day);
-        $attendanceDate = $day->dateString();
 
         // a day's QR code only checks students in on that day
         if ($scannedDay && $scannedDay->slot() !== $day->slot()) {
@@ -116,7 +115,7 @@ class AttendanceController extends Controller
                 'message' => 'This QR code is for '.($activity->dayLabel($scannedDay) ?? 'another day').'. Scan the QR code of '.($dayLabel ?? 'today').'.',
             ], 422);
         }
-        // the day can have its own participants
+        // the day can have its own students
         if (! $activity->isEligibleOn($attendanceUser, $day)) {
             return response()->json([
                 'message' => 'You are not a student on '.($dayLabel ?? 'this day').'. It is for: '.$activity->audienceLabel($day).'.',
@@ -124,11 +123,7 @@ class AttendanceController extends Controller
         }
         $activityEnd = $day->ends_at->copy()->timezone(config('app.timezone'));
 
-        $attendance = Attendance::where('activity_schedule_id', $activity->id)
-            ->where('user_id', $userId)
-            ->whereDate('attendance_date', $attendanceDate)
-            ->where('session', $day->session)
-            ->first();
+        $attendance = Attendance::where('activity_day_id', $day->id)->where('user_id', $userId)->first();
 
         $isTimeOutPhase = $activityEnd && $now->gte($activityEnd);
         $mode = $isTimeOutPhase ? 'time-out' : 'time-in';
@@ -178,22 +173,22 @@ class AttendanceController extends Controller
                 return response()->json(['message' => 'Your location accuracy is too low. Please enable location services and try again.'], 422);
             }
 
-            $participantLatitude = (float) $request->input('latitude');
-            $participantLongitude = (float) $request->input('longitude');
+            $studentLatitude = (float) $request->input('latitude');
+            $studentLongitude = (float) $request->input('longitude');
             $radius = (float) $day->radius();
 
             $geofenceResult = $this->geofenceService->check(
                 (float) $day->latitude,
                 (float) $day->longitude,
-                $participantLatitude,
-                $participantLongitude,
+                $studentLatitude,
+                $studentLongitude,
                 $radius,
                 $accuracy
             );
 
             Log::info('Attendance geofence verification', [
                 'activity_schedule_id' => $activity->id,
-                'participant_accuracy' => $accuracy,
+                'student_accuracy' => $accuracy,
                 'configured_radius' => $radius,
                 'distance' => $geofenceResult['distance'],
                 'effective_radius' => $geofenceResult['effective_radius'],
@@ -254,13 +249,13 @@ class AttendanceController extends Controller
 
         $isSelf = $userId === (int) $authenticatedUser->id;
 
-        if ($isSelf && $authenticatedUser->hasRole('Participant') && ! $request->hasFile('face_photo')) {
+        if ($isSelf && $authenticatedUser->hasRole('Student') && ! $request->hasFile('face_photo')) {
             return response()->json(['message' => 'A face photo is required before attendance can be recorded.'], 422);
         }
 
         // and the student confirms they are at the activity (the checkbox under the photo)
         $agreed = $isSelf && $request->boolean('agreed');
-        if ($isSelf && $authenticatedUser->hasRole('Participant') && ! $agreed) {
+        if ($isSelf && $authenticatedUser->hasRole('Student') && ! $agreed) {
             return response()->json(['message' => 'Confirm that you are at the activity before submitting your attendance.'], 422);
         }
 
@@ -290,10 +285,8 @@ class AttendanceController extends Controller
 
         // many students scan at once: each scan is saved by its own queued job (ProcessQRAttendanceJob), at the time of the scan
         ProcessQRAttendanceJob::dispatch([
-            'activity_schedule_id' => $activity->id,
+            'activity_day_id' => $day->id,
             'user_id' => $userId,
-            'attendance_date' => $attendanceDate,
-            'session' => $day->session,
             'mode' => $mode,
             'scanned_at' => $now->toIso8601String(),
             'status' => $status,
@@ -319,7 +312,7 @@ class AttendanceController extends Controller
             'mode' => $mode,
             'status' => $status,
             'remark' => $remarks,
-            'participant' => ParticipantCardResource::card($attendanceUser),
+            'student' => StudentCardResource::card($attendanceUser),
             'activity' => $activity->title,
             'day' => $dayLabel,
             // the Time Out is at the same one

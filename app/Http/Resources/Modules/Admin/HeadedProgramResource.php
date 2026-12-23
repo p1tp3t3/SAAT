@@ -19,7 +19,7 @@ class HeadedProgramResource extends Resource
             'id' => $this->id,
             'abbreviation' => $this->abbreviation,
             'program_name' => $this->program_name,
-            'url' => route('admin.programs.show', $this->resource),
+            'url' => route('programs.show', $this->resource),
         ];
     }
 }

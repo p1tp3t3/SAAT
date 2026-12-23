@@ -180,7 +180,7 @@ export default function Activity({ activity, maxGpsAccuracy }) {
     };
 
     /**
-     * The participant's position: the live map's reading when it is under 15 s old, else the first of the live
+     * The student's position: the live map's reading when it is under 15 s old, else the first of the live
      * map's next reading or a fresh one (high accuracy first, then normal accuracy, which laptops answer faster).
      */
     const locate = () =>
@@ -319,11 +319,11 @@ export default function Activity({ activity, maxGpsAccuracy }) {
             <PageMeta title={activity.title} />
             <PageHeader
                 title={activity.title}
-                subtitle={[activity.start_display, activity.end_display].filter(Boolean).join(' – ')}
+                subtitle="Its details, and where to check in"
                 action={
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                         <StatusChip status={activity.status} />
-                        <BackButton href={route('participant.activities.index')} />
+                        <BackButton href={route('student.activities.index')} />
                     </Stack>
                 }
             />
@@ -426,7 +426,7 @@ export default function Activity({ activity, maxGpsAccuracy }) {
 
             <FaceCaptureModal show={faceOpen} label={activity.title} location={activity.location ?? ''} onConfirm={submitWithPhoto} onCancel={cancelCapture} />
             <LocationFailedDialog message={feedback} />
-            <AttendanceResultDialog result={success} doneHref={route('participant.history')} />
+            <AttendanceResultDialog result={success} doneHref={route('student.history')} />
         </>
     );
 }

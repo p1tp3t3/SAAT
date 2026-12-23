@@ -13,13 +13,11 @@ use App\Http\Requests\Modules\Admin\UpdateUserRequest;
 use App\Http\Requests\Modules\Admin\UserIndexRequest;
 use App\Http\Resources\Modules\Admin\EnrollmentResource;
 use App\Http\Resources\Modules\Admin\HeadedProgramResource;
-use App\Http\Resources\Modules\Admin\OrganizedActivityResource;
 use App\Http\Resources\Modules\Admin\SemesterOptionResource;
 use App\Http\Resources\Modules\Admin\UserDetailResource;
 use App\Http\Resources\Modules\Shared\ProgramResource;
 use App\Http\Resources\Modules\Shared\RoleResource;
 use App\Http\Resources\Modules\Shared\UserResource;
-use App\Models\ActivitySchedule;
 use App\Models\Enrollment;
 use App\Models\Program;
 use App\Models\Role;
@@ -83,18 +81,24 @@ class UserController extends Controller
     {
         $validated = $request->validated();
 
-        DB::transaction(function () use ($validated) {
+        $user = DB::transaction(function () use ($validated) {
             $user = User::create([
+                'id_number' => $validated['id_number'],
                 'email' => $validated['email'],
-                'password' => $validated['password'],
+                // (set below: it needs the last name)
+                'password' => Str::random(40),
                 'color' => $this->colorFor($validated),
             ]);
             $user->saveName($validated);
+            // the starting password "{ID number}-{LAST NAME}", changed at the first sign-in
+            $user->update(['password' => $user->resetPassword()]);
             $user->addRole($validated['role']);
             $this->savePrograms($user, $validated);
+
+            return $user;
         });
 
-        return redirect()->route('admin.users.index')->with('success', 'User created successfully!');
+        return redirect()->route('admin.users.index')->with('success', "{$user->name} was created. Their password is {$user->resetPassword()} until they change it.");
     }
 
     public function show(User $user): Response|RedirectResponse
@@ -103,21 +107,14 @@ class UserController extends Controller
         abort_unless($user->hasAccountPage(), 404);
 
         // a student's page is their profile (with their enrollments)
-        if ($user->hasRole('Participant')) {
+        if ($user->hasRole('Student')) {
             return redirect()->route('students.profile', $user);
         }
 
-        $user->load('roles', 'program', 'organizedActivities', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program', 'headedPrograms', 'profile');
-
-        $eligibleActivitiesCount = $user->hasRole('Participant')
-            ? ActivitySchedule::availableTo($user)->distinct()->count('activity_schedules.activity_id')
-            : 0;
+        $user->load('roles', 'program', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program', 'headedPrograms', 'profile');
 
         return Inertia::render('Admin/Users/Show', [
             'user' => UserDetailResource::one($user),
-            'organizedCount' => ActivitySchedule::countActivities($user->organizedActivities),
-            'organizedActivities' => OrganizedActivityResource::many($user->organizedActivities->take(5)),
-            'eligibleActivitiesCount' => $eligibleActivitiesCount,
             // enrollment history: program and year level per semester, newest first
             'enrollments' => EnrollmentResource::many($user->enrollments),
             'semesters' => SemesterOptionResource::many(Semester::query()->with('schoolYear')->get()->sortByDesc(fn (Semester $semester) => $semester->start_date)),
@@ -153,7 +150,7 @@ class UserController extends Controller
         });
 
         $page = match (true) {
-            $user->hasRole('Participant') => route('students.profile', $user),
+            $user->hasRole('Student') => route('students.profile', $user),
             $user->hasAccountPage() => route('admin.users.show', $user),
             default => route('admin.users.index'),
         };
@@ -162,13 +159,13 @@ class UserController extends Controller
     }
 
     /**
-     * A Program Head holds several programs (program_ids) and no program of their own; a participant has one
+     * A Program Head holds several programs (program_ids) and no program of their own; a student has one
      * program (program_id); administrators and activity organizers have none.
      */
-    /** The colour to save: the one chosen, else the role's (participants have none). */
+    /** The colour to save: the one chosen, else the role's (students have none). */
     private function colorFor(array $validated, ?User $user = null): ?string
     {
-        if ($validated['role'] === 'Participant') {
+        if ($validated['role'] === 'Student') {
             return null;
         }
 
@@ -183,10 +180,10 @@ class UserController extends Controller
             $user->headedPrograms()->sync(array_map('intval', $validated['program_ids'] ?? []));
         } else {
             $user->headedPrograms()->detach();
-            $programId = $validated['role'] === 'Participant' && isset($validated['program_id']) ? (int) $validated['program_id'] : null;
+            $programId = $validated['role'] === 'Student' && isset($validated['program_id']) ? (int) $validated['program_id'] : null;
 
-            // a participant's program and year level are their enrollment in the current semester
-            if ($validated['role'] === 'Participant' && $programId !== null) {
+            // a student's program and year level are their enrollment in the current semester
+            if ($validated['role'] === 'Student' && $programId !== null) {
                 app(EnrollmentService::class)->enrollCurrent($user, $programId, isset($validated['year_level']) ? (int) $validated['year_level'] : null);
             }
         }
@@ -195,7 +192,7 @@ class UserController extends Controller
     }
 
     /**
-     * Resets another account's password to "{ID number}-{last name}" (User::resetPassword); a participant or a program
+     * Resets another account's password to "{ID number}-{last name}" (User::resetPassword); a student or a program
      * head then has to choose a new one at their next sign-in (the account setup page, the password only).
      */
     public function resetPassword(Request $request, User $user): RedirectResponse
@@ -360,8 +357,8 @@ class UserController extends Controller
     {
         $import = $this->pendingImport($request, $token);
 
-        $participantRole = Role::where('name', 'Participant')->first();
-        if (! $participantRole) {
+        $studentRole = Role::where('name', 'Student')->first();
+        if (! $studentRole) {
             return back()->with('error', 'The Student role is not configured. Contact your system administrator.');
         }
 
@@ -374,7 +371,7 @@ class UserController extends Controller
             return $this->importResult($userImportService->summary($plan, count($import['rows']), []));
         }
 
-        $batch = UserImportBatch::start($request->user(), $plan, count($import['rows']), $participantRole);
+        $batch = UserImportBatch::start($request->user(), $plan, count($import['rows']), $studentRole);
 
         return redirect()->route('admin.users.import.progress', $batch->id);
     }

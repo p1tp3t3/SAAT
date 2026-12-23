@@ -23,12 +23,12 @@ beforeEach(function () {
     $this->travelTo('2026-12-08 09:00');
 
     $this->organizer = User::where('email', 'organizer@campustrack.test')->firstOrFail();
-    $this->participant = User::where('email', 'participant@campustrack.test')->firstOrFail();
+    $this->student = User::where('email', 'participant@campustrack.test')->firstOrFail();
 });
 
 it('numbers the activities by the date they are created and their order that day', function () {
     $create = function (string $title) {
-        $this->actingAs($this->organizer)->post(route('admin.activities.store'), [
+        $this->actingAs($this->organizer)->post(route('activities.store'), [
             'title' => $title, 'schedule' => [['date' => now()->addDays(ActivitySchedule::count() + 3)->format('Y-m-d'), 'start_time' => '09:00', 'end_time' => '11:00']], ...campusPin(),
         ])->assertSessionHasNoErrors();
 
@@ -48,17 +48,17 @@ it('numbers the activities by the date they are created and their order that day
     $first->series->update(['title' => 'One changed', 'activity_number' => 'ACT-1']);
     expect($first->fresh()->activity_number)->toBe('ACT-2026-1208-01');
 
-    $this->actingAs($this->organizer)->get(route('admin.activities.index'))
+    $this->actingAs($this->organizer)->get(route('activities.index'))
         ->assertInertia(fn (Assert $page) => $page->where('series', fn ($rows) => collect($rows)->pluck('activity_number')->contains('ACT-2026-1209-01')));
 });
 
 it('keeps the files of an activity in one folder named after its activity number and title', function () {
     $activity = makeActivity(['title' => 'Sports: Day 1/2?', 'organizer_id' => $this->organizer->id, 'status' => 'active', 'qr_code' => 'sports', 'start_date' => now(), 'end_date' => now()->addHour()]);
     $folder = 'activities/'.$activity->activity_number.'-Sports Day 1 2/2026-12-08-01';
-    $scan = fn () => $this->actingAs($this->participant)->post(route('activities.attendance.scan', $activity), [
+    $scan = fn () => $this->actingAs($this->student)->post(route('activities.attendance.scan', $activity), [
         'source' => 'qr', 'qr_code' => 'sports', ...atCampus(), 'agreed' => '1', 'face_photo' => UploadedFile::fake()->image('face.jpg'),
     ], ['Accept' => 'application/json'])->assertOk();
-    $record = fn () => Attendance::where('activity_schedule_id', $activity->id)->firstOrFail();
+    $record = fn () => Attendance::forActivity($activity->id)->firstOrFail();
 
     // both folders are there from the start
     expect(Storage::disk('local')->directories($folder))->toEqualCanonicalizing([$folder.'/attendance-logs', $folder.'/pics']);
@@ -75,7 +75,7 @@ it('keeps the files of an activity in one folder named after its activity number
         ->and(Storage::disk('local')->files($renamed.'/attendance-logs'))->toHaveCount(2)
         ->and($record()->photoPath())->toBe($renamed.'/attendance-logs/'.$record()->face_photo);
     foreach (['in', 'out'] as $type) {
-        $this->actingAs($this->organizer)->get(route('admin.activities.attendance.photo', [$activity, $record()->id, $type]))->assertOk();
+        $this->actingAs($this->organizer)->get(route('activities.attendance.photo', [$activity, $record()->id, $type]))->assertOk();
     }
 
     // only the capitals changed
@@ -85,10 +85,10 @@ it('keeps the files of an activity in one folder named after its activity number
 
 it('moves the files saved in the earlier places into the folders, and finds them until then', function () {
     $disk = Storage::disk('local');
-    $make = fn (string $title) => makeActivity(['title' => $title, 'organizer_id' => $this->organizer->id]);
+    $make = fn (string $title) => makeActivity(['title' => $title, 'organizer_id' => $this->organizer->id, 'start_date' => now()]);
     [$one, $two] = [$make('One'), $make('Two')];
     $folder = fn (ActivitySchedule $activity) => "activities/{$activity->activity_number}-{$activity->title}/{$activity->schedule_no}";
-    $attend = fn (ActivitySchedule $activity, array $photos) => Attendance::create(['activity_schedule_id' => $activity->id, 'user_id' => $this->participant->id, 'check_in_time' => now(), 'status' => 'present', ...$photos]);
+    $attend = fn (ActivitySchedule $activity, array $photos) => Attendance::create(['activity_schedule_id' => $activity->id, 'user_id' => $this->student->id, 'check_in_time' => now(), 'status' => 'present', ...$photos]);
 
     // directly in attendance-photos, in an activity's folder there, a poster in activities/{id}, and one directly in the
     // activity's folder (before it had schedules)
@@ -99,7 +99,7 @@ it('moves the files saved in the earlier places into the folders, and finds them
     $one->update(['poster' => 'poster.jpg']);
     $two->update(['poster' => 'two.jpg']);
     $first = $attend($one, ['face_photo' => 'shared.jpg']);
-    $second = $attend($two, ['face_photo' => 'shared.jpg', 'face_photo_out' => 'out.jpg']);
+    $second = $attend($two, ['face_photo' => 'shared.jpg', 'face_photo_out' => 'out.jpg', 'check_out_time' => now()]);
     expect([$first->photoPath(), $second->photoPath('out'), $one->imagePath('poster.jpg'), $two->imagePath('two.jpg')])->toBe($old);
 
     expect(ActivityFiles::organize())->toBe(4)->and(ActivityFiles::organize())->toBe(0);

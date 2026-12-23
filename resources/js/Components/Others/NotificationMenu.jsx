@@ -85,8 +85,8 @@ export default function NotificationMenu() {
                     aria-label="Notification filter"
                     sx={{ minHeight: 40, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minHeight: 40, textTransform: 'none', fontWeight: 600 } }}
                 >
-                    <Tab value="all" label={`All (${notifications.length})`} />
-                    <Tab value="unread" label={`Unread (${unread})`} />
+                    <Tab value="all" label="All" />
+                    <Tab value="unread" label="Unread" />
                 </Tabs>
 
                 {shown.length === 0 ? (
