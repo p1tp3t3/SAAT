@@ -8,6 +8,7 @@ use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Services\ActivityImageService;
 use App\Support\Present;
+use App\Support\Sections;
 use Illuminate\Http\Request;
 
 /**
@@ -64,6 +65,9 @@ class ActivityResource extends Resource
             'program_ids' => $audience['program_ids'],
             'programs' => ProgramResource::many($this->resource->audiencePrograms()),
             'year_levels' => $audience['year_levels'],
+            // the sections it is limited to (ids for the form; "BSIT 1-A, 1-B" to show)
+            'section_ids' => array_column($audience['sections'], 'id'),
+            'sections_label' => Sections::label($audience['sections']),
             // from the start a Time In is late, for this many minutes; then it is closed: absent (when it opens: each day's, in `schedule`)
             'late_minutes' => Attendance::LATE_MINUTES,
             'poster_url' => ActivityImageService::url($this->resource, 'poster'),
@@ -133,6 +137,8 @@ class ActivityResource extends Resource
             'program_ids' => $audience['program_ids'],
             'programs' => ProgramResource::many($this->resource->audiencePrograms($day)),
             'year_levels' => $audience['year_levels'],
+            'section_ids' => array_column($audience['sections'], 'id'),
+            'sections_label' => Sections::label($audience['sections']),
         ];
     }
 }

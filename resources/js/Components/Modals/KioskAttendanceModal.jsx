@@ -79,8 +79,8 @@ export default function KioskAttendanceModal({ kiosk, onClose }) {
                         <TextField
                             select
                             size="small"
-                            label="Activity"
                             value={data?.activity ?? ''}
+                            slotProps={{ select: { inputProps: { 'aria-label': 'Activity' } } }}
                             onChange={(event) => setActivity(event.target.value)}
                             disabled={!data?.activities.length}
                             sx={{ minWidth: { xs: '100%', sm: 360 } }}

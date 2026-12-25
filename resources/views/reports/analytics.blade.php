@@ -11,10 +11,7 @@
 <style>
     .chart .scale { position: relative; height: 9px; }
     .chart .scale span { position: absolute; top: 0; width: 30px; margin-left: -15px; text-align: center; font-weight: normal; }
-    .chart .track { position: relative; height: 9px; background: #e6e6e6; }
-    .chart .bar { height: 9px; background: #444; }
     .chart tr.part td { font-weight: bold; font-size: 11px; padding: 8px 0 3px; border-bottom: 0; }
-    .chart .limit { position: absolute; top: -3px; width: 0; height: 15px; border-left: 1px solid #000; }
 </style>
 @endpush
 
@@ -31,7 +28,7 @@
 </table>
 
 {{-- each chart: its parts (By Program and Year Level: one per program, each under its name) --}}
-@foreach (['Year Level' => ['' => $byYearLevel], 'Program' => ['' => $byProgram], 'Program and Year Level' => $byProgramYear] as $group => $parts)
+@foreach (['Year Level' => ['' => $byYearLevel], 'Program' => ['' => $byProgram], $byProgram->isEmpty() ? 'Section' : 'Program and Year Level' => $byProgramYear] as $group => $parts)
     @if (collect($parts)->flatten(1)->isNotEmpty())
         <h2>By {{ $group }}</h2>
         {{-- a bar chart: each group's rolling average on a 0-100% scale, the line marks the threshold (a program's kept on one page) --}}
@@ -42,7 +39,7 @@
                     <tr class="part"><td colspan="6">{{ $part }}</td></tr>
                 @endif
                 <tr>
-                    <th style="width: 13%">{{ $group === 'Program' ? 'Program' : 'Year Level' }}</th>
+                    <th style="width: 13%">{{ $group === 'Program' ? $group : (in_array($part, $sectioned ?? [], true) ? 'Section' : 'Year Level') }}</th>
                     <th class="right" style="width: 8%">Students</th>
                     <th class="right" style="width: 8%">Activities</th>
                     <th style="width: 51%">
@@ -64,7 +61,7 @@
                         <td class="right">{{ $row['analyzed'] }}</td>
                         <td>
                             <div class="track">
-                                <div class="bar" style="width: {{ $row['bar'] }}%"></div>
+                                <div class="bar {{ $row['below'] || $row['bar'] < $threshold ? 'below' : ($row['bar'] < $threshold + 10 ? 'near' : '') }}" style="width: {{ $row['bar'] }}%"></div>
                                 <div class="limit" style="left: {{ $threshold }}%"></div>
                             </div>
                         </td>
@@ -79,9 +76,12 @@
 @endforeach
 @if ($byYearLevel->isNotEmpty() || $byProgram->isNotEmpty() || $byProgramYear->isNotEmpty())
 <p class="note">
-    By year level, by program, and by each program's year levels: each group's students together. For each of the group's last {{ $window }} activities in the period,
+    By year level, by program, and by each program's year levels (or its sections, when it is divided into sections): each group's students together. For each of the group's last {{ $window }} activities in the period,
     attended / expected over all of its days (all of its schedules together); those rates averaged. The bars show it on a 0-100% scale;
     the line in each bar marks the {{ round($threshold) }}% threshold. Marked * below {{ round($threshold) }}%.
+    <span class="key"><span style="background: #2e7d32"></span>{{ round($threshold) + 10 }}% and up
+    <span style="background: #ed6c02"></span>{{ round($threshold) }}-{{ round($threshold) + 10 }}%
+    <span style="background: #d32f2f"></span>below {{ round($threshold) }}%</span>
 </p>
 @endif
 

@@ -44,7 +44,7 @@ class RecordReportController extends Controller
         $progress ??= fn (int $percent) => null;
         $analytics = app(AttendanceAnalyticsService::class);
         $analyses = app(AttendanceAnalysisService::class);
-        $user->load(['program', 'currentEnrollment']);
+        $user->load(['program', 'currentEnrollment.section']);
         $progress(30);
         $stats = $analytics->studentStats($user);
         $progress(50);
@@ -56,7 +56,7 @@ class RecordReportController extends Controller
                 'name' => $user->name,
                 'id_number' => $user->id_number,
                 'program' => $user->program ? $user->program->program_name.' ('.$user->program->abbreviation.')' : null,
-                'year_level' => Enrollment::yearLevelLabel($user->currentEnrollment?->year_level),
+                'year_level' => Enrollment::levelLabel($user->currentEnrollment),
             ],
             'stats' => $stats,
             'analysis' => $analysis,
@@ -92,7 +92,7 @@ class RecordReportController extends Controller
         // the students it is open to (a program head: of their programs) and their check-ins
         $students = User::query()->withRole('Student')
             ->when($headOnly, fn ($query) => $query->inPrograms($viewer->headedProgramIds()))
-            ->with(['program', 'latestEnrollment', 'currentEnrollment', 'enrollments', 'roles'])
+            ->with(['program', 'latestEnrollment', 'currentEnrollment.section', 'enrollments', 'roles'])
             ->get()
             ->filter(fn (User $student) => $activity->isEligibleFor($student))
             ->values();
@@ -146,6 +146,18 @@ class RecordReportController extends Controller
             ->sortKeys()
             ->values();
 
+        // each section of a program divided into sections ("BSN 2-A"): its students (none when no student has a section)
+        $sectionOf = fn (User $student) => Enrollment::sectionGroup($student->currentEnrollment, $student->program?->abbreviation);
+        $bySection = $students->filter($sectionOf)->groupBy($sectionOf)
+            ->map(function ($group, $section) use ($activity, $counted, $rate) {
+                $attended = $counted->whereIn('user_id', $group->pluck('id'))->whereIn('status', Attendance::ATTENDED)->count();
+                $expected = $group->sum(fn (User $student) => $activity->endedDaysFor($student)->count());
+
+                return ['section' => $section, 'students' => $group->count(), 'expected' => $expected, 'attended' => $attended, 'rate' => $rate($attended, $expected)];
+            })
+            ->sortKeys(SORT_NATURAL)
+            ->values();
+
         $expected = $students->sum(fn (User $student) => $activity->endedDaysFor($student)->count());
         $attended = $counted->whereIn('status', Attendance::ATTENDED)->count();
 
@@ -167,6 +179,9 @@ class RecordReportController extends Controller
             ],
             'byDay' => $byDay,
             'byProgram' => $byProgram,
+            'bySection' => $bySection,
+            // each student's section, for the check-ins ("BSN 2-A")
+            'sections' => $students->mapWithKeys(fn (User $student) => [$student->id => $sectionOf($student)])->filter()->all(),
             'attendances' => $attendances,
             'days' => $days,
             'dateCount' => count($activity->dayDates()),

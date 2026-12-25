@@ -25,6 +25,7 @@ class EnrollmentResource extends Resource
             'program' => $this->program->abbreviation,
             'year_level' => $this->year_level,
             'year_level_label' => Enrollment::yearLevelLabel($this->year_level),
+            'section' => $this->section?->name,
             'status' => $this->status,
         ];
     }

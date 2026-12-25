@@ -12,7 +12,6 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
-import { usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 /**
@@ -20,8 +19,7 @@ import { useState } from 'react';
  * (activities).
  */
 export default function Index({ series, activities, legend = [], view = 'active', schoolYears, selectedSchoolYear, selectedSemester }) {
-    const { auth } = usePage().props;
-    // creating an activity ({ date }: picked on the calendar)
+    // creating an activity
     const [modal, setModal] = useState(null);
     // archiving or deleting an activity
     const [action, setAction] = useState(null);
@@ -85,19 +83,12 @@ export default function Index({ series, activities, legend = [], view = 'active'
             </Box>
 
             {display === 'calendar' ? (
-                <ActivityCalendar list={activities} legend={legend} filter={termFilter} onPickDate={view === 'archived' ? null : (date) => setModal({ date })} />
+                <ActivityCalendar list={activities} legend={legend} filter={termFilter} />
             ) : (
-                <ActivityTable
-                    list={series}
-                    archived={view === 'archived'}
-                    showAttended={!auth.user.is_admin}
-                    filter={termFilter}
-                    onAction={setAction}
-                    onCreate={() => setModal({})}
-                />
+                <ActivityTable list={series} archived={view === 'archived'} filter={termFilter} onAction={setAction} onCreate={() => setModal({})} />
             )}
 
-            <SeriesFormModal show={!!modal} onClose={() => setModal(null)} date={modal?.date ?? null} />
+            <SeriesFormModal show={!!modal} onClose={() => setModal(null)} />
             <SeriesActionModal action={action} onClose={() => setAction(null)} />
         </>
     );

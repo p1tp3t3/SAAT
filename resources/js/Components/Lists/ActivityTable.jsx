@@ -6,10 +6,10 @@ import MuiLink from '@mui/material/Link';
 
 /**
  * The reusable activities (ActivitySeriesResource), each with its schedule running now, else the next or the last one.
- * archived: the archived ones, which can be viewed and restored. showAttended: the Attended column (not for administrators, who see no attendance; "—" for an activity whose attendance one does not see).
+ * archived: the archived ones, which can be viewed and restored.
  * onAction: { type: 'archive' | 'delete', series }; onCreate: opens the create form.
  */
-export default function ActivityTable({ list, onAction, onCreate, filter, archived = false, showAttended = true }) {
+export default function ActivityTable({ list, onAction, onCreate, filter, archived = false }) {
     const restore = useRestoreSeries();
     const open = (series) => route('activities.series.show', series.id);
 
@@ -31,7 +31,6 @@ export default function ActivityTable({ list, onAction, onCreate, filter, archiv
                     render: (series) =>
                         series.schedule ? <StackedCell primary={series.schedule.title} secondary={`${series.schedule.schedule_no} · ${series.schedule.dates}`} /> : 'None yet',
                 },
-                ...(showAttended ? [{ key: 'attendances_count', label: 'Attended', render: (row) => row.attendances_count ?? '—' }] : []),
                 {
                     key: 'status',
                     label: 'Status',
@@ -45,7 +44,7 @@ export default function ActivityTable({ list, onAction, onCreate, filter, archiv
                         <RowActions
                             actions={[
                                 { label: 'View', icon: 'eye', href: open(series) },
-                                { label: 'New Schedule', icon: 'plus', href: `${open(series)}?new=1`, hidden: !series.can_manage || archived },
+                                { label: 'New Schedule', icon: 'plus', href: route('activities.series.schedules.create', series.id), hidden: !series.can_manage || archived },
                                 { label: 'Restore', icon: 'restore', onClick: () => restore(series.id), hidden: !series.can_manage || !archived },
                                 // one or the other: with attendance records it is archived, without it is deleted
                                 {

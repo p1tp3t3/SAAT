@@ -48,6 +48,13 @@
         /* below the threshold: bold, with an asterisk (no colour) */
         .flag { font-weight: bold; }
         .flag:after { content: " *"; }
+        /* a rate as a bar (partials/bar) */
+        .track { position: relative; height: 9px; background: #e6e6e6; }
+        .bar { height: 9px; background: #2e7d32; }
+        .bar.below { background: #d32f2f; }
+        .bar.near { background: #ed6c02; }
+        .limit { position: absolute; top: -3px; width: 0; height: 15px; border-left: 1px solid #000; }
+        .key span { display: inline-block; width: 9px; height: 9px; margin: 0 3px 0 10px; vertical-align: -1px; }
         .note { margin-top: 10px; font-size: 10px; line-height: 1.5; color: #333; }
         /* a list of check-ins (partials/check-in): under its activity (h2.group) and day (partials/day) */
         h2.group { font-size: 13px; margin-top: 22px; }

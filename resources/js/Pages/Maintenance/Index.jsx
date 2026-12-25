@@ -3,6 +3,7 @@ import Icon from '@/Components/Others/Icon';
 import { useLiveMaintenance } from '@/Components/Others/MaintenanceWatcher';
 import PageMeta from '@/Components/Others/PageMeta';
 import RichText from '@/Components/Others/RichText';
+import ThemeToggle from '@/Components/Others/ThemeToggle';
 import { authService } from '@/Services/Auth/AuthService';
 import { usePage } from '@inertiajs/react';
 import Box from '@mui/material/Box';
@@ -45,7 +46,10 @@ export default function Maintenance() {
     return (
         <>
             <PageMeta title="Under Maintenance" />
-            <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2 }}>
+            <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2, position: 'relative' }}>
+                <Box sx={{ position: 'absolute', top: 12, right: 12 }}>
+                    <ThemeToggle />
+                </Box>
                 <Paper sx={{ width: '100%', maxWidth: 520, p: { xs: 3, sm: 5 }, boxShadow: 6, textAlign: 'center' }}>
                     <Stack spacing={3} sx={{ alignItems: 'center' }}>
                         <BrandLogo size={40} compact />

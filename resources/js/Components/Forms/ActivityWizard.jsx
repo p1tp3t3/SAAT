@@ -5,7 +5,16 @@ import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
 import { ActivityDetailsFields, AudienceFields, PlaceFields, emptyPlace, placeProblem, twoColumns } from '@/Components/Forms/ActivityFields';
 import ImageField, { imageFieldProps } from '@/Components/Inputs/ImageField';
-import ScheduleCalendar, { audienceClashes, takenYearLevels, heldDays, initialSchedule, scheduleDaysPayload, scheduleDaysStatus } from '@/Components/Forms/ScheduleCalendar';
+import ScheduleCalendar, {
+    audienceClashes,
+    takenYearLevels,
+    heldDays,
+    initialSchedule,
+    scheduleDaysPayload,
+    scheduleDaysStatus,
+    sectionRows,
+    shareStudents,
+} from '@/Components/Forms/ScheduleCalendar';
 import { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
 import { activityService } from '@/Services/Activity/ActivityService';
 import useServiceForm, { submitErrorMessage } from '@/Hooks/useServiceForm';
@@ -25,7 +34,7 @@ import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
 import StepCarousel from '@/Components/Others/StepCarousel';
 import { useMemo, useState } from 'react';
-import { targetLabel } from '@/utils/format';
+import { sectionsLabel, targetLabel } from '@/utils/format';
 import { LATE_MINUTES, datesOf, dayTitle, eachDay, shortTime, slotOf } from '@/utils/schedule';
 import { checkForm, required } from '@/utils/validation';
 
@@ -48,13 +57,14 @@ const isScheduleError = (key) =>
     key === 'start_date' || key === 'end_date' || key === 'schedule' || /^schedule\.\d+\.(date|session|start_time|end_time|registration_minutes)$/.test(key);
 
 /** A form error about who a day is for (with students per day): set in the Schedule step, on that day's tab. */
-const isAudienceError = (key) => /^schedule\.\d+\.(program_scope|program_ids|year_levels)(\.|$)/.test(key);
+const isAudienceError = (key) => /^schedule\.\d+\.(program_scope|program_ids|year_levels|section_ids)(\.|$)/.test(key);
 
 /** Who can attend, from the form's values or a day of the activity from the server. */
 const audienceFrom = (source) => ({
     program_scope: source?.program_scope ?? 'all',
     program_ids: (source?.program_ids ?? []).map(String),
     year_levels: source?.year_levels ?? [],
+    section_ids: (source?.section_ids ?? []).map(String),
 });
 
 /** "Mon, Dec 07" */
@@ -239,14 +249,15 @@ export default function ActivityWizard({
 
     // who the activity is for, or with students per day who each day is for: a day already taken for them
     // cannot be used (first come, first served)
-    const clashAudience = ({ program_scope: scope, program_ids: ids, year_levels: levels }) => ({
+    const clashAudience = ({ program_scope: scope, program_ids: ids, year_levels: levels, section_ids: sectionIds }) => ({
         programIds: scope === 'specific' ? ids.map(Number) : programs.map((program) => Number(program.id)),
         yearLevels: (levels ?? []).map(Number),
+        sections: sectionRows(programs, sectionIds),
     });
     const audience = useMemo(
         () => clashAudience(data),
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [data.program_scope, data.program_ids, data.year_levels, programs],
+        [data.program_scope, data.program_ids, data.year_levels, data.section_ids, programs],
     );
     const separateAudiences = Boolean(data.separate_audiences);
     const audienceOf = (slot) => data.audiences[slot] ?? audienceFrom(data);
@@ -272,16 +283,16 @@ export default function ActivityWizard({
     ];
     const clashStatus = clashTexts.length ? { tone: 'error', text: clashTexts.join(' ') } : null;
     // two time slots of a date at the same time are for different students (the server's ActivityRequest::checkSessions)
-    const shareStudents = (one, two) => {
+    const slotsShareStudents = (one, two) => {
         const [a, b] = [one, two].map((day) => (separateAudiences ? clashAudience(audienceOf(slotOf(day))) : audience));
-        return a.programIds.some((id) => b.programIds.includes(id)) && (!a.yearLevels.length || !b.yearLevels.length || a.yearLevels.some((level) => b.yearLevels.includes(level)));
+        return shareStudents(a, b);
     };
     const overlapping = datedDays.find((day, index) =>
         datedDays
             .slice(index + 1)
             .some(
                 (other) =>
-                    other.date === day.date && day.startTime && other.startTime && day.startTime < other.endTime && other.startTime < day.endTime && shareStudents(day, other),
+                    other.date === day.date && day.startTime && other.startTime && day.startTime < other.endTime && other.startTime < day.endTime && slotsShareStudents(day, other),
             ),
     );
     const overlapStatus = overlapping
@@ -318,7 +329,11 @@ export default function ActivityWizard({
     /** The day's "who can attend", in words. */
     const describeAudience = (day) => {
         const value = audienceOf(slotOf(day));
-        return targetLabel({ ...value, programs: programs.filter((program) => value.program_ids.includes(String(program.id))) });
+        return targetLabel({
+            ...value,
+            programs: programs.filter((program) => value.program_ids.includes(String(program.id))),
+            sections_label: sectionsLabel(programs, value.section_ids),
+        });
     };
     const needsProgram = (day) => {
         const value = audienceOf(slotOf(day));
@@ -436,7 +451,8 @@ export default function ActivityWizard({
         form.submit(() => (isEdit ? activityService.update(activity.id, form.data) : activityService.create(form.data)), {
             onSuccess: () => {
                 if (variant === 'edit') {
-                    router.visit(route('activities.show', activity.id));
+                    // edited: its page; new (the New Schedule page): its activity's page
+                    router.visit(isEdit ? route('activities.show', activity.id) : route('activities.series.show', series.id));
                     return;
                 }
                 onSaved?.();
@@ -679,14 +695,15 @@ export default function ActivityWizard({
             noValidate
             onSubmit={onSubmit}
             aria-busy={form.processing || undefined}
-            sx={{ position: 'relative', maxWidth: 1200, overflow: 'hidden', boxShadow: 3 }}
+            sx={{ position: 'relative', overflow: 'hidden', boxShadow: 3 }}
         >
             {form.processing && <LinearProgress sx={{ position: 'absolute', insetInline: 0, top: 0, height: 3 }} />}
             <Box sx={{ px: 3, py: 2.5, borderBottom: 1, borderColor: 'divider' }}>
                 <StepIndicator step={step} />
             </Box>
-            {/* Fixed height: the steps slide inside it instead of resizing the card. */}
-            <Box sx={{ height: { xs: 560, md: 'max(560px, calc(100vh - 330px))' } }}>
+            {/* Fixed height: the steps slide inside it instead of resizing the card; the whole card (with its buttons) fits the
+                window under the page's bars and title */}
+            <Box sx={{ height: { xs: 560, md: 'max(420px, calc(100vh - 420px))' } }}>
                 <FormBusy busy={form.processing}>{body}</FormBusy>
             </Box>
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, px: 3, py: 2, borderTop: 1, borderColor: 'divider', bgcolor: 'action.hover' }}>{buttons}</Box>

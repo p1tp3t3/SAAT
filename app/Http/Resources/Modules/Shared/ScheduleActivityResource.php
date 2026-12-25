@@ -42,6 +42,8 @@ class ScheduleActivityResource extends Resource
             // who that day is for: its programs (empty: every program) and year levels (empty: every year level)
             'program_ids' => $audience['program_ids'],
             'year_levels' => $audience['year_levels'],
+            // and its sections ([id, program_id, year_level, name]; none: all students of its programs and year levels)
+            'sections' => $audience['sections'],
             // the same in words, on the calendar (utils/format.js targetLabel)
             'program_scope' => $audience['scope'],
             'programs' => $audience['scope'] === 'specific'

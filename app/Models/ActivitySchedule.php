@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Support\ActivityFiles;
 use App\Support\DefaultLocation;
 use App\Support\RouteKey;
+use App\Support\Sections;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -555,7 +556,7 @@ class ActivitySchedule extends Model
             $values = [
                 // (what a day left out has)
                 'location' => null, 'venue_photo' => null, 'program_scope' => null, 'session' => 1,
-                ...Arr::except($day, ['program_ids', 'year_levels', 'kiosk_ids']),
+                ...Arr::except($day, ['program_ids', 'year_levels', 'section_ids', 'kiosk_ids']),
                 'qr_code' => $day['qr_code'] ?? $before?->qr_code ?? ActivityDay::newQrCode(),
                 'status' => $day['status'] ?? $before?->status ?? 'pending',
                 'registration_minutes' => $day['registration_minutes'] ?? $before?->registration_minutes ?? ActivityDay::DEFAULT_REGISTRATION_MINUTES,
@@ -573,7 +574,7 @@ class ActivitySchedule extends Model
             }
             $saved = $before ?? $this->activityDays()->create($values);
             $saved->kiosks()->sync($day['kiosk_ids'] ?? $before?->kiosks->modelKeys() ?? []);
-            $saved->syncAudience($day['program_ids'] ?? [], $day['year_levels'] ?? []);
+            $saved->syncAudience($day['program_ids'] ?? [], $day['year_levels'] ?? [], $day['section_ids'] ?? []);
         }
 
         $this->unsetRelation('activityDays');
@@ -587,6 +588,23 @@ class ActivitySchedule extends Model
         return $this->belongsToMany(Program::class, 'activity_schedule_program')->withTimestamps()->orderBy('abbreviation');
     }
 
+    /** The sections the activity is limited to (activity_schedule_section; see App\Support\Sections). */
+    public function sections(): BelongsToMany
+    {
+        return $this->belongsToMany(ProgramSection::class, 'activity_schedule_section')->orderBy('year_level')->orderBy('name');
+    }
+
+    /**
+     * Saves the sections the activity is limited to (already kept to its programs and year levels: Sections::keep).
+     *
+     * @param  array<int, int>  $sectionIds
+     */
+    public function syncSections(array $sectionIds): void
+    {
+        $this->sections()->sync(array_values(array_unique(array_map('intval', $sectionIds))));
+        $this->unsetRelation('sections');
+    }
+
     /** Its days have their own students (else every day is for the activity's). */
     public function hasSeparateAudiences(): bool
     {
@@ -595,9 +613,9 @@ class ActivitySchedule extends Model
 
     /**
      * Who a day is for: its own students, or the activity's. program_ids: the programs (only for the scope
-     * "specific"); year_levels: none = every year level.
+     * "specific"); year_levels: none = every year level; sections: the sections it is limited to (Sections).
      *
-     * @return array{scope: string, program_ids: array<int, int>, year_levels: array<int, int>}
+     * @return array{scope: string, program_ids: array<int, int>, year_levels: array<int, int>, sections: array<int, array>}
      */
     public function audienceOf(ActivityDay $day): array
     {
@@ -609,6 +627,7 @@ class ActivitySchedule extends Model
             'scope' => $day->program_scope,
             'program_ids' => $day->program_scope === 'specific' ? $day->programs->pluck('id')->map(fn ($id) => (int) $id)->values()->all() : [],
             'year_levels' => $day->yearLevels->pluck('year_level')->values()->all(),
+            'sections' => $day->sections->map->row()->values()->all(),
         ];
     }
 
@@ -621,6 +640,7 @@ class ActivitySchedule extends Model
             'scope' => $scope,
             'program_ids' => $scope === 'specific' ? $this->programs->pluck('id')->map(fn ($id) => (int) $id)->values()->all() : [],
             'year_levels' => $this->year_levels,
+            'sections' => $this->sections->map->row()->values()->all(),
         ];
     }
 
@@ -628,7 +648,7 @@ class ActivitySchedule extends Model
      * Who the activity is for as a whole: its students, or everyone its days are for when each day has its own
      * (worked out from the days, never saved).
      *
-     * @return array{scope: string, program_ids: array<int, int>, year_levels: array<int, int>}
+     * @return array{scope: string, program_ids: array<int, int>, year_levels: array<int, int>, sections: array<int, array>}
      */
     public function audience(): array
     {
@@ -640,10 +660,16 @@ class ActivitySchedule extends Model
         $everyProgram = $audiences->contains('scope', 'all');
         $everyLevel = $audiences->contains(fn (array $audience) => $audience['year_levels'] === []);
 
+        // a section counts only when no day takes all of its program and year level
+        $whole = fn (array $section) => $audiences->contains(fn (array $audience) => ($audience['scope'] !== 'specific' || in_array($section['program_id'], $audience['program_ids'], true))
+            && ($audience['year_levels'] === [] || in_array($section['year_level'], $audience['year_levels'], true))
+            && Sections::of($audience['sections'], $section['program_id'], $section['year_level']) === []);
+
         return [
             'scope' => $everyProgram ? 'all' : 'specific',
             'program_ids' => $everyProgram ? [] : $audiences->pluck('program_ids')->flatten()->unique()->values()->all(),
             'year_levels' => $everyLevel ? [] : $audiences->pluck('year_levels')->flatten()->unique()->sort()->values()->all(),
+            'sections' => $audiences->pluck('sections')->flatten(1)->unique('id')->reject($whole)->sortBy([['year_level', 'asc'], ['name', 'asc']])->values()->all(),
         ];
     }
 
@@ -663,14 +689,19 @@ class ActivitySchedule extends Model
             ->values();
     }
 
-    /** "BSIT, BSN · 1st Year, 2nd Year", "Every program · every year level": who the activity, or one of its days, is for. */
+    /**
+     * "BSIT, BSN · 1st Year, 2nd Year", "Every program · every year level", with its sections ("· Sections BSIT 1-A, 1-B"):
+     * who the activity, or one of its days, is for.
+     */
     public function audienceLabel(?ActivityDay $day = null): string
     {
         $audience = $day ? $this->audienceOf($day) : $this->audience();
         $levels = collect($audience['year_levels'])->map(fn (int $level) => Enrollment::yearLevelLabel($level));
+        $sections = Sections::label($audience['sections']);
 
         return ($audience['scope'] === 'specific' ? $this->audiencePrograms($day)->pluck('abbreviation')->implode(', ') : 'Every program')
-            .' · '.($levels->isEmpty() ? 'every year level' : $levels->implode(', '));
+            .' · '.($levels->isEmpty() ? 'every year level' : $levels->implode(', '))
+            .($sections !== '' ? ' · Sections '.$sections : '');
     }
 
     /**
@@ -702,8 +733,9 @@ class ActivitySchedule extends Model
     }
 
     /**
-     * The user is in an audience: a student on the date, of one of its programs (or it is for all) and year levels then
-     * (User::standingIn: a past day keeps its students when students join, move up or change programs).
+     * The user is in an audience: a student on the date, of one of its programs (or it is for all) and year levels then,
+     * and of its sections when it has some for their program and year level (User::standingIn: a past day keeps its
+     * students when students join, move up, change programs or sections).
      */
     private function includes(array $audience, User $user, string $date): bool
     {
@@ -711,7 +743,8 @@ class ActivitySchedule extends Model
 
         return $standing !== null
             && ($audience['scope'] !== 'specific' || in_array($standing['program_id'], $audience['program_ids'], true))
-            && ($audience['year_levels'] === [] || in_array($standing['year_level'], $audience['year_levels'], true));
+            && ($audience['year_levels'] === [] || in_array($standing['year_level'], $audience['year_levels'], true))
+            && Sections::admits($audience['sections'] ?? [], $standing);
     }
 
     /**
@@ -803,10 +836,15 @@ class ActivitySchedule extends Model
             $any->whereRaw('1 = 0');
 
             foreach ($periods as $period) {
-                ['program_id' => $programId, 'year_level' => $level] = $period['standing'];
+                ['program_id' => $programId, 'year_level' => $level, 'section_id' => $section] = $period['standing'];
+                // none of its sections for their program and year level, or their own one
+                $inSections = fn (Builder $query) => $query->when($level !== null && $programId !== null, fn (Builder $known) => $known->where(fn (Builder $sections) => $sections
+                    ->whereDoesntHave('sections', fn (Builder $theirs) => $theirs->where('program_id', $programId)->where('year_level', $level))
+                    ->when($section !== null, fn (Builder $own) => $own->orWhereHas('sections', fn (Builder $theirs) => $theirs->where('program_sections.id', $section)))));
 
                 // the activity's students, for its days without their own (one without a schedule: as they are now)
                 $any->orWhere(fn (Builder $activity) => $this->whereOpenToPrograms($activity, array_filter([$programId]))
+                    ->tap($inSections)
                     ->where(fn (Builder $levels) => $levels->whereDoesntHave('levels')
                         ->when($level !== null, fn (Builder $own) => $own->orWhereHas('levels', fn (Builder $years) => $years->where('year_level', $level))))
                     ->where(fn (Builder $days) => $days
@@ -815,6 +853,7 @@ class ActivitySchedule extends Model
 
                 // a day with its own
                 $any->orWhereHas('activityDays', fn (Builder $day) => $this->whereOpenToPrograms($within($day->where('own_audience', true), $period), array_filter([$programId]))
+                    ->tap($inSections)
                     ->where(fn (Builder $levels) => $levels->whereDoesntHave('yearLevels')
                         ->when($level !== null, fn (Builder $own) => $own->orWhereHas('yearLevels', fn (Builder $years) => $years->where('year_level', $level)))));
             }

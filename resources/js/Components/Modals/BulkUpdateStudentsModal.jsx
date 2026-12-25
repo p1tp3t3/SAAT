@@ -14,7 +14,7 @@ import { accepted, checkForm, required } from '@/utils/validation';
 
 /** What the file must look like (matches StudentBulkUpdateService's checks). */
 const GUIDELINES = [
-    'Use the CSV template (see the sample below). The first row must be exactly: ID Number, Program, Year Level (three columns, first sheet only).',
+    'Use the CSV template (see the sample below). The first row must be exactly: ID Number, Program, Year Level (three columns, first sheet only), with an optional fourth, Section, for a program divided into sections (empty keeps their section when it still fits).',
     'Put one student per row. Empty rows are ignored.',
     "Every row needs the student's ID number (as on their account), the program (its abbreviation, e.g. BSIT) and the year level (1, 2, 3 or 4).",
     'Only student accounts can be updated. An ID number may be in the file only once.',
@@ -24,11 +24,12 @@ const GUIDELINES = [
 ];
 
 /** Sample rows, the same as the downloadable template. */
-const SAMPLE_COLUMNS = ['ID Number', 'Program', 'Year Level'];
+const SAMPLE_COLUMNS = ['ID Number', 'Program', 'Year Level', 'Section'];
+// (Section: only for a program divided into sections, e.g. BSN; blank for the others)
 const SAMPLE_ROWS = [
-    ['2026-10001', 'BSIT', '2'],
-    ['2026-10002', 'BSHM', '3'],
-    ['2026-10003', 'BEED', '4'],
+    ['2026-10001', 'BSN', '2', 'A'],
+    ['2026-10002', 'BSHM', '3', ''],
+    ['2026-10003', 'BEED', '4', ''],
 ];
 
 /**
@@ -82,7 +83,7 @@ export default function BulkUpdateStudentsModal({ show, onClose }) {
                             file={form.data.bulk_file}
                             onChange={(file) => form.setData('bulk_file', file)}
                             error={form.errors.bulk_file}
-                            helperText="Columns: ID Number, Program, Year Level. Maximum 5 MB."
+                            helperText="Columns: ID Number, Program, Year Level, and Section if you like. Maximum 5 MB."
                         />
                         <Box>
                             <Checkbox

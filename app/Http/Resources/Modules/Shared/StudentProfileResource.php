@@ -33,6 +33,7 @@ class StudentProfileResource extends Resource
             'program' => $this->program?->abbreviation,
             'program_name' => $this->program?->program_name,
             'year_level' => Enrollment::yearLevelLabel($this->currentEnrollment?->year_level),
+            'section' => $this->currentEnrollment?->section?->name,
             'joined' => Present::date($this->created_at, 'M d, Y'),
         ];
     }

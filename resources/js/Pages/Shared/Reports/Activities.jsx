@@ -9,7 +9,10 @@ export default function Activities({ activities, isAdmin, programs, filters, ...
     return (
         <>
             <PageMeta title="Reports - Activities" />
-            <PageHeader title="Reports - Activities" subtitle={`Activities for ${isAdmin ? 'all activity organizers' : 'your organization'}`} />
+            <PageHeader
+                title="Reports - Activities"
+                subtitle={`Activities for ${isAdmin ? 'all activity organizers' : route().current('program-head.*') ? 'your programs' : 'your organization'}`}
+            />
             <ReportFilterBar savedType="activities" {...term} programs={programs} selectedProgram={filters.program_id ?? null} />
             <ActivityReportTable
                 list={activities}

@@ -14,6 +14,7 @@ import StatusChip from '@/Components/Others/StatusChip';
 import Alert from '@mui/material/Alert';
 import Paper from '@mui/material/Paper';
 import Box from '@mui/material/Box';
+import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
@@ -25,7 +26,7 @@ import { useState } from 'react';
  * A program: its details, how many students it has (by year level in the current semester), its program heads, its
  * students, the activities open to it and the analytics of its attendance. Administrators can edit it here; activity organizers only view it.
  */
-export default function Show({ program, yearLevels, programHead = null, students, activities, analytics, canManage = false }) {
+export default function Show({ program, yearLevels, sections = [], programHead = null, students, activities, analytics, canManage = false }) {
     const [editing, setEditing] = useState(false);
     const [tab, setTab] = useState('overview');
 
@@ -114,14 +115,32 @@ export default function Show({ program, yearLevels, programHead = null, students
                             />
                         </ContentCard>
 
-                        <ContentCard title="Students by Year Level" subtitle="In the current semester">
+                        <ContentCard title={sections.length ? 'Students by Year Level and Section' : 'Students by Year Level'} subtitle="In the current semester">
                             <Stack spacing={1.25}>
-                                {yearLevels.map((year) => (
-                                    <Box key={year.label} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
-                                        <Typography sx={{ color: year.level ? 'text.primary' : 'text.secondary' }}>{year.label}</Typography>
-                                        <Typography sx={{ fontWeight: 700 }}>{year.count}</Typography>
-                                    </Box>
-                                ))}
+                                {yearLevels.map((year) => {
+                                    const own = sections.filter((section) => section.year_level === year.level);
+                                    return (
+                                        <Box key={year.label}>
+                                            <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+                                                <Typography sx={{ color: year.level ? 'text.primary' : 'text.secondary' }}>{year.label}</Typography>
+                                                <Typography sx={{ fontWeight: 700 }}>{year.count}</Typography>
+                                            </Box>
+                                            {/* a program divided into sections: how many are in each */}
+                                            {own.length > 0 && (
+                                                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
+                                                    {own.map((section) => (
+                                                        <Chip
+                                                            key={section.id}
+                                                            size="small"
+                                                            variant="outlined"
+                                                            label={`Section ${section.name}${section.archived ? ' (archived)' : ''}: ${section.count}`}
+                                                        />
+                                                    ))}
+                                                </Box>
+                                            )}
+                                        </Box>
+                                    );
+                                })}
                             </Stack>
                         </ContentCard>
                     </Box>
@@ -134,7 +153,12 @@ export default function Show({ program, yearLevels, programHead = null, students
                     columns={[
                         { key: 'name', label: 'Student', render: (student) => <StackedCell primary={student.name} secondary={student.email} /> },
                         { key: 'id_number', label: 'ID Number', render: (student) => student.id_number ?? '—' },
-                        { key: 'year_level', label: 'Year Level', render: (student) => student.year_level_label ?? 'Not enrolled' },
+                        {
+                            key: 'year_level',
+                            label: 'Year Level',
+                            render: (student) =>
+                                student.year_level_label ? [student.year_level_label, student.section && `Section ${student.section}`].filter(Boolean).join(' · ') : 'Not enrolled',
+                        },
                         canManage && {
                             key: 'actions',
                             label: 'Actions',

@@ -33,7 +33,7 @@ class StudentAttendanceResource extends Resource
             'email' => $user->email,
             'avatar_url' => $user->avatarUrl(),
             'program' => $user->program?->abbreviation,
-            'year_level' => Enrollment::yearLevelLabel($user->currentEnrollment?->year_level),
+            'year_level' => Enrollment::levelLabel($user->currentEnrollment),
             'eligible' => $item['eligible'],
             'attended' => $item['attended'],
             'missed' => $item['missed'],

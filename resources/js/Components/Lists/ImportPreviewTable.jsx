@@ -46,6 +46,8 @@ function EditingRow({ token, row, number, programs, yearLevels, onDone }) {
         email: row.email,
         program: row.program_id ? row.program : '',
         year_level: Number.isInteger(row.year_level) ? row.year_level : '',
+        // (a program divided into sections; empty: none)
+        section: row.section ?? '',
     });
 
     const confirm = useConfirm();
@@ -144,6 +146,19 @@ function EditingRow({ token, row, number, programs, yearLevels, onDone }) {
                         ))}
                     </TextField>
                 </TableCell>
+                <TableCell sx={{ verticalAlign: 'top' }}>
+                    <TextField
+                        size="small"
+                        aria-label="Section"
+                        placeholder="None"
+                        value={form.data.section}
+                        onChange={(event) => form.setData('section', event.target.value.toUpperCase())}
+                        error={Boolean(form.errors.section)}
+                        helperText={form.errors.section}
+                        sx={{ width: 90 }}
+                        slotProps={{ htmlInput: { maxLength: 32 } }}
+                    />
+                </TableCell>
             </FormBusy>
             <StatusCells row={row} />
             <TableCell sx={{ verticalAlign: 'top' }}>
@@ -181,6 +196,7 @@ export default function ImportPreviewTable({ token, programs = [], yearLevels = 
         { key: 'email', label: 'Email' },
         { key: 'program', label: 'Program' },
         { key: 'year_level', label: 'Year Level', sortValue: (row) => (Number.isInteger(row.year_level) ? row.year_level : null) },
+        { key: 'section', label: 'Section' },
         { key: 'status', label: 'Status', sortValue: (row) => statusLabel[row.status] },
         { key: 'reason', label: 'Notes' },
         { key: 'actions', label: 'Actions' },
@@ -213,7 +229,7 @@ export default function ImportPreviewTable({ token, programs = [], yearLevels = 
                     <TableBody>
                         {list.length === 0 && (
                             <TableRow>
-                                <TableCell colSpan={14} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+                                <TableCell colSpan={15} align="center" sx={{ py: 5, color: 'text.secondary' }}>
                                     No rows match this filter.
                                 </TableCell>
                             </TableRow>
@@ -250,6 +266,7 @@ export default function ImportPreviewTable({ token, programs = [], yearLevels = 
                                     <TableCell sx={{ whiteSpace: 'nowrap', color: Number.isInteger(row.year_level) ? 'text.primary' : 'error.main' }}>
                                         {yearLabel(row.year_level)}
                                     </TableCell>
+                                    <TableCell>{row.section || '—'}</TableCell>
                                     <StatusCells row={row} />
                                     <TableCell>
                                         <RowActions actions={[{ label: 'Edit', icon: 'pencil', disabled: editingRow !== null, onClick: () => onEdit(row.row) }]} />

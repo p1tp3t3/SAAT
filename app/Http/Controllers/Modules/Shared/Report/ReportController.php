@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Services\AttendanceAnalysisService;
 use App\Services\AttendanceAnalyticsService;
 use App\Support\Present;
+use App\Support\ReportScope;
 use App\Support\TermFilter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -28,11 +29,26 @@ use Inertia\Response;
 class ReportController extends Controller
 {
     /**
-     * Activity organizer id to scope by, or null for administrators (all activities).
+     * What the user's reports cover (App\Support\ReportScope): administrators everything, activity organizers their
+     * activities, program heads the activities for their programs and their programs' students.
      */
-    protected function scopeId(Request $request): ?int
+    protected function scope(Request $request): ReportScope
     {
-        return $request->user()->hasRole('Administrator') ? null : $request->user()->id;
+        return ReportScope::for($request->user());
+    }
+
+    /** The programs to pick from: a program head's own, everyone else's all. */
+    protected function programs(ReportScope $scope)
+    {
+        return Program::query()->when($scope->programIds !== null, fn ($query) => $query->whereKey($scope->programIds))->orderBy('abbreviation')->get();
+    }
+
+    /** The program picked, when it is one the user can pick (null: none). */
+    protected function pickedProgram(ReportScope $scope, mixed $programId): ?int
+    {
+        $programId = (int) $programId ?: null;
+
+        return $programId && ($scope->programIds === null ? Program::whereKey($programId)->exists() : in_array($programId, $scope->programIds, true)) ? $programId : null;
     }
 
     /**
@@ -41,27 +57,29 @@ class ReportController extends Controller
      */
     protected function filteredAttendances(AttendanceReportRequest $request, bool $studentsOnly = true): Builder
     {
-        $organizerId = $this->scopeId($request);
+        $scope = $this->scope($request);
         $filters = $request->filters();
 
         return Attendance::query()
             ->with('activity', 'user.program', Attendance::KIOSK)
             ->when($studentsOnly, fn ($query) => $query->whereHas('user', fn ($user) => $user->withRole('Student')))
-            ->when($organizerId !== null, fn ($query) => $query->whereHas('activity', fn ($activity) => $activity->organizedBy($organizerId)))
+            ->when(! $scope->all(), fn ($query) => $query->whereHas('activity', fn ($activity) => $scope->activities($activity)))
+            // a program head's: their programs' students only
+            ->when($scope->programIds !== null, fn ($query) => $query->whereHas('user', fn ($user) => $scope->students($user)))
             ->when($filters['activity_id'] ?? null, fn ($query, $id) => $query->forActivity((int) $id))
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
-            ->when($filters['program_id'] ?? null, fn ($query, $id) => $query->whereHas('user', fn ($user) => $user->inProgram((int) $id)))
+            ->when($this->pickedProgram($scope, $filters['program_id'] ?? null), fn ($query, $id) => $query->whereHas('user', fn ($user) => $user->inProgram($id)))
             // the period: check-ins in it
             ->tap(fn ($query) => TermFilter::fromRequest($request)->attendances($query));
     }
 
     public function attendance(AttendanceReportRequest $request, AttendanceAnalyticsService $analytics): Response
     {
-        $organizerId = $this->scopeId($request);
+        $reportScope = $this->scope($request);
         $term = TermFilter::fromRequest($request);
         $filters = $request->filters();
         // what the cards count
-        $scope = [$organizerId, $term->from()?->toDateString(), $term->to()?->toDateString(), $filters['activity_id'] ?? null, $filters['program_id'] ?? null];
+        $scope = [$reportScope, $term->from()?->toDateString(), $term->to()?->toDateString(), $filters['activity_id'] ?? null, $this->pickedProgram($reportScope, $filters['program_id'] ?? null)];
 
         return Inertia::render('Shared/Reports/Attendance', [
             // counted: in the cards' totals (a check-in of a day that has not ended is not yet)
@@ -90,7 +108,7 @@ class ReportController extends Controller
                 'activity_number' => $row['activity']->fullNumber(),
             ])),
             'activities' => ActivitySchedule::query()
-                ->when($organizerId !== null, fn ($query) => $query->organizedBy($organizerId))
+                ->tap(fn ($query) => $reportScope->activities($query))
                 ->get()
                 ->sortBy([['title', 'asc'], ['sequence', 'asc']])->values()
                 // (schedules of the same activity: with their number)
@@ -98,40 +116,40 @@ class ReportController extends Controller
                     'id' => $activity->id,
                     'title' => $activity->title.($list->where('activity_id', $activity->activity_id)->count() > 1 ? " - {$activity->schedule_title} ({$activity->schedule_no})" : ''),
                 ])->values()),
-            'programs' => ProgramResource::many(Program::orderBy('abbreviation')->get()),
+            'programs' => ProgramResource::many($this->programs($reportScope)),
             'summary' => fn () => $analytics->globalSummary(...$scope),
             'filters' => $filters,
-            'isAdmin' => $organizerId === null,
+            'isAdmin' => $reportScope->all(),
             ...$term->props(),
         ]);
     }
 
     public function activities(ActivityReportRequest $request, AttendanceAnalyticsService $analytics): Response
     {
-        $organizerId = $this->scopeId($request);
+        $scope = $this->scope($request);
         $filters = $request->validated();
+        $programId = $this->pickedProgram($scope, $filters['program_id'] ?? null);
         $term = TermFilter::fromRequest($request);
         ActivityDay::updateStatuses();
 
         $activities = ActivitySchedule::with('organizer')
-            ->when($organizerId !== null, fn ($query) => $query->organizedBy($organizerId))
+            ->tap(fn ($query) => $scope->activities($query))
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->status($status))
-            ->when($organizerId === null ? ($filters['organizer_id'] ?? null) : null, fn ($query, $id) => $query->organizedBy($id))
+            ->when($scope->all() ? ($filters['organizer_id'] ?? null) : null, fn ($query, $id) => $query->organizedBy($id))
             // open to the program picked
-            ->when($filters['program_id'] ?? null, fn ($query, $id) => $query->forPrograms([(int) $id]))
+            ->when($programId, fn ($query, $id) => $query->forPrograms([$id]))
             ->tap(fn ($query) => $term->activities($query))
             ->get();
 
         // the period's days and the program's students only, when picked
-        $performance = $analytics->activityPerformance(
-            $organizerId, $term->from()?->toDateString(), $term->to()?->toDateString(), isset($filters['program_id']) ? (int) $filters['program_id'] : null,
-        )->keyBy(fn ($item) => $item['activity']->id);
+        $performance = $analytics->activityPerformance($scope, $term->from()?->toDateString(), $term->to()?->toDateString(), $programId)
+            ->keyBy(fn ($item) => $item['activity']->id);
 
         return Inertia::render('Shared/Reports/Activities', [
             'activities' => $activities->map(fn (ActivitySchedule $activity) => ActivityReportResource::one($activity, $performance->get($activity->id)))->values(),
-            'programs' => ProgramResource::many(Program::orderBy('abbreviation')->get()),
-            'filters' => array_filter(['program_id' => $filters['program_id'] ?? null, 'status' => $filters['status'] ?? null]),
-            'isAdmin' => $organizerId === null,
+            'programs' => ProgramResource::many($this->programs($scope)),
+            'filters' => array_filter(['program_id' => $programId, 'status' => $filters['status'] ?? null]),
+            'isAdmin' => $scope->all(),
             ...$term->props(),
         ]);
     }
@@ -142,23 +160,22 @@ class ReportController extends Controller
      */
     public function summary(Request $request, AttendanceAnalysisService $analysisService, AttendanceAnalyticsService $analytics): Response
     {
-        $organizerId = $this->scopeId($request);
+        $scope = $this->scope($request);
         $term = TermFilter::fromRequest($request);
         ActivityDay::updateStatuses();
-        $programId = $request->integer('program_id') ?: null;
-        $programId = $programId && Program::whereKey($programId)->exists() ? $programId : null;
+        $programId = $this->pickedProgram($scope, $request->integer('program_id'));
 
         $activityQuery = ActivitySchedule::query()
-            ->when($organizerId !== null, fn ($query) => $query->organizedBy($organizerId))
+            ->tap(fn ($query) => $scope->activities($query))
             ->when($programId, fn ($query, $id) => $query->forPrograms([$id]))
             ->tap(fn ($query) => $term->activities($query));
 
         $studentAttendances = Attendance::query()
-            ->whereHas('user', fn ($user) => $user->withRole('Student')->when($programId, fn ($users, $id) => $users->inProgram($id)))
+            ->whereHas('user', fn ($user) => $scope->students($user->withRole('Student'))->when($programId, fn ($users, $id) => $users->inProgram($id)))
             ->forActivity((clone $activityQuery)->select('activity_schedules.id'))
             ->tap(fn ($query) => $term->attendances($query));
 
-        $analyses = $analysisService->dashboardAnalyses($organizerId)
+        $analyses = $analysisService->dashboardAnalyses($scope)
             ->when($programId, fn ($items, $id) => $items->filter(fn (array $item) => (int) $item['user']->program_id === $id)->values());
         // a period: the rolling average over its activity days only
         if ($term->active()) {
@@ -183,7 +200,7 @@ class ReportController extends Controller
                 ->orderByDesc('attendances_count')->take(5)->get()),
             'analyses' => RollingAverageResource::many($analyses),
             'rollingWindow' => (int) config('attendance_analysis.rolling_window', 5),
-            'programs' => ProgramResource::many(Program::orderBy('abbreviation')->get()),
+            'programs' => ProgramResource::many($this->programs($scope)),
             'filters' => array_filter(['program_id' => $programId]),
             ...$term->props(),
         ]);

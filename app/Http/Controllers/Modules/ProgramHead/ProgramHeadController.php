@@ -71,7 +71,7 @@ class ProgramHeadController extends Controller
     public function attendance(Request $request): Response
     {
         $scope = $this->scope($request);
-        $students = $this->programs->inYearLevel($scope['term']->filterStudents($this->programs->students($scope['ids'])), $scope['yearLevel'], $scope['term']);
+        $students = $this->programs->inSection($this->programs->inYearLevel($scope['term']->filterStudents($this->programs->students($scope['ids'])), $scope['yearLevel'], $scope['term']), $scope['section'], $scope['term']);
         $activityStats = $this->programs->activityStats($scope['term']->filterActivities($this->programs->activities($scope['ids'])), $students);
 
         return Inertia::render('ProgramHead/Attendance', [
@@ -105,7 +105,7 @@ class ProgramHeadController extends Controller
     public function students(Request $request): Response
     {
         $scope = $this->scope($request);
-        $students = $this->programs->inYearLevel($scope['term']->filterStudents($this->programs->students($scope['ids'])), $scope['yearLevel'], $scope['term']);
+        $students = $this->programs->inSection($this->programs->inYearLevel($scope['term']->filterStudents($this->programs->students($scope['ids'])), $scope['yearLevel'], $scope['term']), $scope['section'], $scope['term']);
 
         return Inertia::render('ProgramHead/Students', [
             ...$scope['props'],
@@ -150,15 +150,20 @@ class ProgramHeadController extends Controller
 
         $yearLevel = ProgramAttendanceService::pickedYearLevel($request);
         $term = TermFilter::fromRequest($request);
+        // the program shown (the one picked, or their only one): its sections, when divided into sections
+        $sections = ProgramAttendanceService::sectionFilter($request, $selected ?? ($held->count() === 1 ? (int) $held->first()->id : null), $yearLevel);
 
         return [
             'ids' => $selected ? [$selected] : $held->pluck('id')->map(fn ($id) => (int) $id)->all(),
             'yearLevel' => $yearLevel,
+            'section' => $sections['selected'],
             'term' => $term,
             'props' => [
                 'programs' => ProgramResource::many($held),
                 'selectedProgram' => $selected,
                 'selectedYearLevel' => $yearLevel,
+                'sections' => $sections['options'],
+                'selectedSection' => $sections['selected'],
                 ...$term->props(),
             ],
         ];

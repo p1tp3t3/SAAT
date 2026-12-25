@@ -15,6 +15,9 @@ use Illuminate\Support\Collection;
  * 1st and 2nd Year, the program head can still set Jan 5 for the 3rd and 4th Year. And the other way round: once a
  * program head has every year level of their program on a day, an activity for every program cannot use that day.
  *
+ * Sections (App\Support\Sections) split a year level: activities for different sections of it do not clash, and a year
+ * level only some of whose sections are taken is still open.
+ *
  * Only days that still take place count: not cancelled, of activities that are not archived.
  */
 class AudienceConflicts
@@ -27,16 +30,17 @@ class AudienceConflicts
      * @param  array<int, string>  $dates  'Y-m-d'
      * @param  array<int, int>  $programIds
      * @param  array<int, int>  $yearLevels
+     * @param  array<int, array>  $sections  the sections it is limited to (Sections::rows)
      * @return array<string, array{activities: array<int, string>, taken: array<int, array<int, int>>, open: array<int, int>}>
      */
-    public static function find(array $dates, array $programIds, array $yearLevels, ?int $exceptActivityId = null): array
+    public static function find(array $dates, array $programIds, array $yearLevels, ?int $exceptActivityId = null, array $sections = []): array
     {
         if ($dates === [] || $programIds === []) {
             return [];
         }
 
         $allLevels = array_keys(Enrollment::YEAR_LEVELS);
-        $levels = $yearLevels !== [] ? array_values(array_intersect($allLevels, array_map('intval', $yearLevels))) : $allLevels;
+        $mine = ['year_levels' => $yearLevels !== [] ? array_values(array_intersect($allLevels, array_map('intval', $yearLevels))) : [], 'sections' => $sections];
         $allPrograms = null;
 
         $days = ActivityDay::query()
@@ -66,13 +70,13 @@ class AudienceConflicts
                 $shared = array_intersect($programIds, $theirPrograms);
 
                 foreach ($shared as $programId) {
-                    $takenAll[$programId] = array_values(array_unique([...($takenAll[$programId] ?? []), ...$theirLevels]));
-                }
+                    // (a year level only some of whose sections they have is still open)
+                    $whole = array_filter($theirLevels, fn (int $level) => Sections::of($theirs['sections'], $programId, $level) === []);
+                    $takenAll[$programId] = array_values(array_unique([...($takenAll[$programId] ?? []), ...$whole]));
 
-                $clashLevels = array_values(array_intersect($levels, $theirLevels));
-                if ($shared !== [] && $clashLevels !== []) {
-                    $titles[] = $activity->title;
-                    foreach ($shared as $programId) {
+                    $clashLevels = Sections::sharedLevels($programId, $mine, $theirs);
+                    if ($clashLevels !== []) {
+                        $titles[] = $activity->title;
                         $clashes[$programId] = array_values(array_unique([...($clashes[$programId] ?? []), ...$clashLevels]));
                     }
                 }

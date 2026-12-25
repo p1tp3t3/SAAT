@@ -3,8 +3,7 @@ import SelectInput from '@/Components/Inputs/SelectInput';
 import DataTable from '@/Components/Lists/DataTable';
 import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
 import Icon from '@/Components/Others/Icon';
-import StatusChip from '@/Components/Others/StatusChip';
-import { programOptions, ucfirst } from '@/utils/format';
+import { programOptions } from '@/utils/format';
 import { useForm } from '@inertiajs/react';
 import Button from '@mui/material/Button';
 import Box from '@mui/material/Box';
@@ -13,12 +12,14 @@ import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import { checkForm, required } from '@/utils/validation';
 
-const statusOptions = ['enrolled', 'dropped', 'graduated'].map((status) => ({ value: status, label: ucfirst(status) }));
-const statusTone = { enrolled: 'success', dropped: 'error', graduated: 'primary' };
-
-/** Add a student's enrollment for a semester they have none in yet (program, year level, status). Enrollments are not edited or removed. */
+/** Add a student's enrollment in the current semester (program, year level, and section of a program divided into sections; the student is enrolled). Enrollments are not edited or removed. */
 function EnrollmentModal({ open, onClose, user, semesters, programs, yearLevels }) {
-    const form = useForm({ semester_id: '', program_id: '', year_level: '', status: 'enrolled' });
+    const form = useForm({ semester_id: '', program_id: '', year_level: '', section_id: '' });
+    // the sections of the chosen program's year level (a program divided into sections; not archived ones)
+    const program = programs.find((item) => String(item.id) === String(form.data.program_id));
+    const sections = program?.has_sections ? (program.sections ?? []).filter((section) => String(section.year_level) === String(form.data.year_level) && !section.archived) : [];
+    // a new program or year level: its section is chosen again
+    const pick = (field) => (event) => form.setData((current) => ({ ...current, [field]: event.target.value, section_id: '' }));
 
     useEffect(() => {
         if (!open) {
@@ -30,14 +31,14 @@ function EnrollmentModal({ open, onClose, user, semesters, programs, yearLevels 
             semester_id: semesters[0]?.value ?? '',
             program_id: user.program_id ?? '',
             year_level: '',
-            status: 'enrolled',
+            section_id: '',
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
 
     const submit = (event) => {
         event.preventDefault();
-        if (!checkForm(form, { semester_id: required('semester'), program_id: required('program'), year_level: required('year level'), status: required('status') })) {
+        if (!checkForm(form, { semester_id: required('semester'), program_id: required('program'), year_level: required('year level') })) {
             return;
         }
         form.post(route('admin.users.enrollments.store', user.id), { preserveScroll: true, onSuccess: onClose });
@@ -63,7 +64,7 @@ function EnrollmentModal({ open, onClose, user, semesters, programs, yearLevels 
                             label="Program"
                             required
                             value={form.data.program_id}
-                            onChange={(event) => form.setData('program_id', event.target.value)}
+                            onChange={pick('program_id')}
                             options={programOptions(programs)}
                             error={form.errors.program_id}
                         />
@@ -73,19 +74,29 @@ function EnrollmentModal({ open, onClose, user, semesters, programs, yearLevels 
                             placeholder="Select year level"
                             required
                             value={form.data.year_level}
-                            onChange={(event) => form.setData('year_level', event.target.value)}
+                            onChange={pick('year_level')}
                             options={yearLevels}
                             error={form.errors.year_level}
                         />
-                        <SelectInput
-                            id="enrollmentStatus"
-                            label="Status"
-                            required
-                            value={form.data.status}
-                            onChange={(event) => form.setData('status', event.target.value)}
-                            options={statusOptions}
-                            error={form.errors.status}
-                        />
+                        {program?.has_sections && (
+                            <SelectInput
+                                id="enrollmentSection"
+                                label="Section"
+                                value={form.data.section_id}
+                                onChange={(event) => form.setData('section_id', event.target.value)}
+                                disabled={!sections.length}
+                                options={[{ value: '', label: 'No section' }, ...sections.map((section) => ({ value: section.id, label: `Section ${section.name}` }))]}
+                                error={form.errors.section_id}
+                                helperText={
+                                    form.data.year_level
+                                        ? sections.length
+                                            ? `${program.abbreviation} is divided into sections.`
+                                            : 'This year level has no sections.'
+                                        : 'Choose the year level first.'
+                                }
+                                slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+                            />
+                        )}
                     </Stack>
                 </ModalBody>
                 <ModalFooter>
@@ -126,7 +137,7 @@ export default function EnrollmentHistory({ user, list, semesters, programs, yea
                     { key: 'semester', label: 'Semester', render: (row) => (row.is_current ? `${row.semester} (current)` : row.semester) },
                     { key: 'program', label: 'Program' },
                     { key: 'year_level_label', label: 'Year Level', render: (row) => row.year_level_label ?? 'Not set' },
-                    { key: 'status', label: 'Status', render: (row) => <StatusChip label={ucfirst(row.status)} tone={statusTone[row.status]} /> },
+                    { key: 'section', label: 'Section', render: (row) => row.section ?? '—' },
                 ]}
                 rows={list}
                 searchable={false}

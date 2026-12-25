@@ -4,7 +4,7 @@ import Service from '@/Services/Service';
  * Academic programs: create, update, delete. Each call resolves with the server's { message, program? }.
  */
 export default class ProgramService extends Service {
-    /** data: { program_name, abbreviation } */
+    /** data: { program_name, abbreviation, has_sections, sections: [{ id?, year_level, name }] } */
     create(data) {
         return this.sendPostData('programs.store', {}, data);
     }

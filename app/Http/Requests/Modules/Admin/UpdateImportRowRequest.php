@@ -28,6 +28,7 @@ class UpdateImportRowRequest extends FormRequest
             'suffix' => trim((string) $this->input('suffix')),
             'email' => strtolower(trim((string) $this->input('email'))),
             'program' => strtoupper(trim((string) $this->input('program'))),
+            'section' => strtoupper(trim((string) $this->input('section'))),
         ]);
     }
 
@@ -42,6 +43,8 @@ class UpdateImportRowRequest extends FormRequest
             'email' => ['required', 'string', 'email', 'max:255'],
             'program' => ['required', 'string', 'max:32', 'exists:program,abbreviation'],
             'year_level' => ['required', 'integer', 'between:1,4'],
+            // the section, for a program divided into sections (checked with the row: UserImportService)
+            'section' => ['nullable', 'string', 'max:32'],
         ];
     }
 

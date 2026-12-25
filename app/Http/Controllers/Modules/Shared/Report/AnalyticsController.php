@@ -12,7 +12,9 @@ use App\Models\Activity;
 use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
+use App\Models\Enrollment;
 use App\Models\Program;
+use App\Models\ProgramSection;
 use App\Models\Semester;
 use App\Models\User;
 use App\Services\AttendanceAnalysisService;
@@ -66,6 +68,8 @@ class AnalyticsController extends Controller
                 'average_distance' => $averageDistance === null ? null : number_format((float) $averageDistance, 1),
             ],
             'programBreakdown' => $this->activityPrograms($activity, $onCounted, $counted),
+            'yearLevelBreakdown' => $this->activityYearLevels($activity, $onCounted, $counted),
+            'sectionBreakdown' => $this->activitySections($activity, $onCounted, $counted),
             'days' => $this->activityDays($activity, $attendances, $analytics),
             'checkInTimes' => $this->checkInTimes($attendances),
             'attendances' => AnalyticsAttendanceResource::many($attendances),
@@ -125,11 +129,18 @@ class AnalyticsController extends Controller
             ->groupBy('activity_schedule_id');
         $students = User::query()->withRole('Student')->with('program', 'latestEnrollment', 'roles', 'enrollments')->get();
         $byProgram = [];
+        $byYearLevel = [];
+        $bySection = [];
         // a student's program on a date (the one they were expected by), by its abbreviation
         $abbreviations = Program::pluck('abbreviation', 'id');
         $programOn = fn (User $student, string $date) => $abbreviations->get($student->standingIn(Semester::idOn($date))['program_id'] ?? 0) ?? 'No program';
+        // and their year level then (99: none known)
+        $yearOn = fn (User $student, string $date) => $student->standingIn(Semester::idOn($date))['year_level'] ?? 99;
+        // and their section then ("BSN 1-A"; null: not in one)
+        $sections = ProgramSection::with('program')->get()->mapWithKeys(fn (ProgramSection $section) => [$section->id => $section->program?->abbreviation.' '.$section->code()]);
+        $sectionOn = fn (User $student, string $date) => $sections->get($student->standingIn(Semester::idOn($date))['section_id'] ?? 0);
 
-        $rows = $schedules->map(function (ActivitySchedule $schedule) use ($records, $students, $analytics, $programOn, &$byProgram) {
+        $rows = $schedules->map(function (ActivitySchedule $schedule) use ($records, $students, $analytics, $programOn, $yearOn, $sectionOn, &$byProgram, &$byYearLevel, &$bySection) {
             $held = $schedule->endedDays();
             $slots = $held->map->slot()->all();
             // check-ins on its held days, by students that day was for
@@ -144,12 +155,22 @@ class AnalyticsController extends Controller
                     if ($schedule->isEligibleOn($student, $day)) {
                         $key = $programOn($student, $day->dateString());
                         $byProgram[$key]['expected'] = ($byProgram[$key]['expected'] ?? 0) + 1;
+                        $level = $yearOn($student, $day->dateString());
+                        $byYearLevel[$level]['expected'] = ($byYearLevel[$level]['expected'] ?? 0) + 1;
+                        if ($section = $sectionOn($student, $day->dateString())) {
+                            $bySection[$section]['expected'] = ($bySection[$section]['expected'] ?? 0) + 1;
+                        }
                     }
                 }
             }
             foreach ($attended as $record) {
                 $key = $programOn($record->user, $record->attendance_date->toDateString());
                 $byProgram[$key]['attended'] = ($byProgram[$key]['attended'] ?? 0) + 1;
+                $level = $yearOn($record->user, $record->attendance_date->toDateString());
+                $byYearLevel[$level]['attended'] = ($byYearLevel[$level]['attended'] ?? 0) + 1;
+                if ($section = $sectionOn($record->user, $record->attendance_date->toDateString())) {
+                    $bySection[$section]['attended'] = ($bySection[$section]['attended'] ?? 0) + 1;
+                }
             }
 
             $days = $schedule->days()->filter(fn (ActivityDay $day) => $schedule->takesPlace($day));
@@ -192,6 +213,18 @@ class AnalyticsController extends Controller
                 'attended' => $item['attended'] ?? 0,
                 'attendance_rate' => ($item['expected'] ?? 0) ? round(($item['attended'] ?? 0) / $item['expected'] * 100, 2) : null,
             ])->sortKeys()->values(),
+            'yearLevels' => collect($byYearLevel)->sortKeys()->map(fn (array $item, int $level) => [
+                'year_level' => $level === 99 ? 'No year level' : Enrollment::yearLevelLabel($level),
+                'expected' => $item['expected'] ?? 0,
+                'attended' => $item['attended'] ?? 0,
+                'attendance_rate' => ($item['expected'] ?? 0) ? round(($item['attended'] ?? 0) / $item['expected'] * 100, 2) : null,
+            ])->values(),
+            'sections' => collect($bySection)->sortKeys(SORT_NATURAL)->map(fn (array $item, string $section) => [
+                'section' => $section,
+                'expected' => $item['expected'] ?? 0,
+                'attended' => $item['attended'] ?? 0,
+                'attendance_rate' => ($item['expected'] ?? 0) ? round(($item['attended'] ?? 0) / $item['expected'] * 100, 2) : null,
+            ])->values(),
         ];
     }
 
@@ -277,27 +310,62 @@ class AnalyticsController extends Controller
     /** Each program's students, and their check-ins out of those expected on these days. */
     protected function activityPrograms(ActivitySchedule $activity, Collection $attendances, Collection $days): Collection
     {
-        $students = User::query()
-            ->with('program', 'latestEnrollment', 'roles', 'enrollments')
+        return $this->eligibleStudents($activity)
+            ->groupBy(fn (User $student) => $student->program_id ?? 0)
+            ->map(fn (Collection $group) => [
+                'program' => $group->first()->program instanceof Program ? $group->first()->program->abbreviation : null,
+                ...$this->groupAttendance($activity, $attendances, $days, $group),
+            ])->values();
+    }
+
+    /** Each year level's students (their current one, 1st to 4th; then those with none), and their check-ins out of those expected on these days. */
+    protected function activityYearLevels(ActivitySchedule $activity, Collection $attendances, Collection $days): Collection
+    {
+        return $this->eligibleStudents($activity)
+            ->groupBy(fn (User $student) => $student->currentEnrollment?->year_level ?? 99)
+            ->sortKeys()
+            ->map(fn (Collection $group, int $level) => [
+                'year_level' => $level === 99 ? 'No year level' : Enrollment::yearLevelLabel($level),
+                ...$this->groupAttendance($activity, $attendances, $days, $group),
+            ])->values();
+    }
+
+    /** Each section's students (their current one, "BSN 1-A"; students not in a section left out), and their check-ins out of those expected on these days. */
+    protected function activitySections(ActivitySchedule $activity, Collection $attendances, Collection $days): Collection
+    {
+        return $this->eligibleStudents($activity)
+            ->filter(fn (User $student) => $student->currentEnrollment?->section)
+            ->groupBy(fn (User $student) => Enrollment::sectionGroup($student->currentEnrollment, $student->program?->abbreviation))
+            ->sortKeys(SORT_NATURAL)
+            ->map(fn (Collection $group, string $section) => [
+                'section' => $section,
+                ...$this->groupAttendance($activity, $attendances, $days, $group),
+            ])->values();
+    }
+
+    /** The students the activity is open to. */
+    private function eligibleStudents(ActivitySchedule $activity): Collection
+    {
+        return User::query()
+            ->with('program', 'latestEnrollment', 'currentEnrollment.section', 'roles', 'enrollments')
             ->withRole('Student')
             ->get()
             ->filter(fn (User $student) => $activity->isEligibleFor($student))
-            ->groupBy(fn (User $student) => $student->program_id ?? 0);
+            ->values();
+    }
 
-        return $students->map(function (Collection $programStudents) use ($activity, $attendances, $days) {
-            $userIds = $programStudents->pluck('id');
-            $attendedCount = $attendances->whereIn('user_id', $userIds)->whereIn('status', Attendance::ATTENDED)->count();
-            $expected = $programStudents->sum(fn (User $student) => $days->filter(fn (ActivityDay $day) => $activity->isEligibleOn($student, $day))->count());
-            $program = $programStudents->first()->program;
+    /** A group of students: their check-ins out of those expected on these days. */
+    private function groupAttendance(ActivitySchedule $activity, Collection $attendances, Collection $days, Collection $group): array
+    {
+        $attended = $attendances->whereIn('user_id', $group->pluck('id'))->whereIn('status', Attendance::ATTENDED)->count();
+        $expected = $group->sum(fn (User $student) => $days->filter(fn (ActivityDay $day) => $activity->isEligibleOn($student, $day))->count());
 
-            return [
-                'program' => $program instanceof Program ? $program->abbreviation : null,
-                'students' => $programStudents->count(),
-                'expected' => $expected,
-                'attended' => $attendedCount,
-                'attendance_rate' => $expected ? min(100, round($attendedCount / $expected * 100, 2)) : null,
-            ];
-        })->values();
+        return [
+            'students' => $group->count(),
+            'expected' => $expected,
+            'attended' => $attended,
+            'attendance_rate' => $expected ? min(100, round($attended / $expected * 100, 2)) : null,
+        ];
     }
 
     /** An activity's analytics: for the activity organizer or program head who runs it (not administrators). */

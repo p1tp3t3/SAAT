@@ -1,5 +1,5 @@
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
-import ProgramFields from '@/Components/Forms/ProgramFields';
+import ProgramFields, { programFormData } from '@/Components/Forms/ProgramFields';
 import ConfirmDialog from '@/Components/Modals/ConfirmDialog';
 import { confirmCreate, confirmUpdate, useConfirm } from '@/Providers/ConfirmProvider';
 import DialogShell, { ModalBody, ModalFooter, ModalForm, ModalHeader } from '@/Components/Modals/DialogShell';
@@ -17,14 +17,14 @@ import { checkForm, required } from '@/utils/validation';
  * On success the dialog closes and the page reloads its data (the success message comes with it).
  */
 export function ProgramFormModal({ show, program = null, onClose }) {
-    const form = useServiceForm({ program_name: '', abbreviation: '' });
+    const form = useServiceForm(programFormData(null));
     const confirm = useConfirm();
     const notify = useNotice();
 
     useEffect(() => {
         if (show) {
             form.clearErrors();
-            form.setData({ program_name: program?.program_name ?? '', abbreviation: program?.abbreviation ?? '' });
+            form.setData(programFormData(program));
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [show, program]);

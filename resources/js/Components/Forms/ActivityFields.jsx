@@ -107,7 +107,8 @@ function PillGroup({ options, selected, onToggle, disabled, label }) {
 
 /**
  * Who can attend: all programs or specific ones (one or more), and every year level or specific ones;
- * data: program_scope ('all' | 'specific'), program_ids (strings), year_levels (numbers, empty = every year level).
+ * data: program_scope ('all' | 'specific'), program_ids (strings), year_levels (numbers, empty = every year level),
+ * section_ids (strings): for a program divided into sections, some sections of a year level (none = all of its students).
  * A program head opens activities only to the programs they head (`programs` holds just those): no "All programs".
  * taken: the year levels other activities already have on its days ({ [level]: [titles] }, takenYearLevels): they are
  * disabled (and so is "All year levels"), unless chosen already (so they can be taken out).
@@ -200,6 +201,70 @@ export function AudienceFields({ data, setData, programs, errors = {}, programEr
                 />
                 {(errors.year_levels || errors['year_levels.0']) && <FormHelperText error>{errors.year_levels || errors['year_levels.0']}</FormHelperText>}
             </Box>
+
+            <SectionPicker
+                data={data}
+                programs={specific ? programs.filter((program) => programIds.includes(String(program.id))) : programs}
+                onChange={(ids) => update('section_ids', ids)}
+                disabled={busy}
+            />
+        </Box>
+    );
+}
+
+/**
+ * The sections of the chosen programs divided into sections, by year level (the chosen ones, or all): "All" (every
+ * student of that year level) or some of its sections. Only shown when such a program is chosen.
+ */
+function SectionPicker({ data, programs, onChange, disabled }) {
+    const levels = data.year_levels?.length ? data.year_levels.map(Number) : YEAR_LEVELS.map((level) => level.value);
+    const chosen = (data.section_ids ?? []).map(String);
+    const groups = programs
+        .filter((program) => program.has_sections)
+        .flatMap((program) =>
+            levels
+                .map((level) => ({
+                    key: `${program.id}-${level}`,
+                    label: `${program.abbreviation} ${YEAR_LEVELS.find((item) => item.value === level)?.label ?? ''}`,
+                    sections: (program.sections ?? []).filter((section) => Number(section.year_level) === level && (!section.archived || chosen.includes(String(section.id)))),
+                }))
+                .filter((group) => group.sections.length > 0),
+        );
+    if (!groups.length) {
+        return null;
+    }
+
+    return (
+        <Box sx={{ mt: 2 }}>
+            <FormLabel sx={{ display: 'block', mb: 0.5, fontSize: '0.875rem' }}>Sections</FormLabel>
+            <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', mb: 1 }}>
+                All, or only some sections of a year level.
+            </Typography>
+            <Stack spacing={1}>
+                {groups.map((group) => {
+                    const ids = group.sections.map((section) => String(section.id));
+                    const picked = chosen.filter((id) => ids.includes(id));
+                    return (
+                        <Box key={group.key} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+                            <Typography variant="body2" sx={{ minWidth: 112, fontWeight: 500 }}>
+                                {group.label}
+                            </Typography>
+                            <PillGroup
+                                label={`Sections of ${group.label}`}
+                                options={[{ value: 'all', label: 'All' }, ...group.sections.map((section) => ({ value: String(section.id), label: section.name }))]}
+                                selected={picked.length ? picked : ['all']}
+                                onToggle={(value) => {
+                                    const others = chosen.filter((id) => !ids.includes(id));
+                                    const next = value === 'all' ? [] : picked.includes(value) ? picked.filter((id) => id !== value) : [...picked, value];
+                                    // every section picked is the same as all of them
+                                    onChange([...others, ...(next.length === ids.length ? [] : next)]);
+                                }}
+                                disabled={disabled}
+                            />
+                        </Box>
+                    );
+                })}
+            </Stack>
         </Box>
     );
 }

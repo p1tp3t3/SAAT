@@ -276,8 +276,8 @@ it('gives each day of an activity its own students, in their own tables', functi
 
     expect($activity->program_scope)->toBe('all')
         ->and($activity->programs)->toHaveCount(0)
-        ->and($activity->audienceOf($one))->toBe(['scope' => 'specific', 'program_ids' => [$this->program->id], 'year_levels' => []])
-        ->and($activity->audienceOf($two))->toBe(['scope' => 'all', 'program_ids' => [], 'year_levels' => [3, 4]])
+        ->and($activity->audienceOf($one))->toBe(['scope' => 'specific', 'program_ids' => [$this->program->id], 'year_levels' => [], 'sections' => []])
+        ->and($activity->audienceOf($two))->toBe(['scope' => 'all', 'program_ids' => [], 'year_levels' => [3, 4], 'sections' => []])
         ->and(DB::table('activity_day_program')->where('activity_day_id', $one->id)->count())->toBe(1)
         ->and(DB::table('activity_day_year_level')->where('activity_day_id', $two->id)->count())->toBe(2);
 

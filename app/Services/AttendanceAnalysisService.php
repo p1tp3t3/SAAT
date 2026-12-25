@@ -11,6 +11,7 @@ use App\Services\RollingAverage\Stages\DetectTrend;
 use App\Services\RollingAverage\Stages\FlagBelowThreshold;
 use App\Services\RollingAverage\Stages\SummarizePattern;
 use App\Services\RollingAverage\Stages\TakeRollingWindow;
+use App\Support\ReportScope;
 use Illuminate\Pipeline\Pipeline;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -79,16 +80,20 @@ class AttendanceAnalysisService
     /**
      * The students with attendance history (for activity organizers: those their ended activities were open to).
      */
-    public function dashboardAnalyses(?int $organizerId = null): Collection
+    public function dashboardAnalyses(ReportScope|int|null $organizerId = null): Collection
     {
+        $scope = ReportScope::of($organizerId);
         $students = User::query()
             ->with(['program', 'roles', 'latestEnrollment', 'currentEnrollment', 'enrollments', 'attendances'])
             ->whereHas('roles', fn ($roles) => $roles->where('name', 'Student'))
+            ->tap(fn ($query) => $scope->students($query))
             ->orderByName()
             ->get();
 
-        if ($organizerId !== null) {
-            $theirs = $this->endedActivities()->where('organizer_id', $organizerId);
+        if (! $scope->all()) {
+            // the students of the scope's activities that have ended
+            $ids = $scope->activities(ActivitySchedule::query())->pluck('activity_schedules.id');
+            $theirs = $this->endedActivities()->whereIn('id', $ids);
             $students = $students->filter(fn (User $student) => $theirs->contains(fn (ActivitySchedule $activity) => $activity->isEligibleFor($student)));
         }
 

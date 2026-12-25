@@ -33,6 +33,7 @@ export default function AnalyticsOverview({
     yearLevelRolling,
     programRolling,
     programYearRolling = [],
+    programSectionRolling = [],
     needsAttention,
     analyses,
     studentHref,
@@ -42,7 +43,14 @@ export default function AnalyticsOverview({
     // By Program and Year Level: the program shown (the first one at first)
     // ('' = all programs: every student's year level, the first one shown)
     const [program, setProgram] = useState('');
-    const programYears = program === '' ? withRate(yearLevelRolling, byYearLevel) : (programYearRolling.find((item) => item.program === program)?.groups ?? []);
+    // a program divided into sections is shown by section ("1-A") instead of by year level
+    // (the page of one program: its own sections, if it has some)
+    const sectionsOf = (name) => programSectionRolling.find((item) => item.program === name)?.groups;
+    // (one program only, e.g. a program head of one: no program picker, its own year levels or sections)
+    const pickPrograms = showPrograms && programYearRolling.length > 1;
+    const only = !pickPrograms ? (programYearRolling[0]?.program ?? programSectionRolling[0]?.program) : null;
+    const sections = pickPrograms ? (program === '' ? null : sectionsOf(program)) : (sectionsOf(only) ?? programSectionRolling[0]?.groups);
+    const programYears = sections ?? (program === '' ? withRate(yearLevelRolling, byYearLevel) : (programYearRolling.find((item) => item.program === program)?.groups ?? []));
 
     return (
         <>
@@ -91,17 +99,17 @@ export default function AnalyticsOverview({
             </SectionCard>
 
             <Box id="analytics-groups" sx={{ mt: 3, scrollMarginTop: 16, display: 'grid', gap: 3 }}>
-                {showPrograms && (
+                {pickPrograms && (
                     <SectionCard title="By Program" subtitle={groupSubtitle}>
                         <GroupRollingChart list={withRate(programRolling, byProgram)} label="Rolling average by program" />
                     </SectionCard>
                 )}
                 {/* each year level: of all programs or of the program picked (the page of one program: its own, no picker) */}
                 <SectionCard
-                    title={showPrograms ? 'By Program and Year Level' : 'By Year Level'}
+                    title={pickPrograms ? 'By Program and Year Level' : sections ? 'By Section' : 'By Year Level'}
                     subtitle={groupSubtitle}
                     action={
-                        showPrograms && (
+                        pickPrograms && (
                             <SelectInput
                                 size="small"
                                 label="Program"
@@ -114,7 +122,10 @@ export default function AnalyticsOverview({
                         )
                     }
                 >
-                    <GroupRollingChart list={programYears} label={`Rolling average by year level, ${program || 'all programs'}`} />
+                    <GroupRollingChart
+                        list={programYears}
+                        label={`Rolling average by ${sections ? 'section' : 'year level'}, ${program || (pickPrograms ? 'all programs' : (only ?? 'this program'))}`}
+                    />
                 </SectionCard>
             </Box>
 

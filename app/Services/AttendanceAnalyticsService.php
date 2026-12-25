@@ -8,6 +8,7 @@ use App\Models\Attendance;
 use App\Models\Program;
 use App\Models\Semester;
 use App\Models\User;
+use App\Support\ReportScope;
 use Illuminate\Support\Collection;
 
 class AttendanceAnalyticsService
@@ -21,24 +22,38 @@ class AttendanceAnalyticsService
     /** @var array<string, array> what the totals count, worked out once per request (tally) */
     private array $tallies = [];
 
-    public function scopedAttendances(?int $organizerId = null): Collection
+    /** The attendance records of the scope's activities (an organizer id: theirs; null: all). */
+    public function scopedAttendances(ReportScope|int|null $scope = null): Collection
     {
+        $scope = ReportScope::of($scope);
+
         return Attendance::query()
             ->with(['user.program', 'user.latestEnrollment', 'user.roles', 'user.enrollments', 'activity.organizer', 'activity.activityDays'])
-            ->when($organizerId !== null, fn ($query) => $query->whereHas('activity', fn ($activity) => $activity->organizedBy($organizerId)))
+            ->when(! $scope->all(), fn ($query) => $query->whereHas('activity', fn ($activity) => $scope->activities($activity)))
             ->get();
+    }
+
+    /**
+     * The programs whose students count: the one picked, else the scope's (a program head's), else all (null).
+     *
+     * @return array<int, int>|null
+     */
+    private static function programsOf(ReportScope $scope, ?int $programId): ?array
+    {
+        return $programId !== null ? [$programId] : $scope->programIds;
     }
 
     /**
      * The totals of the activities' days that have ended. A period, an activity or a program narrows the expected and the
      * attended alike (a program: its students).
      */
-    public function globalSummary(?int $organizerId = null, ?string $from = null, ?string $to = null, ?int $activityId = null, ?int $programId = null): array
+    public function globalSummary(ReportScope|int|null $organizerId = null, ?string $from = null, ?string $to = null, ?int $activityId = null, ?int $programId = null): array
     {
         [$total, $held] = $this->tally($organizerId, $from, $to, $activityId, $programId);
+        $programs = self::programsOf(ReportScope::of($organizerId), $programId);
         $attendances = $held->flatMap(fn (array $item) => $item['records']);
         $attended = $attendances->whereIn('status', Attendance::ATTENDED)->count();
-        $expected = $held->sum(fn (array $item) => $this->expectedOn($item['activity'], $item['activity']->endedDays(), $programId));
+        $expected = $held->sum(fn (array $item) => $this->expectedOn($item['activity'], $item['activity']->endedDays(), $programs));
         $absent = max(0, $expected - $attended);
 
         return [
@@ -61,7 +76,7 @@ class AttendanceAnalyticsService
      *
      * @return array<int, int>
      */
-    public function countedIds(?int $organizerId = null, ?string $from = null, ?string $to = null, ?int $activityId = null, ?int $programId = null): array
+    public function countedIds(ReportScope|int|null $organizerId = null, ?string $from = null, ?string $to = null, ?int $activityId = null, ?int $programId = null): array
     {
         return $this->tally($organizerId, $from, $to, $activityId, $programId)[1]->flatMap(fn (array $item) => $item['records']->pluck('id'))->all();
     }
@@ -71,15 +86,16 @@ class AttendanceAnalyticsService
      *
      * @return Collection<int, array{activity: ActivitySchedule, day: ActivityDay, user: User}>
      */
-    public function absences(?int $organizerId = null, ?string $from = null, ?string $to = null, ?int $activityId = null, ?int $programId = null): Collection
+    public function absences(ReportScope|int|null $organizerId = null, ?string $from = null, ?string $to = null, ?int $activityId = null, ?int $programId = null): Collection
     {
         [, $held] = $this->tally($organizerId, $from, $to, $activityId, $programId);
+        $programs = self::programsOf(ReportScope::of($organizerId), $programId);
 
         return $held
-            ->flatMap(function (array $item) use ($programId) {
+            ->flatMap(function (array $item) use ($programs) {
                 $attended = $item['records']->whereIn('status', Attendance::ATTENDED)->groupBy(fn (Attendance $record) => $record->slot())->map->pluck('user_id');
 
-                return $item['activity']->endedDays()->flatMap(fn (ActivityDay $day) => collect($this->audienceIds($item['activity'], $day, $programId))
+                return $item['activity']->endedDays()->flatMap(fn (ActivityDay $day) => collect($this->audienceIds($item['activity'], $day, $programs))
                     ->diff($attended->get($day->slot(), []))
                     ->map(fn (int $id) => ['activity' => $item['activity'], 'day' => $day, 'user' => $this->students->find($id)]));
             })
@@ -88,11 +104,13 @@ class AttendanceAnalyticsService
     }
 
     /** What the totals are made of (globalSummary), by activity, the latest first: expected, attended, late, absent and the rate. */
-    public function rates(?int $organizerId = null, ?string $from = null, ?string $to = null, ?int $activityId = null, ?int $programId = null): Collection
+    public function rates(ReportScope|int|null $organizerId = null, ?string $from = null, ?string $to = null, ?int $activityId = null, ?int $programId = null): Collection
     {
+        $programs = self::programsOf(ReportScope::of($organizerId), $programId);
+
         return $this->tally($organizerId, $from, $to, $activityId, $programId)[1]
-            ->map(function (array $item) use ($programId) {
-                $expected = $this->expectedOn($item['activity'], $item['activity']->endedDays(), $programId);
+            ->map(function (array $item) use ($programs) {
+                $expected = $this->expectedOn($item['activity'], $item['activity']->endedDays(), $programs);
                 $attended = $item['records']->whereIn('status', Attendance::ATTENDED)->count();
 
                 return [
@@ -116,16 +134,18 @@ class AttendanceAnalyticsService
      *
      * @return array{0: int, 1: Collection<int, array{activity: ActivitySchedule, records: Collection<int, Attendance>}>}
      */
-    private function tally(?int $organizerId, ?string $from, ?string $to, ?int $activityId, ?int $programId): array
+    private function tally(ReportScope|int|null $organizerId, ?string $from, ?string $to, ?int $activityId, ?int $programId): array
     {
-        return $this->tallies[json_encode(func_get_args())] ??= (function () use ($organizerId, $from, $to, $activityId, $programId) {
+        $scope = ReportScope::of($organizerId);
+
+        return $this->tallies[json_encode([$scope, $from, $to, $activityId, $programId])] ??= (function () use ($scope, $from, $to, $activityId, $programId) {
             $activities = ActivitySchedule::query()
                 ->with('activityDays')
-                ->when($organizerId !== null, fn ($query) => $query->organizedBy($organizerId))
+                ->tap(fn ($query) => $scope->activities($query))
                 ->when($activityId, fn ($query, $id) => $query->whereKey($id))
                 ->get()
                 ->each(fn (ActivitySchedule $activity) => $activity->countWithin($from, $to));
-            $records = $this->eligibleAttendances($this->scopedAttendances($organizerId), $programId)->groupBy('activity_schedule_id');
+            $records = $this->eligibleAttendances($this->scopedAttendances($scope), self::programsOf($scope, $programId))->groupBy('activity_schedule_id');
 
             return [
                 ActivitySchedule::countActivities($activities),
@@ -141,30 +161,32 @@ class AttendanceAnalyticsService
      * Each activity's expected, attended and rate; a period (its days in it) or a program (its students) narrows them.
      * expected and present count a student once per day; expected_students and attended_students once in all.
      */
-    public function activityPerformance(?int $organizerId = null, ?string $from = null, ?string $to = null, ?int $programId = null): Collection
+    public function activityPerformance(ReportScope|int|null $organizerId = null, ?string $from = null, ?string $to = null, ?int $programId = null): Collection
     {
+        $scope = ReportScope::of($organizerId);
+        $programs = self::programsOf($scope, $programId);
         $activities = ActivitySchedule::query()
             ->with(['organizer', 'activityDays'])
-            ->when($organizerId !== null, fn ($query) => $query->organizedBy($organizerId))
+            ->tap(fn ($query) => $scope->activities($query))
             ->orderByStart('desc')
             ->get()
             ->each(fn (ActivitySchedule $activity) => $activity->countWithin($from, $to));
-        $attendances = $this->eligibleAttendances($this->scopedAttendances($organizerId), $programId)->groupBy('activity_schedule_id');
+        $attendances = $this->eligibleAttendances($this->scopedAttendances($scope), $programs)->groupBy('activity_schedule_id');
 
-        return $activities->map(function (ActivitySchedule $activity) use ($attendances, $programId) {
+        return $activities->map(function (ActivitySchedule $activity) use ($attendances, $programs) {
             $held = $this->heldDays($activity) > 0;
             $records = $attendances->get($activity->id, collect());
             // the days that have ended; before any has, the check-ins so far
             $checkIns = ($held ? $this->onEndedDays($activity, $records) : $records)->whereIn('status', Attendance::ATTENDED);
             $attended = $checkIns->count();
             // each student is expected on each day (for them) that has taken place; before any has, on the first day
-            $expected = $this->expectedOn($activity, $held ? $activity->endedDays() : $activity->days()->take(1), $programId);
+            $expected = $this->expectedOn($activity, $held ? $activity->endedDays() : $activity->days()->take(1), $programs);
 
             return [
                 'activity' => $activity,
                 'expected' => $expected,
                 'present' => $attended,
-                'expected_students' => $this->studentsOn($activity, $held ? $activity->endedDays() : $activity->days(), $programId),
+                'expected_students' => $this->studentsOn($activity, $held ? $activity->endedDays() : $activity->days(), $programs),
                 'attended_students' => $checkIns->unique('user_id')->count(),
                 // nobody is absent from (and there is no rate for) an activity that has not taken place yet
                 'absent' => $held ? max(0, $expected - $attended) : 0,
@@ -187,13 +209,13 @@ class AttendanceAnalyticsService
      *
      * @param  Collection<int, ActivityDay>  $days
      */
-    public function expectedOn(ActivitySchedule $activity, Collection $days, ?int $programId = null): int
+    public function expectedOn(ActivitySchedule $activity, Collection $days, int|array|null $programId = null): int
     {
         return $days->sum(fn (ActivityDay $day) => count($this->audienceIds($activity, $day, $programId)));
     }
 
     /** How many different students these days are for (each counted once). */
-    private function studentsOn(ActivitySchedule $activity, Collection $days, ?int $programId = null): int
+    private function studentsOn(ActivitySchedule $activity, Collection $days, int|array|null $programId = null): int
     {
         return $days->flatMap(fn (ActivityDay $day) => $this->audienceIds($activity, $day, $programId))->unique()->count();
     }
@@ -203,12 +225,14 @@ class AttendanceAnalyticsService
      *
      * @return array<int, int>
      */
-    private function audienceIds(ActivitySchedule $activity, ActivityDay $day, ?int $programId = null): array
+    private function audienceIds(ActivitySchedule $activity, ActivityDay $day, int|array|null $programId = null): array
     {
+        // (one program, several, or all: null)
+        $programs = is_int($programId) ? [$programId] : $programId;
         $this->students ??= User::query()->withRole('Student')->with(['latestEnrollment', 'enrollments', 'profile', 'program'])->get();
 
-        return $this->audienceIds[json_encode([$activity->audienceOf($day), Semester::idOn($day->dateString()), $programId])] ??= $this->students
-            ->filter(fn (User $user) => ($programId === null || $user->program_id === $programId) && $activity->isEligibleOn($user, $day))
+        return $this->audienceIds[json_encode([$activity->audienceOf($day), Semester::idOn($day->dateString()), $programs])] ??= $this->students
+            ->filter(fn (User $user) => ($programs === null || in_array((int) $user->program_id, $programs, true)) && $activity->isEligibleOn($user, $day))
             ->pluck('id')
             ->all();
     }
@@ -346,11 +370,12 @@ class AttendanceAnalyticsService
             && ($activity->end_date ?? $activity->start_date)?->lte(now());
     }
 
-    private function eligibleAttendances(Collection $attendances, ?int $programId = null): Collection
+    /** @param  array<int, int>|null  $programs  the programs whose students count (null: all) */
+    private function eligibleAttendances(Collection $attendances, ?array $programs = null): Collection
     {
         return $attendances->filter(fn (Attendance $attendance) => $attendance->user
             && $attendance->user->hasRole('Student')
-            && ($programId === null || (int) $attendance->user->program_id === $programId)
+            && ($programs === null || in_array((int) $attendance->user->program_id, $programs, true))
             && $attendance->activity
             && $attendance->activity->expects($attendance->user, $attendance->slot()));
     }

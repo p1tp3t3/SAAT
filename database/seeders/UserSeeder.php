@@ -26,6 +26,8 @@ class UserSeeder extends Seeder
         ['programhead.beed@campustrack.test', 'BEED', 'Head', 'Program Head', 'EMP-0004'],
         ['programhead.blis@campustrack.test', 'BLIS', 'Head', 'Program Head', 'EMP-0005'],
         ['programhead.bsit@campustrack.test', 'BSIT', 'Head', 'Program Head', 'EMP-0006'],
+        ['programhead.bsn@campustrack.test', 'BSN', 'Head', 'Program Head', 'EMP-0007'],
+        ['programhead.bsba@campustrack.test', 'BSBA', 'Head', 'Program Head', 'EMP-0008'],
     ];
 
     /** The demo student's program and year level (every student has a program: their enrollment in the current semester). */
@@ -37,6 +39,8 @@ class UserSeeder extends Seeder
         'programhead.beed@campustrack.test' => ['BEED'],
         'programhead.blis@campustrack.test' => ['BLIS'],
         'programhead.bsit@campustrack.test' => ['BSIT'],
+        'programhead.bsn@campustrack.test' => ['BSN'],
+        'programhead.bsba@campustrack.test' => ['BSBA'],
     ];
 
     public function run(): void

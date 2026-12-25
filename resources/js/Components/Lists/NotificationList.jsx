@@ -20,6 +20,8 @@ const typeIcon = {
     'time-out': 'logout',
     upcoming: 'calendar',
     attendance: 'clipboard',
+    activity: 'calendar',
+    alert: 'warning',
     security: 'lock',
 };
 

@@ -135,7 +135,16 @@ Route::middleware(['auth', 'verified', 'can:viewProgramHead'])->prefix('program-
     Route::get('attendance/{activity}', [ProgramHeadController::class, 'activity'])->name('activity');
     Route::get('students', [ProgramHeadController::class, 'students'])->name('students');
     Route::get('students/{user}/analytics', [AnalyticsController::class, 'student'])->name('students.analytics');
-    Route::get('analytics', [ProgramHeadController::class, 'analytics'])->middleware('report.filter')->name('analytics');
+    // analytics and reports share one filter (RememberReportFilter); the reports: the activities for their programs
+    // and their programs' students (App\Support\ReportScope)
+    Route::middleware('report.filter')->group(function () {
+        Route::get('analytics', [ProgramHeadController::class, 'analytics'])->name('analytics');
+        Route::prefix('reports')->name('reports.')->group(function () {
+            Route::get('/', [ReportController::class, 'summary'])->name('summary');
+            Route::get('attendance', [ReportController::class, 'attendance'])->name('attendance');
+            Route::get('activities', [ReportController::class, 'activities'])->name('activities');
+        });
+    });
 });
 
 // Staff pages shared by roles (each group says who can open it): activities, kiosks, attendance requests, programs
@@ -147,6 +156,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::prefix('activities/series/{series}')->name('activities.series.')->group(function () {
             Route::put('/', [ActivitySeriesController::class, 'update'])->name('update');
             Route::get('/', [ActivitySeriesController::class, 'show'])->name('show');
+            // a new schedule, on its own page (filled in from the latest one; ?date=Y-m-d: on that date)
+            Route::get('schedules/create', [ActivitySeriesController::class, 'createSchedule'])->name('schedules.create');
             // its analytics across its schedules (the activity organizer or program head who runs it)
             Route::get('analytics', [AnalyticsController::class, 'series'])->name('analytics');
             Route::post('analytics/generate', [AnalyticsController::class, 'generateSeries'])->name('analytics.generate');

@@ -22,7 +22,20 @@ export const targetLabel = (activity) => {
     }
     const programs = programsLabel(activity);
     const years = yearLevelsLabel(activity.year_levels ?? []);
-    return years ? `${programs} · ${years}` : programs;
+    // the sections it is limited to ("BSIT 1-A, 1-B"), when it has some
+    return [programs, years, activity.sections_label && `Sections ${activity.sections_label}`].filter(Boolean).join(' · ');
+};
+
+/** "BSIT 1-A, 1-B; BSN 2-C": sections by their ids, from the programs' own (the server's Sections::label). */
+export const sectionsLabel = (programs = [], ids = []) => {
+    const wanted = new Set((ids ?? []).map(Number));
+    return programs
+        .map((program) => {
+            const own = (program.sections ?? []).filter((section) => wanted.has(Number(section.id)));
+            return own.length ? `${program.abbreviation} ${own.map((section) => `${section.year_level}-${section.name}`).join(', ')}` : null;
+        })
+        .filter(Boolean)
+        .join('; ');
 };
 
 export const programOptions = (programs = []) => programs.map((program) => ({ value: program.id, label: `${program.abbreviation} - ${program.program_name}` }));

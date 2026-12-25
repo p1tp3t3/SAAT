@@ -6,8 +6,10 @@ use App\Models\Enrollment;
 use App\Models\Program;
 use App\Models\Role;
 use App\Models\User;
+use App\Support\Sections;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -25,8 +27,11 @@ class UserImportService
      */
     public const HEADERS = ['ID Number', 'Firstname', 'Middlename', 'Lastname', 'Suffix', 'email', 'Program', 'Year Level'];
 
-    /** The spreadsheet columns read (one per header: A to H). */
-    private const COLUMNS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    /** An optional last column: the student's section, for a program divided into sections (empty: none). */
+    public const SECTION_HEADER = 'Section';
+
+    /** The spreadsheet columns read (one per header: A to H, and I for the section). */
+    private const COLUMNS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
 
     /**
      * Step 1: read the file and check every row without saving anything.
@@ -46,6 +51,7 @@ class UserImportService
             'email' => $row['email'],
             'program' => $row['Program'],
             'year_level' => $row['Year Level'],
+            'section' => $row[self::SECTION_HEADER] ?? '',
         ], $this->readRows($file)));
     }
 
@@ -68,6 +74,7 @@ class UserImportService
                 'email' => $values['email'],
                 'program' => $values['program'],
                 'year_level' => $values['year_level'],
+                'section' => $values['section'] ?? '',
             ]
             : $row, $previewRows));
     }
@@ -90,6 +97,8 @@ class UserImportService
 
         $normalised = array_map(function (array $row) use ($programs): array {
             $program = strtoupper(trim((string) ($row['program'] ?? '')));
+            $yearLevel = self::yearLevel($row['year_level'] ?? '');
+            $section = Sections::named($programs[$program] ?? null, $yearLevel, (string) ($row['section'] ?? ''));
 
             return [
                 'row' => (int) $row['row'],
@@ -101,7 +110,10 @@ class UserImportService
                 'email' => strtolower(trim((string) ($row['email'] ?? ''))),
                 'program' => $program,
                 'program_id' => $programs[$program] ?? null,
-                'year_level' => self::yearLevel($row['year_level'] ?? ''),
+                'year_level' => $yearLevel,
+                'section' => strtoupper(trim((string) ($row['section'] ?? ''))),
+                'section_id' => $section['id'],
+                'section_error' => $section['error'],
             ];
         }, $rows);
 
@@ -139,6 +151,9 @@ class UserImportService
             if (! is_int($row['year_level']) || ! array_key_exists($row['year_level'], Enrollment::YEAR_LEVELS)) {
                 $messages[] = $row['year_level'] === '' ? 'The year level is required.' : 'The year level must be 1, 2, 3 or 4.';
             }
+            if ($row['section_error']) {
+                $messages[] = $row['section_error'];
+            }
 
             $status = $messages === [] ? 'ready' : 'invalid';
 
@@ -160,7 +175,7 @@ class UserImportService
             }
 
             return [
-                ...$row,
+                ...Arr::except($row, ['section_error']),
                 'status' => $status,
                 'reason' => $messages === [] ? null : implode(' ', array_unique($messages)),
             ];
@@ -237,7 +252,7 @@ class UserImportService
                 // the starting password "{ID number}-{LAST NAME}" (as a new account), changed at the first sign-in
                 $user->update(['password' => $user->resetPassword()]);
                 $user->addRole($studentRole);
-                app(EnrollmentService::class)->enrollCurrent($user, $programId, $yearLevel);
+                app(EnrollmentService::class)->enrollCurrent($user, $programId, $yearLevel, isset($row['section_id']) ? (int) $row['section_id'] : null);
             });
 
             return null;
@@ -296,8 +311,9 @@ class UserImportService
             }
 
             $sheet = $sheets[0];
-            if (($sheet['totalColumns'] ?? 0) !== count(self::HEADERS)) {
-                throw new InvalidArgumentException('The file must contain exactly '.count(self::HEADERS).' columns: '.implode(', ', self::HEADERS).'.');
+            // (the Section column is optional)
+            if (! in_array($sheet['totalColumns'] ?? 0, [count(self::HEADERS), count(self::HEADERS) + 1], true)) {
+                throw new InvalidArgumentException('The file must contain exactly '.count(self::HEADERS).' columns: '.implode(', ', self::HEADERS).' (and '.self::SECTION_HEADER.', if you like).');
             }
 
             $reader->setLoadSheetsOnly($sheet['worksheetName']);
@@ -320,20 +336,26 @@ class UserImportService
                 return ltrim($value, "\xEF\xBB\xBF");
             }, $headers);
 
-            if ($headers !== self::HEADERS) {
-                throw new InvalidArgumentException('The header row must be exactly: '.implode(', ', self::HEADERS).'.');
+            $headers = array_pad($headers, count(self::COLUMNS), '');
+            $withSection = strcasecmp($headers[count(self::HEADERS)], self::SECTION_HEADER) === 0;
+            if (array_slice($headers, 0, count(self::HEADERS)) !== self::HEADERS || (! $withSection && $headers[count(self::HEADERS)] !== '')) {
+                throw new InvalidArgumentException('The header row must be exactly: '.implode(', ', self::HEADERS).' (and '.self::SECTION_HEADER.', if you like).');
             }
+            $names = [...self::HEADERS, self::SECTION_HEADER];
 
             $rows = [];
             for ($rowNumber = 2; $rowNumber <= $worksheet->getHighestDataRow(); $rowNumber++) {
                 $values = $worksheet->rangeToArray("A{$rowNumber}:{$last}{$rowNumber}", null, true, false)[0] ?? [];
-                $values = array_pad($values, count(self::HEADERS), null);
+                $values = array_pad(array_slice($values, 0, count($names)), count($names), null);
+                if (! $withSection) {
+                    $values[count(self::HEADERS)] = null;
+                }
 
                 if (count(array_filter($values, static fn ($value): bool => trim((string) $value) !== '')) === 0) {
                     continue;
                 }
 
-                $rows[] = ['row' => $rowNumber, ...array_combine(self::HEADERS, array_map(fn ($value) => (string) ($value ?? ''), $values))];
+                $rows[] = ['row' => $rowNumber, ...array_combine($names, array_map(fn ($value) => (string) ($value ?? ''), $values))];
             }
 
             $spreadsheet->disconnectWorksheets();

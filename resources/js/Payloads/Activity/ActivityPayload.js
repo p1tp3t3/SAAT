@@ -33,12 +33,13 @@ export default class ActivityPayload extends Payload {
         return values;
     }
 
-    /** Who can attend: the programs (only for specific ones) and the year levels (none: every year level). */
+    /** Who can attend: the programs (only for specific ones), the year levels (none: every year level) and sections (none: all). */
     static audience(audience) {
         return {
             program_scope: audience.program_scope,
             program_ids: audience.program_scope === 'specific' ? (audience.program_ids ?? []).map(Number) : [],
             year_levels: audience.year_levels ?? [],
+            section_ids: (audience.section_ids ?? []).map(Number),
         };
     }
 

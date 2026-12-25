@@ -32,14 +32,20 @@ export default function Form({ user, roles, programs }) {
         program_id: user?.program_id ?? '',
         program_ids: user?.program_ids ?? [],
         year_level: user?.year_level ?? '',
+        section_id: user?.section_id ?? '',
         color: user?.color ?? '',
     });
+
+    // a student already: their program, year level and section are changed on the Enrollment tab (Add Enrollment),
+    // not here (made a student here: they are chosen, as their first enrollment)
+    const enrolled = isEdit && user.roles?.some((role) => role.name === 'Student');
+    const showProgram = !(enrolled && form.data.role === 'Student');
 
     const confirm = useConfirm();
 
     const submit = async (event) => {
         event.preventDefault();
-        if (!checkForm(form, userRules(form.data, { isEdit }))) {
+        if (!checkForm(form, userRules(form.data, { isEdit, showProgram }))) {
             return;
         }
         if (!(await confirm(isEdit ? confirmUpdate('user', fullName(form.data)) : confirmCreate('user', fullName(form.data))))) {
@@ -65,6 +71,7 @@ export default function Form({ user, roles, programs }) {
                         roles={roles}
                         programs={programs}
                         isEdit={isEdit}
+                        showProgram={showProgram}
                         idNumber={user?.id_number}
                         passwordAction={isEdit && <ResetPasswordButton user={user} disabled={form.processing} />}
                     />

@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Schema;
  *                                  a day keeps whether it has its own students (activity_days.own_audience)
  *   attendance_marks               the Time In and Time Out of each attendance (were columns of attendances)
  *   activity_day_id                the day an attendance (or a request) is for, a foreign key (was its activity, date and session)
+ *   program.has_sections           added: a program can be divided into sections (program_sections)
+ *   enrollments.program_section_id added: a student's section in the semester
  *
  * Every step looks at what the database has, so it can be run again.
  */
@@ -35,9 +37,35 @@ class NormalizedTables
         self::roles($command);
         self::reportFilters($command);
         self::programScopes($command);
+        self::programSections($command);
         self::attendanceMarks($command);
         foreach (['attendances' => 'attendance records', 'attendance_requests' => 'attendance requests'] as $table => $name) {
             self::activityDays($command, $table, $name);
+        }
+    }
+
+    /**
+     * Sectioning can be turned on per program (program.has_sections; the sections are in program_sections), and a
+     * student's enrollment has their section (enrollments.program_section_id).
+     */
+    private static function programSections(Command $command): void
+    {
+        if (Schema::hasTable('program') && ! Schema::hasColumn('program', 'has_sections')) {
+            Schema::table('program', fn ($table) => $table->boolean('has_sections')->default(false)->after('abbreviation'));
+            $command->info('Programs can now be divided into sections (program.has_sections).');
+        }
+        // (an old database brought to the clean migrations has them recorded, so the table is made here)
+        if (Schema::hasTable('program') && ! Schema::hasTable('program_sections')) {
+            (require database_path('migrations/2026_11_26_000008_1_create_program_sections_table.php'))->up();
+            $command->info('The program_sections table was made.');
+        }
+        if (Schema::hasTable('program_sections') && ! Schema::hasColumn('program_sections', 'archived_at')) {
+            Schema::table('program_sections', fn ($table) => $table->timestamp('archived_at')->nullable()->after('name'));
+            $command->info('A section with students or activities can now be archived (program_sections.archived_at).');
+        }
+        if (Schema::hasTable('enrollments') && ! Schema::hasColumn('enrollments', 'program_section_id')) {
+            Schema::table('enrollments', fn ($table) => $table->foreignId('program_section_id')->nullable()->after('year_level')->constrained('program_sections')->restrictOnDelete());
+            $command->info("A student's enrollment now has their section (enrollments.program_section_id).");
         }
     }
 

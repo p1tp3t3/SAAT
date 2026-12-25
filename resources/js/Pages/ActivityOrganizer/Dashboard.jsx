@@ -62,7 +62,10 @@ export default function Dashboard({ stats, analyticsSummary, analyses, attendanc
             </Box>
 
             <Box sx={{ ...grid({ xs: '1fr', lg: '2fr 1fr' }), mt: 4 }}>
-                <SectionCard title="Attendance Trend" subtitle="Share of expected students who attended each of your latest activities, oldest first · hover a point for details">
+                <SectionCard
+                    title="Attendance Trend"
+                    subtitle="Share of expected students who attended each of your latest activities, oldest first · hover a point for details"
+                >
                     <TrendLine
                         points={attendanceTrend.map((item) => ({
                             key: item.id,

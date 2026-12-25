@@ -6,6 +6,8 @@ use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Attendance;
 use App\Models\Enrollment;
+use App\Models\Program;
+use App\Models\ProgramSection;
 use App\Models\User;
 use App\Services\RollingAverage\Stages\DetectTrend;
 use App\Support\Present;
@@ -36,6 +38,41 @@ class ProgramAttendanceService
         return $students->filter(fn (User $student) => ($term ? $term->yearLevelOf($student) : (int) $student->currentEnrollment?->year_level) === $yearLevel)->values();
     }
 
+    /** The students in a section (its id), or all of them (null): their section in the semester picked, else the current one. */
+    public function inSection(Collection $students, ?int $sectionId, ?TermFilter $term = null): Collection
+    {
+        if ($sectionId === null) {
+            return $students;
+        }
+
+        return $students->filter(fn (User $student) => ($term ? $term->sectionOf($student) : $student->currentEnrollment?->program_section_id) === $sectionId)->values();
+    }
+
+    /**
+     * The section filter of a list page: the sections of the program shown (when divided into sections; of the year
+     * level picked), and ?section=<id> when it is one of them.
+     *
+     * @return array{options: array<int, array{id: int, label: string}>, selected: ?int}
+     */
+    public static function sectionFilter(Request $request, ?int $programId, ?int $yearLevel): array
+    {
+        $program = $programId ? Program::find($programId) : null;
+        if (! $program?->has_sections) {
+            return ['options' => [], 'selected' => null];
+        }
+        $sections = $program->sections()->when($yearLevel, fn ($query) => $query->where('year_level', $yearLevel))->get();
+        $picked = $request->integer('section');
+
+        return [
+            // "Section A" within a year level, else "Section 1-A"
+            'options' => $sections->map(fn (ProgramSection $section) => [
+                'id' => $section->id,
+                'label' => 'Section '.($yearLevel ? $section->name : $section->code()).($section->archived_at ? ' (archived)' : ''),
+            ])->values()->all(),
+            'selected' => $sections->contains('id', $picked) ? $picked : null,
+        ];
+    }
+
     /** ?year_level=1-4 of a list page, or null (every year level). */
     public static function pickedYearLevel(Request $request): ?int
     {
@@ -54,7 +91,7 @@ class ProgramAttendanceService
         return User::query()
             ->withRole('Student')
             ->when($programIds !== null, fn ($query) => $query->inPrograms($programIds))
-            ->with(['roles', 'latestEnrollment', 'program', 'currentEnrollment', 'enrollments', 'attendances.activity.activityDays'])
+            ->with(['roles', 'latestEnrollment', 'program', 'currentEnrollment.section', 'enrollments', 'attendances.activity.activityDays'])
             ->orderByName()
             ->get();
     }
@@ -251,6 +288,17 @@ class ProgramAttendanceService
                             && Enrollment::yearLevelLabel($item['user']->currentEnrollment?->year_level) === $row['label']))['attendance_rate'],
                     ])->values(),
                 ])->values(),
+            // each sectioned program's sections ("1-A"): their rolling average and overall rate, one entry per program
+            'programSectionRolling' => $students->filter(fn (User $student) => $student->currentEnrollment?->section)
+                ->groupBy(fn (User $student) => $student->program?->abbreviation ?? 'No program')->sortKeys()
+                ->map(fn (Collection $group, string $program) => [
+                    'program' => $program,
+                    'groups' => $this->sectionRollingAverages($group, $activities, false)->map(fn (array $row) => [
+                        ...$row,
+                        'attendance_rate' => $rates($studentStats->filter(fn (array $item) => ($item['user']->program?->abbreviation ?? 'No program') === $program
+                            && $item['user']->currentEnrollment?->section?->code() === $row['label']))['attendance_rate'],
+                    ])->values(),
+                ])->values(),
             'needsAttention' => $studentStats
                 ->filter(fn (array $item) => $item['attendance_rate'] !== null)
                 ->sortBy('attendance_rate')
@@ -260,7 +308,7 @@ class ProgramAttendanceService
                     'name' => $item['user']->name,
                     'id_number' => $item['user']->id_number,
                     'program' => $item['user']->program?->abbreviation,
-                    'year_level' => Enrollment::yearLevelLabel($item['user']->currentEnrollment?->year_level),
+                    'year_level' => Enrollment::levelLabel($item['user']->currentEnrollment),
                     'attendance_rate' => $item['attendance_rate'],
                     'missed' => $item['missed'],
                 ])->values(),
@@ -294,6 +342,22 @@ class ProgramAttendanceService
         $groups = collect(Enrollment::YEAR_LEVELS)
             ->mapWithKeys(fn (string $label, int $level) => [$label => $students->filter(fn (User $student) => $student->currentEnrollment?->year_level === $level)->values()])
             ->filter(fn (Collection $group) => $group->isNotEmpty());
+
+        return $this->groupRollingAverages($groups, $activities);
+    }
+
+    /**
+     * The rolling average of each section (groupRollingAverages): the students' current one, "BSN 1-A"
+     * ($withProgram false: "1-A", for one program's students). Students not in a section are left out.
+     */
+    public function sectionRollingAverages(Collection $students, Collection $activities, bool $withProgram = true): Collection
+    {
+        $groups = $students->filter(fn (User $student) => $student->currentEnrollment?->section)
+            ->sortBy(fn (User $student) => sprintf('%s %d %s', $student->program?->abbreviation, $student->currentEnrollment->section->year_level, $student->currentEnrollment->section->name))
+            ->groupBy(fn (User $student) => $withProgram
+                ? Enrollment::sectionGroup($student->currentEnrollment, $student->program?->abbreviation)
+                : $student->currentEnrollment->section->code())
+            ->map->values();
 
         return $this->groupRollingAverages($groups, $activities);
     }

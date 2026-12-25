@@ -235,7 +235,7 @@ class ReportGeneratorController extends Controller
                 'id_number' => $student->id_number,
                 'name' => $student->name,
                 'program' => $student->program?->abbreviation,
-                'year_level' => Enrollment::yearLevelLabel($student->currentEnrollment?->year_level),
+                'year_level' => Enrollment::levelLabel($student->currentEnrollment),
                 'expected' => $expected,
                 'attended' => $attended,
                 'late' => $records->where('status', 'late')->count(),
@@ -278,7 +278,7 @@ class ReportGeneratorController extends Controller
                 'id_number' => $analysis['user']->id_number,
                 'name' => $analysis['user']->name,
                 'program' => $analysis['user']->program?->abbreviation,
-                'year_level' => Enrollment::yearLevelLabel($analysis['user']->currentEnrollment?->year_level),
+                'year_level' => Enrollment::levelLabel($analysis['user']->currentEnrollment),
                 'analyzed' => $analysis['activities_analyzed'],
                 'attended' => collect($analysis['window'])->where('score', '>', 0)->count(),
                 'rolling_value' => $analysis['rolling_attendance'],
@@ -314,9 +314,15 @@ class ReportGeneratorController extends Controller
             'byYearLevel' => $groupRows($groups->yearLevelRollingAverages($students, $newest)),
             // (a report of one program: its own row only, so none)
             'byProgram' => $programId ? collect() : $groupRows($groups->programRollingAverages($students, $newest)),
-            // each program's year levels (a report of one program: the same as By Year Level, so none)
-            'byProgramYear' => $programId ? collect() : $students->groupBy(fn (User $student) => $student->program?->abbreviation ?? 'No program')->sortKeys()
-                ->map(fn (Collection $program) => $groupRows($groups->yearLevelRollingAverages($program, $newest)))->filter->isNotEmpty(),
+            // each program's year levels, or its sections ("1-A") when it is divided into sections (a report of one
+            // program: the same as By Year Level, so none, unless it has sections)
+            'byProgramYear' => $byProgramYear = $students->filter(fn (User $student) => ! $programId || $student->program?->has_sections)
+                ->groupBy(fn (User $student) => $student->program?->abbreviation ?? 'No program')->sortKeys()
+                ->map(fn (Collection $program) => $groupRows($program->first()->program?->has_sections
+                    ? $groups->sectionRollingAverages($program, $newest, false)
+                    : $groups->yearLevelRollingAverages($program, $newest)))->filter->isNotEmpty(),
+            // the programs of By Program and Year Level shown by section
+            'sectioned' => $byProgramYear->keys()->filter(fn (string $abbreviation) => $students->first(fn (User $student) => $student->program?->abbreviation === $abbreviation)?->program?->has_sections)->values()->all(),
             'below' => $rows->where('below', true)->sortBy('rolling_value')->values(),
             'declining' => $rows->where('declining', true)->where('below', false)->values(),
             'window' => max(1, (int) config('attendance_analysis.rolling_window', 5)),
@@ -390,7 +396,7 @@ class ReportGeneratorController extends Controller
 
     private function studentList(User $user, ?int $programId): Collection
     {
-        return $this->students(User::query(), $user, $programId)->with(['program', 'latestEnrollment', 'currentEnrollment', 'enrollments', 'roles'])->get();
+        return $this->students(User::query(), $user, $programId)->with(['program', 'latestEnrollment', 'currentEnrollment.section', 'enrollments', 'roles'])->get();
     }
 
     /** The programs the user can report on (a program head: theirs). */

@@ -8,7 +8,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 
 /**
- * A student of a program (the program's view): name, ID number, email and year level in the current semester
+ * A student of a program (the program's view): name, ID number, email, year level and section in the current semester
  * (load currentEnrollment beforehand).
  *
  * @mixin User
@@ -26,6 +26,7 @@ class ProgramStudentResource extends Resource
             'email' => $this->email,
             'year_level' => $yearLevel,
             'year_level_label' => $yearLevel ? Enrollment::YEAR_LEVELS[$yearLevel] ?? null : null,
+            'section' => $this->currentEnrollment?->section?->name,
         ];
     }
 }

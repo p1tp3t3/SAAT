@@ -15,7 +15,7 @@ import Stack from '@mui/material/Stack';
  * User list (admin; the signed-in administrator is not listed). Each account has an Active toggle switch (a
  * deactivated account cannot sign in), and Delete only when no records are linked to it.
  */
-export default function UserTable({ list, currentUserId, onEdit, onDelete, title, action, filter }) {
+export default function UserTable({ list, currentUserId, onDelete, title, action, filter }) {
     const notify = useNotice();
     const [switching, setSwitching] = useState([]);
 
@@ -108,7 +108,6 @@ export default function UserTable({ list, currentUserId, onEdit, onDelete, title
                                         href: user.roles?.some((role) => role.name === 'Student') ? route('students.profile', user.id) : route('admin.users.show', user.id),
                                         hidden: user.has_page === false,
                                     },
-                                    { label: 'Edit', icon: 'pencil', onClick: () => onEdit(user) },
                                     // only an account with nothing linked to it (attendance, activities, enrollments) can be deleted
                                     { label: 'Delete', icon: 'trash', danger: true, onClick: () => onDelete(user), hidden: user.id === currentUserId || !user.deletable },
                                 ]}

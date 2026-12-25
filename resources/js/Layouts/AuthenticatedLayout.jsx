@@ -116,6 +116,19 @@ function navFor(user) {
                 children: [
                     { key: 'generate-report', label: 'Generate Report', href: route('reports.generate'), active: route().current('reports.generate') },
                     { key: 'analytics', label: 'Analytics', href: route('program-head.analytics'), active: route().current('program-head.analytics') },
+                    { key: 'summary', label: 'Summary', href: route('program-head.reports.summary'), active: route().current('program-head.reports.summary') },
+                    {
+                        key: 'attendance-report',
+                        label: 'Attendance',
+                        href: route('program-head.reports.attendance'),
+                        active: route().current('program-head.reports.attendance'),
+                    },
+                    {
+                        key: 'activity-reports',
+                        label: 'Activities',
+                        href: route('program-head.reports.activities'),
+                        active: route().current('program-head.reports.activities'),
+                    },
                 ],
             },
         ];
@@ -139,7 +152,7 @@ function navFor(user) {
  * The one layout for every signed-in page and every role (given to pages in Layouts/index.jsx):
  * - sidebar with the role's menu: an icon rail that widens on hover (a slide-out drawer below the lg breakpoint)
  * - top bar: fullscreen, dark mode, notifications, then the account block (picture, name, role)
- * - title bar: the page heading and subtitle on the left, the page's action buttons on the right
+ * - title bar: the page heading on the left (no description under it), the page's action buttons on the right
  *   (from the page's <PageMeta /> and <PageHeader />)
  */
 export default function AuthenticatedLayout({ children }) {
@@ -221,7 +234,8 @@ export default function AuthenticatedLayout({ children }) {
                         elevation={1}
                         sx={{
                             position: 'relative',
-                            zIndex: 1,
+                            // above the page's sticky filter bar (zIndex 3), so its shadow shows on every page
+                            zIndex: 4,
                             flexShrink: 0,
                             px: { xs: 2, md: 4 },
                             py: 1,
@@ -238,12 +252,6 @@ export default function AuthenticatedLayout({ children }) {
                                 <Typography component="h1" noWrap sx={{ fontWeight: 700, fontSize: { xs: '1rem', sm: '1.125rem' }, lineHeight: 1.3 }}>
                                     {heading}
                                 </Typography>
-                                {/* the page's description (PageHeader subtitle) */}
-                                {meta.subtitle && (
-                                    <Typography component="div" noWrap sx={{ mt: 0.25, fontSize: '0.8125rem', lineHeight: 1.4, color: 'text.secondary' }}>
-                                        {meta.subtitle}
-                                    </Typography>
-                                )}
                             </Box>
                         </Box>
                         {/* The page's <PageHeader action /> buttons */}
@@ -276,7 +284,8 @@ export default function AuthenticatedLayout({ children }) {
                         )}
                     </Paper>
 
-                    <Box component="main" sx={{ flex: 1, overflow: 'auto' }}>
+                    {/* relative: hidden (absolutely placed) elements, such as the charts' table views, stay inside it rather than stretching the window */}
+                    <Box component="main" sx={{ flex: 1, overflow: 'auto', position: 'relative' }}>
                         {meta.fullBleed ? (
                             children
                         ) : (

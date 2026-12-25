@@ -115,6 +115,8 @@ it('records a Time Out by ID number after the Time In is approved', function () 
     $out->update(['kiosk_id' => $this->kiosk->id]);
     $this->postJson(route('attendance-requests.approve', $out))->assertOk();
     expect(Attendance::sole()->check_out_time)->not->toBeNull();
+    // the student is told of each
+    expect($this->student->notifications()->where('type', 'attendance')->pluck('title')->sort()->values()->all())->toBe(['Your Time In was approved', 'Your Time Out was approved']);
     // reviewed once
     $this->postJson(route('attendance-requests.reject', $in), ['reason' => 'Late'])->assertStatus(409);
 });
@@ -129,6 +131,9 @@ it('lets the organizer reject with a reason, after which the student can send an
     expect($request->fresh())->status->toBe('rejected')->reason->toBe('The photo is not of the student.')->reviewed_by->toBe($this->organizer->id)
         ->and(Attendance::count())->toBe(0)
         ->and(ActivityLog::where('action', 'attendance-requests.reject')->value('properties')['reason'])->toBe('The photo is not of the student.');
+    // the student is told, with the reason
+    expect($this->student->notifications()->where('type', 'attendance')->sole())
+        ->title->toBe('Your Time In was rejected')->body->toBe('Orientation · Reason: The photo is not of the student.');
 
     $this->get(route('attendance-requests.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('Shared/Attendance/Requests', false)->has('requests', 1)

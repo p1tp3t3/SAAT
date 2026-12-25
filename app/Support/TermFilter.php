@@ -170,6 +170,22 @@ class TermFilter
         return $level === null ? null : (int) $level;
     }
 
+    /** A student's section (id) in the semester picked, else in the current semester (null: none). */
+    public function sectionOf(User $student): ?int
+    {
+        if ($this->semester) {
+            $id = $student->relationLoaded('enrollments')
+                ? $student->enrollments->where('semester_id', $this->semester->id)->sortByDesc('id')->first()?->program_section_id
+                : $student->enrollments()->where('semester_id', $this->semester->id)->latest('id')->value('program_section_id');
+
+            return $id === null ? null : (int) $id;
+        }
+
+        $id = $student->currentEnrollment?->program_section_id;
+
+        return $id === null ? null : (int) $id;
+    }
+
     /** Attendance records whose check-in is in it (a query). */
     public function attendances(Builder $query): Builder
     {

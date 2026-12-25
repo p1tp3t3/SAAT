@@ -9,6 +9,7 @@ use App\Jobs\ProcessQRAttendanceJob;
 use App\Models\Attendance;
 use App\Models\AttendanceRequest;
 use App\Support\ActivityLog;
+use App\Support\Notifications;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -97,6 +98,7 @@ class AttendanceRequestController extends Controller
 
             throw $exception;
         }
+        Notifications::requestReviewed($attendanceRequest);
 
         return response()->json(['message' => "{$name}'s {$attendanceRequest->modeLabel()} was approved."]);
     }
@@ -110,6 +112,7 @@ class AttendanceRequestController extends Controller
             return response()->json(['message' => 'This request has already been reviewed.'], 409);
         }
         ActivityLog::details(['reason' => $reason]);
+        Notifications::requestReviewed($attendanceRequest);
 
         return response()->json(['message' => "{$attendanceRequest->user->name}'s {$attendanceRequest->modeLabel()} was rejected."]);
     }

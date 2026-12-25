@@ -75,15 +75,19 @@ class ActivityOrganizerController extends Controller
         $picked = $request->integer('program');
         $selected = $picked && $programs->contains('id', $picked) ? $picked : null;
         $yearLevel = ProgramAttendanceService::pickedYearLevel($request);
+        // the program shown (the one picked, or the only one): its sections, when divided into sections
+        $sections = ProgramAttendanceService::sectionFilter($request, $selected ?? ($programs->count() === 1 ? (int) $programs->first()->id : null), $yearLevel);
 
         return [
             // a period: only the days in it count
             'activities' => $term->countIn($activities),
-            'students' => $this->attendance->inYearLevel($selected ? $students->where('program_id', $selected)->values() : $students, $yearLevel, $term),
+            'students' => $this->attendance->inSection($this->attendance->inYearLevel($selected ? $students->where('program_id', $selected)->values() : $students, $yearLevel, $term), $sections['selected'], $term),
             'props' => [
                 'programs' => ProgramResource::many($programs),
                 'selectedProgram' => $selected,
                 'selectedYearLevel' => $yearLevel,
+                'sections' => $sections['options'],
+                'selectedSection' => $sections['selected'],
                 ...$term->props(),
                 'activityCount' => ActivitySchedule::countActivities($activities),
             ],

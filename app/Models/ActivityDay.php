@@ -47,7 +47,7 @@ class ActivityDay extends Model
     protected $fillable = ['activity_schedule_id', 'date', 'session', 'starts_at', 'ends_at', 'registration_minutes', 'qr_code', 'status', 'own_audience', 'program_scope', 'location', 'venue_photo', 'latitude', 'longitude', 'geofence_radius'];
 
     /** Its own students come with it (none when the day is for the activity's), and its kiosks. */
-    protected $with = ['programs', 'yearLevels', 'kiosks:id,kiosk_code'];
+    protected $with = ['programs', 'yearLevels', 'sections', 'kiosks:id,kiosk_code'];
 
     protected $casts = [
         'date' => 'date:Y-m-d',
@@ -77,6 +77,12 @@ class ActivityDay extends Model
     public function programs(): BelongsToMany
     {
         return $this->belongsToMany(Program::class, 'activity_day_program')->orderBy('abbreviation');
+    }
+
+    /** The sections the day is limited to, when it has its own students (activity_day_section; see App\Support\Sections). */
+    public function sections(): BelongsToMany
+    {
+        return $this->belongsToMany(ProgramSection::class, 'activity_day_section')->orderBy('year_level')->orderBy('name');
     }
 
     /** The year levels the day is limited to, when it has its own students (none: every year level). */
@@ -129,12 +135,14 @@ class ActivityDay extends Model
     }
 
     /**
-     * Saves the day's own programs (only for program_scope specific) and year levels.
+     * Saves the day's own programs (only for program_scope specific), year levels and sections (already kept to them:
+     * Sections::keep).
      *
      * @param  array<int, int|string>  $programIds
      * @param  array<int, int|string>  $yearLevels
+     * @param  array<int, int|string>  $sectionIds
      */
-    public function syncAudience(array $programIds, array $yearLevels): void
+    public function syncAudience(array $programIds, array $yearLevels, array $sectionIds = []): void
     {
         $this->programs()->sync($this->program_scope === 'specific' ? array_values(array_unique(array_map('intval', $programIds))) : []);
         $this->scopeGiven = null;
@@ -142,7 +150,8 @@ class ActivityDay extends Model
         if ($this->hasOwnAudience()) {
             $this->yearLevels()->createMany(array_map(fn (int $level) => ['year_level' => $level], array_values(array_unique(array_map('intval', $yearLevels)))));
         }
-        $this->unsetRelation('programs')->unsetRelation('yearLevels');
+        $this->sections()->sync($this->hasOwnAudience() ? array_values(array_unique(array_map('intval', $sectionIds))) : []);
+        $this->unsetRelation('programs')->unsetRelation('yearLevels')->unsetRelation('sections');
     }
 
     /**

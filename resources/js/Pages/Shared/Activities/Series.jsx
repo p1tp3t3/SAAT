@@ -16,12 +16,12 @@ import { useEffect, useState } from 'react';
 
 /**
  * A reusable activity (ActivitySeriesController): its schedules, each time it is held, the latest first. A new schedule is filled
- * in from the latest one; ?new=1 opens its form (&date=Y-m-d: on that date). Archived once it is no longer used.
+ * in from the latest one, on its own page (Create); ?new=1 opens that page (&date=Y-m-d: on that date). Archived once it is no longer used.
  */
 export default function Series({ series, activities, programs, kiosks, scheduleActivities }) {
     const { auth } = usePage().props;
     const usable = series.can_manage && !series.archived;
-    // the form: { activity } to edit a schedule, { activity: null } for a new one
+    // the form: { activity } to edit a schedule (a new one has its own page)
     const [modal, setModal] = useState(null);
     const [renaming, setRenaming] = useState(false);
     const [deleting, setDeleting] = useState(null);
@@ -33,8 +33,11 @@ export default function Series({ series, activities, programs, kiosks, scheduleA
         const query = new URLSearchParams(window.location.search);
         if (!query.has('new')) return;
         const date = query.get('date');
-        if (usable) setModal({ activity: null, date: /^\d{4}-\d{2}-\d{2}$/.test(date ?? '') ? date : null });
-        // once: not again on a reload
+        // (old links) the New Schedule page
+        if (usable) {
+            router.visit(route('activities.series.schedules.create', { series: series.id, ...(/^\d{4}-\d{2}-\d{2}$/.test(date ?? '') ? { date } : {}) }), { replace: true });
+            return;
+        }
         router.replace({ url: window.location.pathname, preserveState: true, preserveScroll: true });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -77,7 +80,7 @@ export default function Series({ series, activities, programs, kiosks, scheduleA
                         {usable && (
                             <>
                                 {/* the page's main action, last */}
-                                <PrimaryButton startIcon={<Icon name="plus" className="h-5 w-5" />} onClick={() => setModal({ activity: null })}>
+                                <PrimaryButton startIcon={<Icon name="plus" className="h-5 w-5" />} href={route('activities.series.schedules.create', series.id)}>
                                     New Schedule
                                 </PrimaryButton>
                             </>
@@ -115,9 +118,6 @@ export default function Series({ series, activities, programs, kiosks, scheduleA
                 show={!!modal}
                 onClose={() => setModal(null)}
                 activity={modal?.activity ?? null}
-                series={modal && !modal.activity ? series : null}
-                latest={activities[0] ?? null}
-                initialDate={modal?.date ?? null}
                 programs={programs}
                 kiosks={kiosks}
                 scheduleActivities={scheduleActivities}

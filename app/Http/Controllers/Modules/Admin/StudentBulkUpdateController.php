@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Modules\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Admin\StudentBulkUpdateRequest;
 use App\Models\Program;
+use App\Models\ProgramSection;
 use App\Services\StudentBulkUpdateService;
 use App\Support\StudentBulkUpdateBatch;
 use Illuminate\Http\RedirectResponse;
@@ -163,7 +164,11 @@ class StudentBulkUpdateController extends Controller
 
         $programs = Program::notArchived()->orderBy('abbreviation')->pluck('abbreviation')->all();
         $program = fn (int $index) => $programs[$index % max(1, count($programs))] ?? 'BSIT';
-        $rows = [StudentBulkUpdateService::HEADERS, ['2026-10001', $program(0), 2], ['2026-10002', $program(1), 3], ['2026-10003', $program(2), 4]];
+        // (Section: only for a program divided into sections; empty keeps the student's section when it still fits)
+        // the first row: a program divided into sections and one of its sections, when there is one
+        $sectioned = ProgramSection::query()->whereHas('program', fn ($query) => $query->notArchived()->where('has_sections', true))
+            ->with('program')->orderBy('year_level')->orderBy('name')->first();
+        $rows = [[...StudentBulkUpdateService::HEADERS, StudentBulkUpdateService::SECTION_HEADER], $sectioned ? ['2026-10001', $sectioned->program->abbreviation, $sectioned->year_level, $sectioned->name] : ['2026-10001', $program(0), 2, ''], ['2026-10002', $program(1), 3, ''], ['2026-10003', $program(2), 4, '']];
         $filename = 'saat-student-bulk-update-template.'.$format;
 
         if ($format === 'csv') {

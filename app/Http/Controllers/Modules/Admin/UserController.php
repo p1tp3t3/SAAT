@@ -20,6 +20,7 @@ use App\Http\Resources\Modules\Shared\RoleResource;
 use App\Http\Resources\Modules\Shared\UserResource;
 use App\Models\Enrollment;
 use App\Models\Program;
+use App\Models\ProgramSection;
 use App\Models\Role;
 use App\Models\Semester;
 use App\Models\User;
@@ -111,7 +112,7 @@ class UserController extends Controller
             return redirect()->route('students.profile', $user);
         }
 
-        $user->load('roles', 'program', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program', 'headedPrograms', 'profile');
+        $user->load('roles', 'program', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program', 'enrollments.section', 'headedPrograms', 'profile');
 
         return Inertia::render('Admin/Users/Show', [
             'user' => UserDetailResource::one($user),
@@ -140,6 +141,10 @@ class UserController extends Controller
     public function update(UpdateUserRequest $request, User $user): RedirectResponse
     {
         $validated = $request->validated();
+        // a student already: their program, year level and section are changed with Add Enrollment (EnrollmentController), not here
+        if ($validated['role'] === 'Student' && $user->hasRole('Student')) {
+            unset($validated['program_id'], $validated['year_level'], $validated['section_id']);
+        }
 
         DB::transaction(function () use ($user, $validated) {
             // the name and the ID number cannot be edited
@@ -182,9 +187,15 @@ class UserController extends Controller
             $user->headedPrograms()->detach();
             $programId = $validated['role'] === 'Student' && isset($validated['program_id']) ? (int) $validated['program_id'] : null;
 
-            // a student's program and year level are their enrollment in the current semester
+            // a student's program, year level and section are their enrollment in the current semester
             if ($validated['role'] === 'Student' && $programId !== null) {
-                app(EnrollmentService::class)->enrollCurrent($user, $programId, isset($validated['year_level']) ? (int) $validated['year_level'] : null);
+                app(EnrollmentService::class)->enrollCurrent(
+                    $user,
+                    $programId,
+                    isset($validated['year_level']) ? (int) $validated['year_level'] : null,
+                    // (their section: one of the program and year level, or none)
+                    isset($validated['section_id']) ? (int) $validated['section_id'] : null,
+                );
             }
         }
 
@@ -254,12 +265,15 @@ class UserController extends Controller
         // each user's own program (abbreviation) and year level (1-4)
         $programs = Program::notArchived()->orderBy('abbreviation')->pluck('abbreviation')->all();
         $program = fn (int $index) => $programs[$index % max(1, count($programs))] ?? 'BSIT';
+        // the first row: a program divided into sections and one of its sections, when there is one
+        $sectioned = ProgramSection::query()->whereHas('program', fn ($query) => $query->notArchived()->where('has_sections', true))
+            ->with('program')->orderBy('year_level')->orderBy('name')->first();
         $rows = [
-            UserImportService::HEADERS,
-            // middle name and suffix may be left blank
-            ['2026-00101', 'Juan', 'Santos', 'Dela Cruz', 'Jr.', 'juan.delacruz@example.com', $program(0), 1],
-            ['2025-00102', 'Maria', 'Lopez', 'Santos', '', 'maria.santos@example.com', $program(1), 2],
-            ['2024-00103', 'Pedro', '', 'Reyes', 'III', 'pedro.reyes@example.com', $program(2), 3],
+            [...UserImportService::HEADERS, UserImportService::SECTION_HEADER],
+            // middle name, suffix and section (only for a program divided into sections) may be left blank
+            ['2026-00101', 'Juan', 'Santos', 'Dela Cruz', 'Jr.', 'juan.delacruz@example.com', ...($sectioned ? [$sectioned->program->abbreviation, $sectioned->year_level, $sectioned->name] : [$program(0), 1, ''])],
+            ['2025-00102', 'Maria', 'Lopez', 'Santos', '', 'maria.santos@example.com', $program(1), 2, ''],
+            ['2024-00103', 'Pedro', '', 'Reyes', 'III', 'pedro.reyes@example.com', $program(2), 3, ''],
         ];
 
         if ($format === 'csv') {
@@ -504,6 +518,7 @@ class UserController extends Controller
 
     private function programOptions(): array
     {
-        return ProgramResource::many(Program::notArchived()->orderBy('abbreviation')->get());
+        // (a student of a program divided into sections is put in one)
+        return ProgramResource::many(Program::notArchived()->with(['sections' => fn ($sections) => $sections->whereHas('program', fn ($program) => $program->where('has_sections', true))])->orderBy('abbreviation')->get());
     }
 }

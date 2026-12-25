@@ -14,7 +14,7 @@ import { accepted, checkForm, required } from '@/utils/validation';
 
 /** What the file must look like (matches UserImportService's checks). */
 const GUIDELINES = [
-    'Use the CSV template (see the sample below). The first row must be exactly: ID Number, Firstname, Middlename, Lastname, Suffix, email, Program, Year Level (eight columns, first sheet only).',
+    'Use the CSV template (see the sample below). The first row must be exactly: ID Number, Firstname, Middlename, Lastname, Suffix, email, Program, Year Level (eight columns, first sheet only), with an optional ninth, Section, for a program divided into sections.',
     'Put one user per row. Empty rows are ignored.',
     "Every row needs the student's ID number (e.g. 2026-00101), a first name, a last name, a valid email address, the program (its abbreviation, e.g. BSIT) and the year level (1, 2, 3 or 4).",
     'Middle name and suffix (e.g. Jr., Sr., III) are optional: leave the cell blank when there is none.',
@@ -26,11 +26,12 @@ const GUIDELINES = [
 ];
 
 /** Sample rows, the same as the downloadable template. */
-const SAMPLE_COLUMNS = ['ID Number', 'Firstname', 'Middlename', 'Lastname', 'Suffix', 'email', 'Program', 'Year Level'];
+const SAMPLE_COLUMNS = ['ID Number', 'Firstname', 'Middlename', 'Lastname', 'Suffix', 'email', 'Program', 'Year Level', 'Section'];
+// (Section: only for a program divided into sections, e.g. BSN; blank for the others)
 const SAMPLE_ROWS = [
-    ['2026-00101', 'Juan', 'Santos', 'Dela Cruz', 'Jr.', 'juan.delacruz@example.com', 'BSIT', '1'],
-    ['2025-00102', 'Maria', 'Lopez', 'Santos', '', 'maria.santos@example.com', 'BSHM', '2'],
-    ['2024-00103', 'Pedro', '', 'Reyes', 'III', 'pedro.reyes@example.com', 'BEED', '3'],
+    ['2026-00101', 'Juan', 'Santos', 'Dela Cruz', 'Jr.', 'juan.delacruz@example.com', 'BSN', '1', 'A'],
+    ['2025-00102', 'Maria', 'Lopez', 'Santos', '', 'maria.santos@example.com', 'BSHM', '2', ''],
+    ['2024-00103', 'Pedro', '', 'Reyes', 'III', 'pedro.reyes@example.com', 'BEED', '3', ''],
 ];
 
 /**
@@ -83,7 +84,7 @@ export default function ImportUsersModal({ show, onClose, programs }) {
                             file={form.data.import_file}
                             onChange={(file) => form.setData('import_file', file)}
                             error={form.errors.import_file}
-                            helperText="Columns: ID Number, Firstname, Middlename, Lastname, Suffix, email, Program, Year Level (middle name and suffix may be blank). Maximum 5 MB."
+                            helperText="Columns: ID Number, Firstname, Middlename, Lastname, Suffix, email, Program, Year Level, and Section if you like (middle name, suffix and section may be blank). Maximum 5 MB."
                         />
                         <Box>
                             <Checkbox

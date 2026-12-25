@@ -3,7 +3,7 @@ import PageMeta from '@/Components/Others/PageMeta';
 import { confirmCreate, confirmUpdate, useConfirm } from '@/Providers/ConfirmProvider';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
-import ProgramFields from '@/Components/Forms/ProgramFields';
+import ProgramFields, { programFormData } from '@/Components/Forms/ProgramFields';
 import ContentCard from '@/Components/Others/ContentCard';
 import PageHeader from '@/Components/Others/PageHeader';
 import { programService } from '@/Services/Program/ProgramService';
@@ -18,10 +18,7 @@ import { checkForm, required } from '@/utils/validation';
  */
 export default function Form({ program }) {
     const isEdit = !!program;
-    const form = useServiceForm({
-        program_name: program?.program_name ?? '',
-        abbreviation: program?.abbreviation ?? '',
-    });
+    const form = useServiceForm(programFormData(program));
 
     const confirm = useConfirm();
     const notify = useNotice();

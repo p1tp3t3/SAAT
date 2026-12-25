@@ -7,7 +7,7 @@ import Button from '@mui/material/Button';
 import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
-import { keyframes } from '@mui/material/styles';
+import { keyframes, useTheme } from '@mui/material/styles';
 import ButtonBase from '@mui/material/ButtonBase';
 import InputBase from '@mui/material/InputBase';
 import { ArrowRight, Eye, EyeOff, Lock, LogIn, Mail } from 'lucide-react';
@@ -18,6 +18,14 @@ import Typography from '@mui/material/Typography';
 const SUCCESS_DELAY_MS = 1200;
 
 const NAVY = '#1e3a8a';
+
+/** The sign-in page's own colours, for light and dark mode. */
+function useInk() {
+    const dark = useTheme().palette.mode === 'dark';
+    return dark
+        ? { accent: '#93c5fd', text: '#f1f5f9', label: '#cbd5e1', muted: '#94a3b8', rule: '#475569', hover: 'rgba(147, 197, 253, 0.12)', button: '#2563eb', buttonHover: '#1d4ed8' }
+        : { accent: NAVY, text: '#0f172a', label: '#475569', muted: '#94a3b8', rule: '#cbd5e1', hover: 'rgba(30, 58, 138, 0.08)', button: NAVY, buttonHover: '#172554' };
+}
 
 // Chrome's autofill fills the input without a change event: this no-op animation on :-webkit-autofill tells us
 const autofill = keyframes`from { opacity: 1; } to { opacity: 1; }`;
@@ -30,10 +38,11 @@ const autofill = keyframes`from { opacity: 1; } to { opacity: 1; }`;
  */
 function LineField({ id, label, placeholder, error, icon: FieldIcon, end, value, onFocus, onBlur, ...props }) {
     const busy = useFormBusy();
+    const ink = useInk();
     const [focused, setFocused] = useState(false);
     const [autofilled, setAutofilled] = useState(false);
     const raised = focused || autofilled || String(value ?? '') !== '';
-    const tone = error ? 'error.main' : focused ? NAVY : '#94a3b8';
+    const tone = error ? 'error.main' : focused ? ink.accent : ink.muted;
 
     return (
         <Box>
@@ -50,7 +59,7 @@ function LineField({ id, label, placeholder, error, icon: FieldIcon, end, value,
                         fontWeight: raised ? 600 : 400,
                         letterSpacing: raised ? '0.12em' : 0,
                         textTransform: raised ? 'uppercase' : 'none',
-                        color: error ? 'error.main' : raised ? (focused ? NAVY : '#475569') : '#94a3b8',
+                        color: error ? 'error.main' : raised ? (focused ? ink.accent : ink.label) : ink.muted,
                         pointerEvents: 'none',
                         transition: 'top 0.2s ease, left 0.2s ease, font-size 0.2s ease, letter-spacing 0.2s ease, color 0.2s ease',
                     }}
@@ -89,16 +98,16 @@ function LineField({ id, label, placeholder, error, icon: FieldIcon, end, value,
                     {...props}
                     sx={{
                         fontSize: '1rem',
-                        color: '#0f172a',
+                        color: ink.text,
                         py: 0.75,
                         borderBottom: '1px solid',
-                        borderColor: error ? 'error.main' : '#cbd5e1',
+                        borderColor: error ? 'error.main' : ink.rule,
                         boxShadow: error ? (theme) => `0 1px 0 ${theme.palette.error.main}` : 'none',
                         transition: 'border-color 0.2s, box-shadow 0.2s',
-                        '&:hover:not(.Mui-disabled)': { borderColor: error ? 'error.main' : '#94a3b8' },
-                        '&.Mui-focused': { borderColor: error ? 'error.main' : NAVY, boxShadow: (theme) => `0 1px 0 ${error ? theme.palette.error.main : NAVY}` },
+                        '&:hover:not(.Mui-disabled)': { borderColor: error ? 'error.main' : ink.muted },
+                        '&.Mui-focused': { borderColor: error ? 'error.main' : ink.accent, boxShadow: (theme) => `0 1px 0 ${error ? theme.palette.error.main : ink.accent}` },
                         '& input': { p: 0, fontSize: '1rem' },
-                        '& input::placeholder': { color: '#94a3b8', opacity: 1 },
+                        '& input::placeholder': { color: ink.muted, opacity: 1 },
                         '& input:-webkit-autofill': { animation: `${autofill} 1ms` },
                         // Edge's own show-password eye (the form has its own)
                         '& input::-ms-reveal, & input::-ms-clear': { display: 'none' },
@@ -125,6 +134,7 @@ export default function Login({ status, adminKey = null, signedIn = null }) {
         remember: false,
     });
     const notify = useNotice();
+    const ink = useInk();
     // a route limit (too many sign-in requests) comes back as an error notice
     const tooMany = usePage().props.flash?.error;
     const [showPassword, setShowPassword] = useState(false);
@@ -213,12 +223,12 @@ export default function Login({ status, adminKey = null, signedIn = null }) {
                                         fontWeight: 600,
                                         letterSpacing: '0.08em',
                                         textTransform: 'uppercase',
-                                        color: '#64748b',
+                                        color: ink.muted,
                                         p: 0.75,
                                         borderRadius: '50%',
                                         transition: 'background-color 0.2s, color 0.2s',
-                                        '&:hover': { color: NAVY, bgcolor: 'rgba(30, 58, 138, 0.08)' },
-                                        '&.Mui-focusVisible': { outline: `2px solid ${NAVY}`, outlineOffset: 2 },
+                                        '&:hover': { color: ink.accent, bgcolor: ink.hover },
+                                        '&.Mui-focusVisible': { outline: `2px solid ${ink.accent}`, outlineOffset: 2 },
                                     }}
                                 >
                                     {showPassword ? <EyeOff size={18} strokeWidth={1.75} /> : <Eye size={18} strokeWidth={1.75} />}
@@ -245,15 +255,15 @@ export default function Login({ status, adminKey = null, signedIn = null }) {
                             sx={{
                                 py: 1.5,
                                 borderRadius: '4px',
-                                bgcolor: NAVY,
+                                bgcolor: ink.button,
                                 letterSpacing: '0.04em',
                                 fontSize: '0.9375rem',
                                 justifyContent: 'space-between',
                                 px: 2.5,
                                 '& .MuiButton-endIcon': { transition: 'transform 0.2s' },
-                                '&:hover': { bgcolor: '#172554' },
+                                '&:hover': { bgcolor: ink.buttonHover },
                                 '&:hover .MuiButton-endIcon': { transform: 'translateX(4px)' },
-                                '&.Mui-disabled': { bgcolor: NAVY, color: 'rgba(255,255,255,0.75)' },
+                                '&.Mui-disabled': { bgcolor: ink.button, color: 'rgba(255,255,255,0.75)' },
                             }}
                         >
                             <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1.5 }}>

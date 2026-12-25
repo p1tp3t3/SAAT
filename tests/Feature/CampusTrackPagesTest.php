@@ -76,6 +76,8 @@ it('shows the analytics of an activity with its title, each day and the check-in
             ->where('activity.days', 1)
             ->has('days', 1)
             ->where('days.0.attended', 1)
+            // each year level's: together, the one check-in
+            ->where('yearLevelBreakdown', fn ($rows) => collect($rows)->sum('attended') === 1)
             ->has('checkInTimes', 1)
             ->where('checkInTimes.0.count', 1)
             ->missing('analyses'));
@@ -678,7 +680,7 @@ it('reviews an unchanged student as no change, and refuses a file with the wrong
 
     $bad = UploadedFile::fake()->createWithContent('bad.csv', "Email,Program,Year\nx@example.com,BSIT,1");
     $this->actingAs($this->admin)->post(route('admin.users.bulk-update'), ['bulk_file' => $bad, 'guidelines_accepted' => 1])
-        ->assertSessionHasErrors(['bulk_file' => 'The header row must be exactly: ID Number, Program, Year Level.']);
+        ->assertSessionHasErrors(['bulk_file' => 'The header row must be exactly: ID Number, Program, Year Level (and Section, if you like).']);
 
     $this->actingAs($this->admin)->get(route('admin.users.bulk-update.template', 'csv'))->assertOk()->assertDownload('saat-student-bulk-update-template.csv');
 });
@@ -1046,6 +1048,12 @@ it('lets a program head create activities for the programs they head only', func
         ->assertSessionHasNoErrors();
     expect($night->fresh()->title)->toBe('HM Night (moved)');
     $this->actingAs($head)->get(route('activities.show', $this->activity))->assertForbidden();
+
+    // an activity organizer sees it on the calendar, not in their list
+    $this->actingAs($this->organizer)->get(route('activities.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('activities', fn ($rows) => collect($rows)->pluck('title')->contains('HM Night (moved)'))
+            ->where('series', fn ($rows) => ! collect($rows)->pluck('organizer.name')->contains($head->name) && collect($rows)->pluck('title')->contains($this->activity->series->title)));
 
     // the activity organizer's pages stay theirs
     $this->actingAs($head)->get(route('organizer.reports.summary'))->assertForbidden();
@@ -1428,7 +1436,7 @@ it('validates the report and user filters with form requests and shapes the rows
 
     // enrollment and semester dates go through their requests too
     $this->actingAs($this->admin)->post(route('admin.users.enrollments.store', $this->student), ['year_level' => 9])
-        ->assertSessionHasErrors(['semester_id', 'program_id', 'year_level', 'status']);
+        ->assertSessionHasErrors(['semester_id', 'program_id', 'year_level']);
 });
 
 it('never sends the activity QR code to students', function () {

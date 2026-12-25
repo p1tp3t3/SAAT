@@ -89,6 +89,23 @@ it('lets only its organizer and the administrators add schedules, archive or del
     expect($this->series->schedules()->count())->toBe(1)->and($this->series->fresh()->isArchived())->toBeFalse();
 });
 
+it('opens a new schedule on its own page, filled in from the latest one, for its organizer only', function () {
+    $this->actingAs($this->organizer)->get(route('activities.series.schedules.create', [$this->series, 'date' => '2027-03-01']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('Shared/Activities/Create', false)
+            ->where('series.id', $this->series->getRouteKey())
+            ->where('latest.id', $this->series->schedules()->first()->getRouteKey())
+            ->where('initialDate', '2027-03-01'));
+    // a date that is not one: none
+    $this->actingAs($this->organizer)->get(route('activities.series.schedules.create', [$this->series, 'date' => 'soon']))
+        ->assertInertia(fn (Assert $page) => $page->where('initialDate', null));
+
+    $this->actingAs(User::factory()->organizer()->create())->get(route('activities.series.schedules.create', $this->series))->assertForbidden();
+    // archived: back to its page
+    $this->actingAs($this->organizer)->postJson(route('activities.series.archive', $this->series))->assertOk();
+    $this->actingAs($this->organizer)->get(route('activities.series.schedules.create', $this->series))->assertRedirect(route('activities.series.show', $this->series));
+});
+
 it('hides every schedule of an archived activity, and adds none until it is restored', function () {
     ($this->add)($this->series, ($this->days)('2027-01-20'))->assertCreated();
     $ids = $this->series->schedules()->get()->map->getRouteKey();
@@ -179,7 +196,9 @@ it('shows an activity\'s analytics across its schedules to its organizer only', 
             ->where('summary.attendance_rate', fn ($rate) => (float) $rate === 50.0)
             ->where('schedules.0.title', 'Schedule 1')->where('schedules.0.held', true)
             ->where('schedules.1.title', 'Batch 2')->where('schedules.1.held', false)->where('schedules.1.attendance_rate', null)
-            ->has('programs', 1));
+            ->has('programs', 1)
+            // each year level's: together, the same 2 expected and 1 attended
+            ->where('yearLevels', fn ($rows) => collect($rows)->sum('expected') === 2 && collect($rows)->sum('attended') === 1));
 
     // and as a PDF report
     $pdf = queuedReport($this->organizer, route('activities.series.analytics.generate', $this->series));

@@ -6,10 +6,12 @@ import Icon from '@/Components/Others/Icon';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import Paper from '@mui/material/Paper';
 import Tooltip from '@mui/material/Tooltip';
 import Stack from '@mui/material/Stack';
+import Switch from '@mui/material/Switch';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
@@ -36,18 +38,51 @@ const levelsText = (levels) =>
               .map((level) => YEAR_LEVELS[level])
               .join(', ');
 
+/** The sections of these ids, from the programs' own ([{ id, program_id, year_level }]). */
+export function sectionRows(programs, ids) {
+    const wanted = new Set((ids ?? []).map(Number));
+    return (programs ?? []).flatMap((program) =>
+        (program.sections ?? [])
+            .filter((section) => wanted.has(Number(section.id)))
+            .map((section) => ({ id: Number(section.id), program_id: Number(program.id), year_level: Number(section.year_level) })),
+    );
+}
+
+/** The section ids an audience has for a program's year level (none: all of its students). */
+const sectionsOf = (sections, programId, level) =>
+    (sections ?? []).filter((section) => Number(section.program_id) === programId && Number(section.year_level) === level).map((section) => Number(section.id));
+
+/**
+ * The year levels of a program two audiences ({ yearLevels, sections }) share (the server's Sections::sharedLevels): either
+ * takes all of its students, or both have a section in common.
+ */
+export function sharedLevels(programId, one, two) {
+    const levelsOf = (audience) => (audience.yearLevels?.length ? audience.yearLevels.map(Number) : ALL_LEVELS);
+    return levelsOf(one)
+        .filter((level) => levelsOf(two).includes(level))
+        .filter((level) => {
+            const mine = sectionsOf(one.sections, programId, level);
+            const theirs = sectionsOf(two.sections, programId, level);
+            return !mine.length || !theirs.length || mine.some((id) => theirs.includes(id));
+        });
+}
+
+/** Some student can be in both audiences ({ programIds, yearLevels, sections }). */
+export function shareStudents(one, two) {
+    return one.programIds.some((id) => two.programIds.includes(id) && sharedLevels(Number(id), one, two).length > 0);
+}
+
 /**
  * First come, first served (the server's App\Support\AudienceConflicts): on a day, an activity may only be for the
- * year levels of its programs that no other activity covers that day. For each of `dates` that clashes with the
- * audience ({ programIds: [...], yearLevels: [] = every year level }), what takes it and what is still open:
- * { [date]: { titles: [...], open: [year levels], text } }. Cancelled days do not count.
+ * year levels of its programs that no other activity covers that day (different sections of a year level do not clash).
+ * For each of `dates` that clashes with the audience ({ programIds: [...], yearLevels: [] = every year level, sections }),
+ * what takes it and what is still open: { [date]: { titles: [...], open: [year levels], text } }. Cancelled days do not count.
  */
 export function audienceClashes(scheduleActivities, dates, audience) {
     if (!audience || !audience.programIds?.length) {
         return {};
     }
     const mine = audience.programIds.map(Number);
-    const myLevels = audience.yearLevels?.length ? audience.yearLevels.map(Number) : ALL_LEVELS;
     const wanted = new Set(dates);
     const result = {};
 
@@ -58,14 +93,22 @@ export function audienceClashes(scheduleActivities, dates, audience) {
         const shared = theirPrograms ? mine.filter((id) => theirPrograms.includes(id)) : mine;
         if (!shared.length) return;
         const theirLevels = entry.year_levels?.length ? entry.year_levels.map(Number) : ALL_LEVELS;
+        const theirs = { yearLevels: entry.year_levels ?? [], sections: entry.sections ?? [] };
 
         const day = (result[date] ??= { titles: [], taken: new Set(), byProgram: {}, clash: false });
-        theirLevels.forEach((level) => day.taken.add(level));
-        shared.forEach((id) => theirLevels.forEach((level) => (day.byProgram[id] ??= new Set()).add(level)));
-        if (myLevels.some((level) => theirLevels.includes(level))) {
-            day.clash = true;
-            if (!day.titles.includes(entry.title)) day.titles.push(entry.title);
-        }
+        shared.forEach((id) => {
+            // (a year level only some of whose sections they have is still open)
+            theirLevels
+                .filter((level) => !sectionsOf(theirs.sections, id, level).length)
+                .forEach((level) => {
+                    day.taken.add(level);
+                    (day.byProgram[id] ??= new Set()).add(level);
+                });
+            if (sharedLevels(id, audience, theirs).length) {
+                day.clash = true;
+                if (!day.titles.includes(entry.title)) day.titles.push(entry.title);
+            }
+        });
     });
 
     return Object.fromEntries(
@@ -101,11 +144,15 @@ export function takenYearLevels(scheduleActivities, dates, programIds) {
         const date = entry.date ?? entry.start?.slice(0, 10);
         if (!wanted.has(date) || entry.status === 'cancelled') return;
         const theirPrograms = entry.program_ids?.length ? entry.program_ids.map(Number) : null; // null: every program
-        if (theirPrograms && !mine.some((id) => theirPrograms.includes(id))) return;
-        (entry.year_levels?.length ? entry.year_levels.map(Number) : ALL_LEVELS).forEach((level) => {
-            const titles = (taken[level] ??= []);
-            if (!titles.includes(entry.title)) titles.push(entry.title);
-        });
+        const shared = theirPrograms ? mine.filter((id) => theirPrograms.includes(id)) : mine;
+        if (!shared.length) return;
+        // a year level they have only some sections of stays open
+        (entry.year_levels?.length ? entry.year_levels.map(Number) : ALL_LEVELS)
+            .filter((level) => shared.some((id) => !sectionsOf(entry.sections, id, level).length))
+            .forEach((level) => {
+                const titles = (taken[level] ??= []);
+                if (!titles.includes(entry.title)) titles.push(entry.title);
+            });
     });
     return taken;
 }
@@ -135,6 +182,28 @@ export function datesBetween(from, to) {
     return dates;
 }
 
+/** 'sat' for a Saturday, 'sun' for a Sunday, null for a weekday. */
+const weekendDay = (date) => ({ 6: 'sat', 0: 'sun' })[new Date(`${date}T00:00:00`).getDay()] ?? null;
+
+/**
+ * Whether a date of the range is kept, by schedule.weekends: true (Saturdays and Sundays), 'sat' (Saturdays only),
+ * 'sun' (Sundays only) or false (neither).
+ */
+const keepsDate = (weekends, date) => {
+    const day = weekendDay(date);
+    return !day || weekends === true || weekends === undefined || weekends === day;
+};
+
+/** The weekends setting for the days held: true unless the range has a Saturday or Sunday not held. */
+function weekendsOf(from, to, days) {
+    const inRange = new Set(datesBetween(from, to).map(weekendDay).filter(Boolean));
+    const held = new Set(days.map((day) => weekendDay(day.date)).filter(Boolean));
+    if ([...inRange].every((day) => held.has(day))) {
+        return true;
+    }
+    return held.size ? [...held][0] : false;
+}
+
 /** "Wednesday, December 9, 2026" */
 const longDate = (date) => new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
@@ -144,7 +213,8 @@ const dayName = (date) => new Date(`${date}T00:00:00`).toLocaleDateString(undefi
 /**
  * The schedule from an activity (its days) or empty: { multi, from, to, days: [{ date, session, startTime, endTime, registrationMinutes }] }
  * (session: the time slot of the date, 1 unless it has several; registrationMinutes: Time In opens this long before).
- * Several days: the days it runs, every date from the first to the last.
+ * Several days: the days it runs, every date from the first to the last (weekends: which of its Saturdays and Sundays
+ * are held, see keepsDate).
  */
 export function initialSchedule(activity) {
     const days = (activity?.schedule ?? []).map((day) => ({
@@ -164,6 +234,7 @@ export function initialSchedule(activity) {
         multi: from !== to,
         from,
         to,
+        weekends: weekendsOf(from, to, days),
         days: days.length ? days : [emptyDay()],
     };
 }
@@ -231,13 +302,16 @@ export function scheduleDaysStatus(schedule) {
 }
 
 /**
- * The days for a date range (every date from the first to the last): dates already in the schedule keep their
- * times, new ones get the times (and time slots) of the first day (the same every day by default).
+ * The days for a date range (every date from the first to the last, leaving out the Saturdays and/or Sundays
+ * that schedule.weekends leaves out): dates already in the schedule keep their times, new ones get the times (and time slots)
+ * of the first day (the same every day by default).
  */
 function daysForRange(schedule, from, to) {
     const template = schedule.days.find((day) => day.startTime || day.endTime) ?? schedule.days[0] ?? emptyDay();
     const slots = schedule.days.length ? schedule.days.filter((day) => day.date === template.date) : [template];
-    const dates = datesBetween(from, to || from).slice(0, MAX_RANGE_DAYS);
+    const dates = datesBetween(from, to || from)
+        .slice(0, MAX_RANGE_DAYS)
+        .filter((date) => keepsDate(schedule.weekends, date));
 
     return dates.flatMap((date) => {
         const existing = date ? schedule.days.filter((day) => day.date === date) : [];
@@ -392,6 +466,12 @@ export default function ScheduleCalendar({
         }
     };
 
+    // several days: add or leave out the range's Saturdays and Sundays
+    const setWeekends = (weekends) => {
+        const next = { ...value, weekends };
+        onChange({ ...next, days: daysForRange(next, value.from, value.to) });
+    };
+
     const setDay = (index, patch) => onChange({ ...value, days: value.days.map((day, position) => (position === index ? { ...day, ...patch } : day)) });
 
     const held = heldDays(value);
@@ -400,6 +480,8 @@ export default function ScheduleCalendar({
     const single = value.days[0] ?? emptyDay();
     const onPicked = scheduleActivities.filter((entry) => selectedDates.has(entry.date));
     const pickedClashes = audienceClashes(scheduleActivities, dates, audience);
+    const rangeWeekend = value.multi ? new Set(datesBetween(value.from, value.to).map(weekendDay).filter(Boolean)) : new Set();
+    const hasWeekend = rangeWeekend.size > 0;
 
     return (
         <Stack spacing={2.5}>
@@ -579,6 +661,45 @@ export default function ScheduleCalendar({
                                 ? `${longDate(value.from)} – ${longDate(value.to)} (${dates.length} days)`
                                 : `${longDate(value.from)} (now click the last day)`}
                     </Typography>
+
+                    {/* only when the range takes in a Saturday or a Sunday */}
+                    {hasWeekend && (
+                        <FormControlLabel
+                            control={
+                                <Switch
+                                    size="small"
+                                    checked={value.weekends === true || value.weekends === undefined || rangeWeekend.has(value.weekends)}
+                                    onChange={(event) => setWeekends(event.target.checked)}
+                                    disabled={busy}
+                                />
+                            }
+                            label="Include Saturdays and Sundays"
+                            slotProps={{ typography: { variant: 'body2' } }}
+                        />
+                    )}
+
+                    {/* the range has both: which of them */}
+                    {hasWeekend && rangeWeekend.size === 2 && value.weekends !== false && (
+                        <ToggleButtonGroup
+                            exclusive
+                            size="small"
+                            color="primary"
+                            value={value.weekends === true || value.weekends === undefined ? 'both' : value.weekends}
+                            onChange={(_, pick) => pick && setWeekends(pick === 'both' ? true : pick)}
+                            disabled={busy}
+                            aria-label="Which weekend days"
+                        >
+                            {[
+                                ['both', 'Both'],
+                                ['sat', 'Saturdays only'],
+                                ['sun', 'Sundays only'],
+                            ].map(([key, label]) => (
+                                <ToggleButton key={key} value={key} sx={{ px: 1.5, textTransform: 'none', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                                    {label}
+                                </ToggleButton>
+                            ))}
+                        </ToggleButtonGroup>
+                    )}
 
                     {/* what is already on the picked dates (of any month) */}
                     {onPicked.length > 0 && (

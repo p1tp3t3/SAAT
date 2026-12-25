@@ -43,6 +43,17 @@ class StoreUserRequest extends FormRequest
                 Rule::in(array_keys(Enrollment::YEAR_LEVELS)),
                 Rule::requiredIf(fn () => $this->input('role') === 'Student'),
             ],
+            // a student of a program divided into sections: their section in the current semester (optional), one of their
+            // program and year level
+            'section_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('program_sections', 'id')
+                    ->where('program_id', (int) $this->input('program_id'))
+                    ->where('year_level', (int) $this->input('year_level'))
+                    // not archived (a student keeps theirs)
+                    ->whereNull('archived_at'),
+            ],
         ];
     }
 
@@ -53,12 +64,13 @@ class StoreUserRequest extends FormRequest
             'program_id.required_if' => 'Choose the program of this student.',
             'program_ids.required_if' => 'Choose at least one program for this Program Head.',
             'year_level.required' => 'Choose the year level of this student.',
+            'section_id.exists' => 'Choose a section of this program and year level (not an archived one).',
             'color.regex' => 'Choose a colour (a hex code such as #2563eb).',
         ];
     }
 
     public function attributes(): array
     {
-        return ['id_number' => 'ID number', 'first_name' => 'first name', 'middle_name' => 'middle name', 'last_name' => 'last name', 'program_id' => 'program', 'program_ids' => 'programs', 'year_level' => 'year level'];
+        return ['id_number' => 'ID number', 'first_name' => 'first name', 'middle_name' => 'middle name', 'last_name' => 'last name', 'program_id' => 'program', 'program_ids' => 'programs', 'year_level' => 'year level', 'section_id' => 'section'];
     }
 }

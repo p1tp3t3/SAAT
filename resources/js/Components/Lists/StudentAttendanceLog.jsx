@@ -32,9 +32,14 @@ function groupByActivity(list) {
         .sort((a, b) => String(b.records[b.records.length - 1].date_value).localeCompare(String(a.records[a.records.length - 1].date_value)));
 }
 
-/** "9:01 AM – 11:13 AM · K-7QX4MB · 8.5 m from the venue" */
+/** "Time In 9:01 AM · Time Out 11:13 AM · K-7QX4MB · 8.5 m from the venue" */
 const details = (record) =>
-    [`${record.time_in} – ${record.time_out === '—' ? 'no Time Out' : record.time_out}`, record.kiosk, record.distance !== '—' ? `${record.distance} from the venue` : null]
+    [
+        `Time In ${record.time_in}`,
+        record.time_out === '—' ? 'no Time Out' : `Time Out ${record.time_out}`,
+        record.kiosk,
+        record.distance !== '—' ? `${record.distance} from the venue` : null,
+    ]
         .filter(Boolean)
         .join(' · ');
 

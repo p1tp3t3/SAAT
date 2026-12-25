@@ -19,8 +19,8 @@ use Illuminate\Support\Str;
  * Most are for all programs; some are for specific programs or year levels; some use the geofence.
  * Each has its schedule (activity_days): most run one day, some several days with different times each day
  * (attendance is taken per day), one has different students each day (DAY_AUDIENCES) and two have several time slots a day (DAY_SESSIONS). They are created by the demo staff (UserSeeder), so each shows in its creator's
- * colour on the calendar: a program head's are the ones only for the programs they head, every third other one
- * is the administrator's and the rest the activity organizer's.
+ * colour on the calendar: a program head's are the ones only for the programs they head, the rest the activity
+ * organizer's (none the administrator's).
  *
  *   php artisan db:seed --class=ActivitySeeder
  *
@@ -131,20 +131,18 @@ class ActivitySeeder extends Seeder
         }
 
         $semester = Semester::current();
-        $organizer = User::where('email', 'organizer@campustrack.test')->first() ?? User::withRole('Administrator')->first();
-        $admin = User::where('email', 'admin@campustrack.test')->first() ?? $organizer;
+        $organizer = User::where('email', 'organizer@campustrack.test')->first();
         $heads = User::withRole('Program Head')->with('headedPrograms')->orderBy('id')->get();
         $programs = Program::pluck('id', 'abbreviation');
 
         // who creates each activity (by its programs and its place in the list)
-        $others = 0;
-        $creator = function (?array $programCodes) use ($organizer, $admin, $heads, &$others): User {
+        $creator = function (?array $programCodes) use ($organizer, $heads): User {
             $head = $programCodes ? $heads->first(fn (User $head) => array_diff($programCodes, $head->headedPrograms->pluck('abbreviation')->all()) === []) : null;
             if ($head) {
                 return $head;
             }
 
-            return $others++ % 3 === 2 ? $admin : $organizer;
+            return $organizer;
         };
 
         if (! $semester || ! $organizer) {

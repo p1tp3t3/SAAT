@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 
 class Program extends Model
@@ -14,12 +15,13 @@ class Program extends Model
     protected $fillable = [
         'program_name',
         'abbreviation',
+        'has_sections',
         'archived_at',
     ];
 
     protected function casts(): array
     {
-        return ['archived_at' => 'datetime'];
+        return ['archived_at' => 'datetime', 'has_sections' => 'boolean'];
     }
 
     /** Programs that can be chosen for new accounts and activities. */
@@ -47,6 +49,15 @@ class Program extends Model
         return Enrollment::where('program_id', $this->id)->count()
             + $this->activities()->count()
             + $this->activitySchedules()->count();
+    }
+
+    /**
+     * Its sections, by year level then name (used when has_sections is on; turned off, they are kept but no longer
+     * offered: the students and activities that have them keep them).
+     */
+    public function sections(): HasMany
+    {
+        return $this->hasMany(ProgramSection::class)->orderBy('year_level')->orderBy('name');
     }
 
     /** The students in it now: those whose newest enrollment is in it. */

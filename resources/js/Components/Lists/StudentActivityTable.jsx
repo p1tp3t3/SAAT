@@ -1,9 +1,10 @@
 import RowActions from '@/Components/Buttons/RowActions';
 import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
 import StatusChip from '@/Components/Others/StatusChip';
+import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
-/** The activities a student can join, with their status and whether the student attended. */
+/** The activities a student can join, with their status and whether the student attended (with their Time In and Time Out). */
 export default function StudentActivityTable({ list }) {
     return (
         <DataTable
@@ -37,7 +38,15 @@ export default function StudentActivityTable({ list }) {
                                 </Typography>
                             )
                         ) : activity.my_status ? (
-                            <StatusChip status={activity.my_status} />
+                            <Box>
+                                <StatusChip status={activity.my_status} />
+                                {/* their Time In and Time Out */}
+                                {activity.my_time_in && (
+                                    <Typography variant="caption" sx={{ display: 'block', mt: 0.5, color: 'text.secondary', whiteSpace: 'nowrap' }}>
+                                        In {activity.my_time_in} · Out {activity.my_time_out ?? '—'}
+                                    </Typography>
+                                )}
+                            </Box>
                         ) : (
                             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                                 {activity.status === 'completed' ? 'Missed' : '—'}

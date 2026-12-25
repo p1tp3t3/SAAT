@@ -14,6 +14,8 @@ import Stack from '@mui/material/Stack';
  * and for the program picked in the filter bar.
  */
 export default function Summary({ totals, recentActivities, topActivities, analyses, rollingWindow, programs, filters, ...term }) {
+    // the reports of the page's role: a program head's or an activity organizer's
+    const reports = route().current('program-head.*') ? 'program-head.reports' : 'organizer.reports';
     const analyzed = analyses.length;
     return (
         <>
@@ -28,11 +30,11 @@ export default function Summary({ totals, recentActivities, topActivities, analy
                     value={totals.activities}
                     icon="calendar"
                     description={`All activities (${totals.schedules} schedules)`}
-                    href={route('organizer.reports.activities')}
+                    href={route(`${reports}.activities`)}
                 />
-                <StatCard label="Active" value={totals.active} icon="play" description="Schedules running now" href={route('organizer.reports.activities', { status: 'active' })} />
-                <StatCard label="Participations" value={totals.participations} icon="group" description="Check-ins (present)" href={route('organizer.reports.attendance')} />
-                <StatCard label="Attendances" value={totals.attendances} icon="checkCircle" description="Time In records" href={route('organizer.reports.attendance')} />
+                <StatCard label="Active" value={totals.active} icon="play" description="Schedules running now" href={route(`${reports}.activities`, { status: 'active' })} />
+                <StatCard label="Participations" value={totals.participations} icon="group" description="Check-ins (present)" href={route(`${reports}.attendance`)} />
+                <StatCard label="Attendances" value={totals.attendances} icon="checkCircle" description="Time In records" href={route(`${reports}.attendance`)} />
             </Box>
 
             <RollingAverageTable

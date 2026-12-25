@@ -90,6 +90,8 @@ trait ManagesActivities
         $user = auth()->user();
 
         return ProgramResource::many(Program::notArchived()
+            // (a program divided into sections: they can be picked)
+            ->with(['sections' => fn ($sections) => $sections->whereHas('program', fn ($program) => $program->where('has_sections', true))])
             ->when($user?->organizesForOwnProgramsOnly(), fn ($query) => $query->whereIn('id', $user->headedProgramIds()))
             ->orderBy('abbreviation')
             ->get());

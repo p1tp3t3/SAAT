@@ -95,7 +95,6 @@ export default function Index({ users, roles, programs, filters = {}, schoolYear
             <UserTable
                 list={users}
                 currentUserId={auth.user.id}
-                onEdit={(user) => setUserModal({ user })}
                 onDelete={setDeleting}
                 filter={
                     <>

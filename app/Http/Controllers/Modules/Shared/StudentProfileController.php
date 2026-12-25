@@ -36,7 +36,7 @@ class StudentProfileController extends Controller
     {
         abort_unless(self::canView($request->user(), $user), 403);
 
-        $user->load(['profile', 'program', 'roles', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program']);
+        $user->load(['profile', 'program', 'roles', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program', 'enrollments.section']);
         $viewer = $request->user();
         $stats = $analytics->studentStats($user);
 
@@ -74,6 +74,8 @@ class StudentProfileController extends Controller
             // what the numbers count: each day of each activity, attended or missed, and whether its activity counts as attended
             'days' => $analytics->studentDays($user)->map(fn (array $item) => [
                 'id' => $item['activity']->id.'|'.$item['day']->slot(),
+                // its activity (all of its schedules together, as the cards count them)
+                'activity_key' => $item['activity']->activity_id ?: 'schedule-'.$item['activity']->id,
                 'activity' => $item['activity']->title,
                 'activity_number' => $item['activity']->fullNumber(),
                 'date' => Present::date($item['day']->date),

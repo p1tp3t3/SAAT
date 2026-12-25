@@ -1,4 +1,5 @@
 import BrandLogo from '@/Components/Others/BrandLogo';
+import ThemeToggle from '@/Components/Others/ThemeToggle';
 import { Link, usePage } from '@inertiajs/react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -21,11 +22,14 @@ export default function GuestLayout({ children }) {
                     <Box component={Link} href="/" sx={{ color: 'inherit', textDecoration: 'none' }}>
                         <BrandLogo size={32} compact />
                     </Box>
-                    {!signedIn && (
-                        <Button component={Link} href="/" color="inherit" size="small" sx={{ color: 'text.secondary' }}>
-                            Back to Home
-                        </Button>
-                    )}
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        {!signedIn && (
+                            <Button component={Link} href="/" color="inherit" size="small" sx={{ color: 'text.secondary' }}>
+                                Back to Home
+                            </Button>
+                        )}
+                        <ThemeToggle />
+                    </Box>
                 </Box>
             </Paper>
 

@@ -16,6 +16,7 @@ export default function Show({ profile, enrollments = null }) {
             <AboutList>
                 {profile.program && <AboutRow label="Program">{`${profile.program} (${profile.program_abbreviation})`}</AboutRow>}
                 {profile.year_level && <AboutRow label="Year level">{profile.year_level}</AboutRow>}
+                {profile.section && <AboutRow label="Section">{profile.section}</AboutRow>}
                 <AboutRow label="Contact number">{profile.contact_number}</AboutRow>
                 <AboutRow label="Member since">{profile.member_since}</AboutRow>
             </AboutList>

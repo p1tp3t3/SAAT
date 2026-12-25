@@ -12,6 +12,7 @@ use App\Models\Kiosk;
 use App\Models\User;
 use App\Services\AttendanceAnalyticsService;
 use App\Support\AttendanceLog;
+use App\Support\Present;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -110,6 +111,9 @@ class StudentController extends Controller
 
                 return StudentActivityResource::one($activity, [
                     'my_status' => $mine->first()?->status,
+                    // their Time In and Time Out (one day)
+                    'my_time_in' => Present::date($mine->first()?->check_in_time, 'g:i A'),
+                    'my_time_out' => Present::date($mine->first()?->check_out_time, 'g:i A'),
                     'my_days' => $days->count() > 1 ? ['attended' => $attendedDays, 'held' => $held->count(), 'total' => $days->count()] : null,
                 ]);
             })->values(),

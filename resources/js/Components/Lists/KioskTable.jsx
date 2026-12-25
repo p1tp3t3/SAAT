@@ -3,7 +3,6 @@ import DataTable, { StackedCell } from '@/Components/Lists/DataTable';
 import { KioskPin } from '@/Components/Others/StandbyKiosks';
 import StatusChip from '@/Components/Others/StatusChip';
 import Box from '@mui/material/Box';
-import Link from '@mui/material/Link';
 
 export const KIOSK_STATUS = {
     active: { label: 'Active', tone: 'success' },
@@ -11,7 +10,7 @@ export const KIOSK_STATUS = {
     free: { label: 'Not in use', tone: 'secondary' },
 };
 
-/** An organizer's kiosks (Kiosk Management). onOpen(row): its code opens its attendance log (not for administrators). busy: a change is being saved; action: a button in the table's toolbar. */
+/** An organizer's kiosks (Kiosk Management). onOpen(row): opens its attendance log from the Actions menu (not for administrators). busy: a change is being saved; action: a button in the table's toolbar. */
 export default function KioskTable({ list, busy, filter, onOpen, onLocate, onCopy, onDisconnect, onDelete }) {
     return (
         <DataTable
@@ -22,14 +21,7 @@ export default function KioskTable({ list, busy, filter, onOpen, onLocate, onCop
                     render: (row) => (
                         // (the color of its pin on the maps)
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, fontWeight: 600, whiteSpace: 'nowrap' }}>
-                            <KioskPin color={row.color} />{' '}
-                            {onOpen ? (
-                                <Link component="button" type="button" underline="hover" onClick={() => onOpen(row)} sx={{ fontWeight: 600 }} title="See its attendance log">
-                                    {row.code}
-                                </Link>
-                            ) : (
-                                row.code
-                            )}
+                            <KioskPin color={row.color} /> {row.code}
                         </Box>
                     ),
                 },

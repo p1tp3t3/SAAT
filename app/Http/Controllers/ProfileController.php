@@ -23,7 +23,7 @@ class ProfileController extends Controller
 
     public function show(Request $request): Response
     {
-        $user = $request->user()->load('profile', 'program', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program');
+        $user = $request->user()->load('profile', 'program', 'currentEnrollment', 'enrollments.semester.schoolYear', 'enrollments.program', 'enrollments.section');
         $student = $user->hasRole('Student');
 
         return Inertia::render('Profile/Show', [

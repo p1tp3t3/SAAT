@@ -46,8 +46,8 @@ const barValues = {
     },
 };
 
-/** A legend swatch. */
-function Key({ color, label, dashed = false, thin = false }) {
+/** A legend swatch (also TrendLine's). */
+export function Key({ color, label, dashed = false, thin = false }) {
     return (
         <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
             <Box

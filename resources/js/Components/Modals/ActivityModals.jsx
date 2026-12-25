@@ -38,7 +38,8 @@ export function SeriesFormModal({ show, onClose, series = null, date = null }) {
                 if (series) {
                     router.reload({ preserveScroll: true });
                 } else {
-                    router.visit(route('activities.series.show', { series: data.series.id, ...(date ? { new: 1, date } : {}) }));
+                    // a date picked on the calendar: straight to its first schedule's page, on that date
+                    router.visit(date ? route('activities.series.schedules.create', { series: data.series.id, date }) : route('activities.series.show', data.series.id));
                 }
             },
             onError: (fieldErrors, failure) => notify(submitErrorMessage(fieldErrors, failure), 'error'),

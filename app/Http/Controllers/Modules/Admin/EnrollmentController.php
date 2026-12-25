@@ -22,7 +22,7 @@ class EnrollmentController extends Controller
         $data = $request->validated();
 
         $semester = Semester::with('schoolYear')->findOrFail($data['semester_id']);
-        $enrollments->enroll($user, $semester, (int) $data['program_id'], (int) $data['year_level'], $data['status'], add: true);
+        $enrollments->enroll($user, $semester, (int) $data['program_id'], (int) $data['year_level'], $data['status'] ?? 'enrolled', add: true, sectionId: isset($data['section_id']) ? (int) $data['section_id'] : null);
 
         return back()->with('success', "Enrollment for {$semester->label()} saved.");
     }

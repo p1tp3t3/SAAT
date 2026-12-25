@@ -13,7 +13,7 @@ const row = { display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 're
 
 /** "Juan Santos Dela Cruz Jr.": the name parts that are filled in (for confirmations). */
 /** What an edit sends: only what can be changed (not the name, the ID number nor the password). */
-export const EDIT_FIELDS = ['email', 'role', 'program_id', 'program_ids', 'year_level', 'color'];
+export const EDIT_FIELDS = ['email', 'role', 'program_id', 'program_ids', 'year_level', 'section_id', 'color'];
 export const editData = (data) => Object.fromEntries(EDIT_FIELDS.map((key) => [key, data[key]]));
 
 export const fullName = (data) =>
@@ -54,8 +54,8 @@ function Section({ title, children }) {
  * Name (first, middle, last, suffix), email, password, role and (optionally) program of a user, in three groups:
  * Account, Access, Password. form: an Inertia useForm with first_name, middle_name, last_name, suffix, email, password, role, program_id and program_ids.
  * A Program Head holds one or more programs (program_ids, a multi-select, always shown for that role);
- * everyone else has at most one (program_id). A student with a program also has a year level
- * (saved as their enrollment in the current semester).
+ * everyone else has at most one (program_id). A student with a program also has a year level and, when the program is
+ * divided into sections, a section of that year level (section_id, optional): saved as their enrollment in the current semester.
  * isEdit: no password field (an administrator resets a password instead: passwordAction, the edit page's Reset
  * password button). showProgram: hide the single program select (keeps the current one).
  */
@@ -87,14 +87,27 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
             color: Object.values(ROLE_COLORS).includes(current.color) ? '' : current.color,
             program_id: next === 'Student' ? current.program_id : '',
             year_level: next === 'Student' ? current.year_level : '',
+            section_id: next === 'Student' ? current.section_id : '',
         }));
         form.clearErrors('role', 'program_id', 'program_ids', 'program_ids.0', 'year_level');
     };
 
+    // a new program or year level: its section is chosen again
     const changeProgram = (event) => {
-        form.setData('program_id', event.target.value);
-        form.clearErrors('program_id');
+        form.setData((current) => ({ ...current, program_id: event.target.value, section_id: '' }));
+        form.clearErrors('program_id', 'section_id');
     };
+    const changeYearLevel = (event) => {
+        form.setData((current) => ({ ...current, year_level: event.target.value, section_id: '' }));
+        form.clearErrors('year_level', 'section_id');
+    };
+    // the sections of the chosen program's year level (a program divided into sections)
+    const program = programs.find((item) => String(item.id) === String(form.data.program_id));
+    const sections = program?.has_sections
+        ? (program.sections ?? []).filter(
+              (section) => String(section.year_level) === String(form.data.year_level) && (!section.archived || String(section.id) === String(form.data.section_id)),
+          )
+        : [];
 
     const role = (
         <SelectInput
@@ -233,17 +246,37 @@ export default function UserFields({ form, roles, programs = [], isEdit = false,
                     </Box>
                 )}
                 {showYearLevel && (
-                    <SelectInput
-                        id="userYearLevel"
-                        label="Year Level"
-                        required
-                        placeholder="Select a year level"
-                        value={form.data.year_level ?? ''}
-                        onChange={set('year_level')}
-                        error={form.errors.year_level}
-                        helperText="Saved as the student's enrollment in the current semester."
-                        options={yearLevelOptions}
-                    />
+                    <Box sx={program?.has_sections ? row : undefined}>
+                        <SelectInput
+                            id="userYearLevel"
+                            label="Year Level"
+                            required
+                            placeholder="Select a year level"
+                            value={form.data.year_level ?? ''}
+                            onChange={changeYearLevel}
+                            error={form.errors.year_level}
+                            helperText="Saved as the student's enrollment in the current semester."
+                            options={yearLevelOptions}
+                        />
+                        {program?.has_sections && (
+                            <SelectInput
+                                id="userSection"
+                                label="Section"
+                                placeholder={form.data.year_level ? (sections.length ? 'No section' : 'This year level has no sections') : 'Choose the year level first'}
+                                value={form.data.section_id ?? ''}
+                                onChange={set('section_id')}
+                                error={form.errors.section_id}
+                                disabled={!sections.length}
+                                helperText={`${program.abbreviation} is divided into sections.`}
+                                options={[{ value: '', label: 'No section' }, ...sections.map((section) => ({ value: section.id, label: `Section ${section.name}` }))]}
+                            />
+                        )}
+                    </Box>
+                )}
+                {!showProgram && isStudent && (
+                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                        Their program, year level and section are changed with Add Enrollment, on the Enrollment tab of their profile.
+                    </Typography>
                 )}
                 {/* staff: the colour of the activities they create, on the activity calendar */}
                 {form.data.role && !isStudent && (

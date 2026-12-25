@@ -44,6 +44,28 @@ class ActivitySeriesController extends Controller
         ]);
     }
 
+    /** The page of a new schedule: filled in from the latest one (latest), on ?date=Y-m-d when given. */
+    public function createSchedule(Request $request, Activity $series): Response|RedirectResponse
+    {
+        abort_unless($series->canBeManagedBy($request->user()), 403);
+        // an archived activity takes no new schedules
+        if ($series->isArchived()) {
+            return redirect()->route('activities.series.show', $series);
+        }
+
+        $date = (string) $request->query('date', '');
+        $latest = $series->schedules()->with('organizer')->first();
+
+        return Inertia::render('Shared/Activities/Create', [
+            'series' => ActivitySeriesResource::one($series->load('organizer')),
+            'latest' => $latest ? ActivityResource::one($latest) : null,
+            'initialDate' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? $date : null,
+            'scheduleActivities' => $this->scheduleActivities(),
+            'programs' => $this->programOptions(),
+            'kiosks' => $this->kioskOptions($series->organizer_id),
+        ]);
+    }
+
     /** A new activity: its title. Its schedules are added on its page. */
     public function store(ActivitySeriesRequest $request): RedirectResponse|JsonResponse
     {

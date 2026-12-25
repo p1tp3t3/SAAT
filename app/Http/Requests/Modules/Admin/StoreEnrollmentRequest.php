@@ -9,7 +9,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * A student's enrollment for one semester: program, year level and status.
+ * A student's enrollment for one semester: program, year level, status and (a program divided into sections) section.
  */
 class StoreEnrollmentRequest extends FormRequest
 {
@@ -28,17 +28,30 @@ class StoreEnrollmentRequest extends FormRequest
             'semester_id' => ['required', 'integer', Rule::in([Semester::current()?->id])],
             'program_id' => ['required', 'integer', 'exists:program,id'],
             'year_level' => ['required', 'integer', Rule::in(array_keys(Enrollment::YEAR_LEVELS))],
-            'status' => ['required', Rule::in(Enrollment::STATUSES)],
+            // (enrolled when not given)
+            'status' => ['nullable', Rule::in(Enrollment::STATUSES)],
+            // a program divided into sections: a section of that program and year level (optional, not an archived one)
+            'section_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('program_sections', 'id')
+                    ->where('program_id', (int) $this->input('program_id'))
+                    ->where('year_level', (int) $this->input('year_level'))
+                    ->whereNull('archived_at'),
+            ],
         ];
     }
 
     public function messages(): array
     {
-        return ['semester_id.in' => 'Only the current semester can be added.'];
+        return [
+            'semester_id.in' => 'Only the current semester can be added.',
+            'section_id.exists' => 'Choose a section of this program and year level (not an archived one).',
+        ];
     }
 
     public function attributes(): array
     {
-        return ['semester_id' => 'semester', 'program_id' => 'program', 'year_level' => 'year level'];
+        return ['semester_id' => 'semester', 'program_id' => 'program', 'year_level' => 'year level', 'section_id' => 'section'];
     }
 }

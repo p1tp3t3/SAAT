@@ -47,6 +47,7 @@ export default function Show({ user, headedPrograms = [], programs, enrollments,
                                 ))}
                                 {isStudent && user.program && <Chip size="small" variant="outlined" label={user.program.abbreviation} title={user.program.program_name} />}
                                 {isStudent && user.year_level_label && <Chip size="small" variant="outlined" label={user.year_level_label} />}
+                                {isStudent && user.section && <Chip size="small" variant="outlined" label={`Section ${user.section}`} />}
                             </Box>
                         </Box>
                     </Box>

@@ -11,7 +11,8 @@ export default function ProgramPicker({ programs, selected, allLabel }) {
         return null;
     }
 
-    const pick = (event) => pickFilter('program', event.target.value);
+    // (another program: its sections are picked again)
+    const pick = (event) => pickFilters({ program: event.target.value, section: '' });
 
     return (
         <TextField
@@ -109,7 +110,8 @@ export function YearLevelPicker({ selected }) {
             select
             size="small"
             value={selected ?? ''}
-            onChange={(event) => pickFilter('year_level', event.target.value)}
+            // (another year level: its sections are picked again)
+            onChange={(event) => pickFilters({ year_level: event.target.value, section: '' })}
             sx={{ minWidth: 150 }}
             slotProps={{ select: { displayEmpty: true, inputProps: { 'aria-label': 'Year Level' } } }}
         >
@@ -117,6 +119,31 @@ export function YearLevelPicker({ selected }) {
             {YEAR_LEVELS.map(([value, label]) => (
                 <MenuItem key={value} value={value}>
                     {label}
+                </MenuItem>
+            ))}
+        </TextField>
+    );
+}
+
+/** "All sections" or one of them (?section=<id>): the sections of the program shown, when it is divided into sections (else hidden). */
+export function SectionPicker({ sections = [], selected }) {
+    if (!sections.length) {
+        return null;
+    }
+
+    return (
+        <TextField
+            select
+            size="small"
+            value={selected ?? ''}
+            onChange={(event) => pickFilter('section', event.target.value)}
+            sx={{ minWidth: 150 }}
+            slotProps={{ select: { displayEmpty: true, inputProps: { 'aria-label': 'Section' } } }}
+        >
+            <MenuItem value="">All sections</MenuItem>
+            {sections.map((section) => (
+                <MenuItem key={section.id} value={section.id}>
+                    {section.label}
                 </MenuItem>
             ))}
         </TextField>

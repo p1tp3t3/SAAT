@@ -1,6 +1,6 @@
 import BackButton from '@/Components/Buttons/BackButton';
 import GenerateReportButton from '@/Components/Buttons/GenerateReportButton';
-import MetricTile from '@/Components/Cards/MetricTile';
+import StatCard from '@/Components/Cards/StatCard';
 import BarList from '@/Components/Charts/BarList';
 import { useChartTheme } from '@/Components/Charts/chartSetup';
 import ColumnChart from '@/Components/Charts/ColumnChart';
@@ -14,14 +14,14 @@ import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
 import Typography from '@mui/material/Typography';
 
-export default function Activity({ activity, summary, programBreakdown, days = [], checkInTimes = [], attendances }) {
+export default function Activity({ activity, summary, programBreakdown, yearLevelBreakdown = [], sectionBreakdown = [], days = [], checkInTimes = [], attendances }) {
     const colors = useChartTheme();
 
     const metrics = [
-        ['Expected', summary.expected],
-        ['Attended', summary.attended],
-        ['Attendance Rate', pct(summary.attendance_rate)],
-        ['Absent', summary.absent],
+        ['Expected', summary.expected, 'users', 'Check-ins expected: each student it is for, on each day that has ended'],
+        ['Attended', summary.attended, 'checkCircle', 'Check-ins on those days (on time or late)'],
+        ['Attendance Rate', pct(summary.attendance_rate), 'chart', 'Attended out of expected'],
+        ['Absent', summary.absent, 'x', 'Expected check-ins that did not happen'],
     ];
 
     const programRows = programBreakdown.map((item, index) => ({
@@ -30,6 +30,23 @@ export default function Activity({ activity, summary, programBreakdown, days = [
         value: item.attendance_rate,
         detail: `${item.attended} of ${item.expected} attended`,
     }));
+
+    const yearLevelRows = yearLevelBreakdown.map((item) => ({
+        key: item.year_level,
+        label: item.year_level,
+        value: item.attendance_rate,
+        detail: `${item.attended} of ${item.expected} attended`,
+    }));
+
+    // (programs divided into sections only)
+    const sectionRows = sectionBreakdown.map((item) => ({
+        key: item.section,
+        label: item.section,
+        value: item.attendance_rate,
+        detail: `${item.attended} of ${item.expected} attended`,
+    }));
+    // Check-in Times takes a whole row when the cards before it fill their rows
+    const fullTimes = (1 + (sectionRows.length > 0) + (days.length > 1)) % 2 === 0;
 
     const dayBars = days.map((day) => ({
         key: day.slot,
@@ -55,8 +72,8 @@ export default function Activity({ activity, summary, programBreakdown, days = [
             />
 
             <Box sx={{ mb: 3, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' } }}>
-                {metrics.map(([label, value]) => (
-                    <MetricTile key={label} label={label} value={value} />
+                {metrics.map(([label, value, icon, description]) => (
+                    <StatCard key={label} label={label} value={value} icon={icon} description={description} />
                 ))}
             </Box>
 
@@ -93,13 +110,22 @@ export default function Activity({ activity, summary, programBreakdown, days = [
                 </ContentCard>
             </Box>
 
-            <Box sx={{ mt: 3, display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', lg: days.length > 1 ? 'repeat(2, 1fr)' : '1fr' } }}>
+            {/* (with Attendance by Day: Check-in Times takes the whole row under them) */}
+            <Box sx={{ mt: 3, display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, 1fr)' } }}>
+                <ContentCard title="Attendance by Year Level" subtitle="Share of each year level's students who checked in">
+                    <BarList rows={yearLevelRows} labelWidth={110} empty="No year level participation data available." />
+                </ContentCard>
+                {sectionRows.length > 0 && (
+                    <ContentCard title="Attendance by Section" subtitle="Share of each section's students who checked in">
+                        <BarList rows={sectionRows} labelWidth={110} />
+                    </ContentCard>
+                )}
                 {days.length > 1 && (
                     <ContentCard title="Attendance by Day" subtitle="Attendance rate on each day of the activity">
                         <ColumnChart bars={dayBars} percent valueLabel="Attendance rate" ariaLabel="Attendance rate by day" />
                     </ContentCard>
                 )}
-                <ContentCard title="Check-in Times" subtitle="Number of check-ins in each 15 minutes">
+                <ContentCard title="Check-in Times" subtitle="Number of check-ins in each 15 minutes" sx={fullTimes ? { gridColumn: { lg: '1 / -1' } } : undefined}>
                     <ColumnChart bars={timeBars} valueLabel="Check-ins" ariaLabel="Check-ins by time of day" empty="No one has checked in yet." />
                 </ContentCard>
             </Box>

@@ -17,6 +17,12 @@ class UpdateUserRequest extends FormRequest
         return [30, 60];
     }
 
+    /** Made a student here (not one already): their program and year level are chosen, as their enrollment. */
+    private function becomesStudent(): bool
+    {
+        return $this->input('role') === 'Student' && ! $this->route('user')?->hasRole('Student');
+    }
+
     public function rules(): array
     {
         return [
@@ -24,8 +30,8 @@ class UpdateUserRequest extends FormRequest
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($this->route('user')?->id)],
             'role' => ['required', 'exists:roles,name'],
             // no password here: an administrator resets it instead (UserController::resetPassword)
-            // a student always has a program
-            'program_id' => ['nullable', 'exists:program,id', 'required_if:role,Student'],
+            // made a student here: their program (a student already: changed with Add Enrollment, not here)
+            'program_id' => ['nullable', 'exists:program,id', Rule::requiredIf(fn () => $this->becomesStudent())],
             // a staff account's colour (its activities on the calendar); empty: its role's colour
             'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
             // a Program Head monitors one or more programs
@@ -36,7 +42,18 @@ class UpdateUserRequest extends FormRequest
                 'nullable',
                 'integer',
                 Rule::in(array_keys(Enrollment::YEAR_LEVELS)),
-                Rule::requiredIf(fn () => $this->input('role') === 'Student'),
+                Rule::requiredIf(fn () => $this->becomesStudent()),
+            ],
+            // a student of a program divided into sections: their section in the current semester (optional), one of their
+            // program and year level
+            'section_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('program_sections', 'id')
+                    ->where('program_id', (int) $this->input('program_id'))
+                    ->where('year_level', (int) $this->input('year_level'))
+                    // not archived (a student keeps theirs)
+                    ->where(fn ($sections) => $sections->whereNull('archived_at')->orWhere('id', (int) $this->route('user')?->currentEnrollment?->program_section_id)),
             ],
         ];
     }
@@ -44,15 +61,16 @@ class UpdateUserRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'program_id.required_if' => 'Choose the program of this student.',
+            'program_id.required' => 'Choose the program of this student.',
             'program_ids.required_if' => 'Choose at least one program for this Program Head.',
             'year_level.required' => 'Choose the year level of this student.',
+            'section_id.exists' => 'Choose a section of this program and year level (not an archived one).',
             'color.regex' => 'Choose a colour (a hex code such as #2563eb).',
         ];
     }
 
     public function attributes(): array
     {
-        return ['program_id' => 'program', 'program_ids' => 'programs', 'year_level' => 'year level'];
+        return ['program_id' => 'program', 'program_ids' => 'programs', 'year_level' => 'year level', 'section_id' => 'section'];
     }
 }

@@ -9,7 +9,7 @@ import { useNotice } from '@/Providers/NoticeProvider';
 import PageHeader from '@/Components/Others/PageHeader';
 import PageMeta from '@/Components/Others/PageMeta';
 import { reportService } from '@/Services/Report/ReportService';
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -28,20 +28,19 @@ import { useState } from 'react';
 
 const today = () => new Date().toLocaleDateString('en-CA');
 
-/** A select (MUI TextField). */
+/** A select (MUI TextField): no label drawn on it (screen readers still read it); each one's first option says what it is. */
 function Select({ id, label, value, onChange, children, error, disabled, helperText }) {
     return (
         <TextField
             id={id}
             select
             fullWidth
-            label={label}
             value={value}
             onChange={(event) => onChange(event.target.value)}
             error={Boolean(error)}
             helperText={error || helperText}
             disabled={disabled}
-            slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+            slotProps={{ select: { displayEmpty: true, inputProps: { 'aria-label': label } } }}
         >
             {children}
         </TextField>
@@ -97,10 +96,14 @@ export default function Generate({
     const year = schoolYears.find((item) => item.id === form.school_year) ?? null;
     // an administrator's reports are by role; the program only for program heads and students
     const byRole = adminTypes.includes(form.type);
-    const showProgram = !byRole || programRoles.includes(form.role);
+    // a program head's reports are of their own programs: one program needs no choice, several start with all of them
+    const { auth } = usePage().props;
+    const programHead = Boolean(auth.user?.is_program_head && !auth.user?.is_organizer);
+    const allPrograms = programHead ? (programs.length === 1 ? programs[0].abbreviation : 'All your programs') : 'All programs';
+    const showProgram = (!byRole || programRoles.includes(form.role)) && !(programHead && programs.length === 1);
     const showYearLevel = byRole && form.role === yearLevelRole;
     const scopeOf = (filter) =>
-        filter.by_role ? [filter.role_label || 'All roles', filter.program, filter.year_level_label].filter(Boolean).join(' · ') : filter.program || 'All programs';
+        filter.by_role ? [filter.role_label || 'All roles', filter.program, filter.year_level_label].filter(Boolean).join(' · ') : filter.program || allPrograms;
 
     const save = async () => {
         const problems = {};
@@ -243,16 +246,6 @@ export default function Generate({
                                 startIcon={<Icon name="maximize" className="h-4 w-4" />}
                             >
                                 Open in new tab
-                            </Button>
-                            <Button
-                                size="small"
-                                variant="contained"
-                                component="a"
-                                href={made?.download_url}
-                                disabled={!made}
-                                startIcon={<Icon name="download" className="h-4 w-4" />}
-                            >
-                                Download PDF
                             </Button>
                         </Stack>
                     }
@@ -406,7 +399,7 @@ export default function Generate({
                             )}
                             {showProgram && (
                                 <Select id="reportProgram" label="Program" value={form.program_id} onChange={set('program_id')} error={errors.program_id}>
-                                    <MenuItem value="">All programs</MenuItem>
+                                    <MenuItem value="">{allPrograms}</MenuItem>
                                     {programs.map((program) => (
                                         <MenuItem key={program.id} value={program.id}>
                                             {program.abbreviation}

@@ -1,7 +1,6 @@
 import DataTable from '@/Components/Lists/DataTable';
 import StatusChip from '@/Components/Others/StatusChip';
 import { UserAvatar } from '@/Components/Others/UserMenu';
-import { ucfirst } from '@/utils/format';
 import Box from '@mui/material/Box';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
@@ -89,7 +88,7 @@ export function EnrollmentHistoryTable({ enrollments }) {
                 },
                 { key: 'program', label: 'Program', render: (row) => row.program ?? '—' },
                 { key: 'year_level', label: 'Year Level', render: (row) => row.year_level ?? '—' },
-                { key: 'status', label: 'Status', render: (row) => ucfirst(row.status) },
+                { key: 'section', label: 'Section', render: (row) => row.section ?? '—' },
             ]}
         />
     );

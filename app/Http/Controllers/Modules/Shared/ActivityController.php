@@ -15,6 +15,7 @@ use App\Models\Attendance;
 use App\Models\User;
 use App\Services\ActivityImageService;
 use App\Support\ActivityFiles;
+use App\Support\Notifications;
 use App\Support\Present;
 use App\Support\TermFilter;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -37,12 +38,12 @@ class ActivityController extends Controller
     public function index(Request $request): Response
     {
         $archived = $request->query('view') === 'archived';
-        // administrators and activity organizers see every activity; program heads the ones they created
+        // administrators and activity organizers see every activity (on the calendar; see below for the list); program heads the ones they created
         $mine = fn ($query) => $query->when(! ActivitySchedule::visibleToStaff($request->user()), fn ($scoped) => $scoped->where('organizer_id', $request->user()->id));
 
         $term = TermFilter::fromRequest($request);
         $series = Activity::query()
-            ->with(['organizer', 'schedules' => fn ($query) => $query->with('organizer')->withCount('attendances')])
+            ->with(['organizer.roles', 'schedules' => fn ($query) => $query->with('organizer')->withCount('attendances')])
             ->tap($mine)
             ->when($archived, fn ($query) => $query->archived(), fn ($query) => $query->notArchived())
             // with a schedule in the school year / semester
@@ -56,6 +57,12 @@ class ActivityController extends Controller
 
         $series->each(fn (Activity $item) => $item->schedules->each(fn (ActivitySchedule $activity) => $this->syncStatusBySchedule($activity)));
         $activities = $term->filterActivities($series->flatMap->schedules)->sortByDesc('created_at')->values();
+
+        // an activity organizer's list leaves out the program heads' activities (they cannot manage them); the calendar keeps them
+        $user = $request->user();
+        if ($user->hasRole('Activity Organizer') && ! $user->hasRole('Administrator')) {
+            $series = $series->reject(fn (Activity $item) => (int) $item->organizer_id !== (int) $user->id && $item->organizer?->hasRole('Program Head'))->values();
+        }
 
         return Inertia::render('Shared/Activities/Index', [
             'series' => ActivitySeriesResource::many($series),
@@ -106,6 +113,7 @@ class ActivityController extends Controller
         $activity = retry(3, fn () => DB::transaction(function () use ($validated, $request, $images, $latest, &$venuePhoto) {
             $activity = ActivitySchedule::create($this->activityAttributes($validated));
             $activity->syncPrograms($validated['program_ids'] ?? []);
+            $activity->syncSections($request->sharedSectionIds());
             // the form starts with the place of its latest schedule: with its photo
             $venuePhoto = $latest ? ActivityFiles::copyPic($latest, $latest->placeDay()?->venue_photo, $activity) : null;
             $activity->syncSchedule($images->withVenuePhotos($activity, $request->scheduleDays(), array_filter(['latest' => $venuePhoto])));
@@ -170,16 +178,23 @@ class ActivityController extends Controller
         $validated['check_out_window_minutes'] = $validated['check_out_window_minutes'] ?? $activity->check_out_window_minutes ?? 30;
         $validated['year_levels'] ??= [];
 
+        // the days still to come, as the students see them (they are told when these change)
+        $upcoming = Notifications::upcomingSchedule($activity);
         // the venue photos the days had (a day keeps its photo unless it is replaced or removed)
         $previousPhotos = $activity->days()->mapWithKeys(fn ($day) => [$day->slot() => $day->venue_photo])->all();
 
         DB::transaction(function () use ($activity, $validated, $request, $images, $previousPhotos) {
             $activity->update($this->activityAttributes($validated));
             $activity->syncPrograms($validated['program_ids'] ?? []);
+            // (its sections are set again with its students)
+            if ($request->has('section_ids') || $request->has('program_scope')) {
+                $activity->syncSections($request->sharedSectionIds());
+            }
             $activity->syncSchedule($images->withVenuePhotos($activity, $request->scheduleDays(), $previousPhotos));
         });
         $images->deleteUnusedVenuePhotos($activity, array_values($previousPhotos));
         $images->syncPoster($activity, $request);
+        Notifications::activityChanged($activity, $upcoming);
 
         return $this->done(redirect()->route('activities.show', $activity), 'Activity updated successfully!', ['activity' => ['id' => $activity->getRouteKey()]]);
     }
@@ -247,6 +262,9 @@ class ActivityController extends Controller
 
         $days->each(fn ($day) => $day->update(['status' => $status]));
         $activity->unsetRelation('activityDays');
+        if ($status === 'cancelled') {
+            Notifications::activityCancelled($activity, $days);
+        }
 
         // "Day 2 (Dec 03) cancelled!" for one day of several, else "Activity cancelled!"
         $label = $days->count() === 1 ? $activity->dayLabel($days->first()) : null;

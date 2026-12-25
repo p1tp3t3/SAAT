@@ -6,6 +6,7 @@ use App\Models\ActivityDay;
 use App\Models\ActivitySchedule;
 use App\Models\Program;
 use App\Support\AudienceConflicts;
+use App\Support\Sections;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -37,8 +38,10 @@ abstract class ActivityRequest extends FormRequest
      * venue_photo, remove_venue_photo), or with separate_locations, a place per day (schedule[i][location], ...).
      * Check-in is always verified against the day's map pin, so every day needs one.
      *
-     * Who it is for: the same students every day (program_scope, program_ids, year_levels), or with
+     * Who it is for: the same students every day (program_scope, program_ids, year_levels, section_ids), or with
      * separate_audiences, students per day (schedule[i][program_scope], ...): the activity then has none of its own.
+     * section_ids narrow a program and year level divided into sections to some of them (App\Support\Sections); those
+     * that are not of its programs and year levels are left out (sharedSectionIds, dayAudience).
      */
     protected function prepareForValidation(): void
     {
@@ -52,7 +55,7 @@ abstract class ActivityRequest extends FormRequest
         $this->merge([
             'start_date' => ($first['date'] ?? '').'T'.($first['start_time'] ?? ''),
             'end_date' => ($last['date'] ?? '').'T'.($last['end_time'] ?? ''),
-            ...($this->separateAudiences() ? ['program_scope' => 'all', 'program_ids' => [], 'year_levels' => []] : []),
+            ...($this->separateAudiences() ? ['program_scope' => 'all', 'program_ids' => [], 'year_levels' => [], 'section_ids' => []] : []),
         ]);
     }
 
@@ -90,7 +93,15 @@ abstract class ActivityRequest extends FormRequest
         return $this->boolean('separate_audiences') && $this->scheduleInput() !== [];
     }
 
-    /** A day's own students from the form: [program_scope, program_ids, year_levels] (nothing when they are the same every day). */
+    /** The sections of the students every day, kept to its programs and year levels (Sections::keep). */
+    public function sharedSectionIds(): array
+    {
+        $ids = fn (string $key) => array_map('intval', (array) ($this->input($key) ?? []));
+
+        return Sections::keep($ids('section_ids'), $this->input('program_scope') === 'specific' ? 'specific' : 'all', $ids('program_ids'), $ids('year_levels'));
+    }
+
+    /** A day's own students from the form: [program_scope, program_ids, year_levels, section_ids] (nothing when they are the same every day). */
     private function dayAudience(array $day): array
     {
         if (! $this->separateAudiences()) {
@@ -100,7 +111,14 @@ abstract class ActivityRequest extends FormRequest
         $ids = fn (string $key) => collect(is_array($day[$key] ?? null) ? $day[$key] : [])->map(fn ($id) => (int) $id)->unique()->sort()->values()->all();
         $scope = ($day['program_scope'] ?? null) === 'specific' ? 'specific' : 'all';
 
-        return ['program_scope' => $scope, 'program_ids' => $scope === 'specific' ? $ids('program_ids') : [], 'year_levels' => $ids('year_levels')];
+        $programIds = $scope === 'specific' ? $ids('program_ids') : [];
+
+        return [
+            'program_scope' => $scope,
+            'program_ids' => $programIds,
+            'year_levels' => $ids('year_levels'),
+            'section_ids' => Sections::keep($ids('section_ids'), $scope, $programIds, $ids('year_levels')),
+        ];
     }
 
     /**
@@ -201,6 +219,9 @@ abstract class ActivityRequest extends FormRequest
             // all or specific programs can be limited to year levels (none = every year level)
             'year_levels' => ['nullable', 'array'],
             'year_levels.*' => ['integer', 'distinct', 'between:1,4'],
+            // and, for a program divided into sections, to some of them (none = all of its students)
+            'section_ids' => ['nullable', 'array'],
+            'section_ids.*' => ['integer', 'exists:program_sections,id'],
             // or (separate_audiences) students per day
             'separate_audiences' => ['nullable', 'boolean'],
             ...($this->separateAudiences() ? [
@@ -209,6 +230,8 @@ abstract class ActivityRequest extends FormRequest
                 'schedule.*.program_ids.*' => ['integer', 'exists:program,id'],
                 'schedule.*.year_levels' => ['nullable', 'array'],
                 'schedule.*.year_levels.*' => ['integer', 'between:1,4'],
+                'schedule.*.section_ids' => ['nullable', 'array'],
+                'schedule.*.section_ids.*' => ['integer', 'exists:program_sections,id'],
             ] : []),
         ];
     }
@@ -284,6 +307,8 @@ abstract class ActivityRequest extends FormRequest
             'program_ids.*' => 'program',
             'year_levels' => 'year levels',
             'year_levels.*' => 'year level',
+            'section_ids.*' => 'section',
+            'schedule.*.section_ids.*' => 'section',
             'schedule.*.program_ids.*' => 'program',
             'schedule.*.year_levels.*' => 'year level',
         ];
@@ -340,12 +365,13 @@ abstract class ActivityRequest extends FormRequest
                     ($audience['program_scope'] ?? 'all') === 'specific' ? array_map('intval', (array) ($audience['program_ids'] ?? [])) : Program::pluck('id')->map(fn ($id) => (int) $id)->all(),
                     array_map('intval', (array) ($audience['year_levels'] ?? [])),
                     $current instanceof ActivitySchedule ? $current->id : null,
+                    Sections::rows($audience['section_ids'] ?? []),
                 );
                 // with students per day, each day (time slot) is checked for its own
                 $days = $this->scheduleDays();
                 $found = $this->separateAudiences()
                     ? array_map(fn (array $day) => $find([$day], $day), $days)
-                    : [$find($days, $this->only(['program_scope', 'program_ids', 'year_levels']))];
+                    : [$find($days, [...$this->only(['program_scope', 'program_ids', 'year_levels']), 'section_ids' => $this->sharedSectionIds()])];
 
                 foreach ($found as $conflicts) {
                     foreach ($conflicts as $date => $conflict) {
@@ -363,7 +389,7 @@ abstract class ActivityRequest extends FormRequest
     private function checkSessions(Validator $validator): void
     {
         $activity = $this->route('activity');
-        $shared = $this->only(['program_scope', 'program_ids', 'year_levels']);
+        $shared = [...$this->only(['program_scope', 'program_ids', 'year_levels']), 'section_ids' => $this->sharedSectionIds()];
 
         // nor a whole date with check-ins (they would no longer count anywhere)
         $recorded = $activity instanceof ActivitySchedule
@@ -403,12 +429,23 @@ abstract class ActivityRequest extends FormRequest
         }
     }
 
-    /** Some student can be in both audiences (a program and a year level in common). */
+    /** Some student can be in both audiences (a program and a year level in common, and a section when both have some for it). */
     private function shareStudents(array $one, array $two): bool
     {
-        $common = fn (array $a, array $b) => $a === [] || $b === [] || array_intersect(array_map('intval', $a), array_map('intval', $b)) !== [];
-        $programs = fn (array $audience) => ($audience['program_scope'] ?? 'all') === 'specific' ? (array) ($audience['program_ids'] ?? []) : [];
+        $programs = fn (array $audience) => ($audience['program_scope'] ?? 'all') === 'specific'
+            ? array_map('intval', (array) ($audience['program_ids'] ?? []))
+            : Program::pluck('id')->map(fn ($id) => (int) $id)->all();
+        $groups = fn (array $audience) => [
+            'year_levels' => array_map('intval', (array) ($audience['year_levels'] ?? [])),
+            'sections' => Sections::rows($audience['section_ids'] ?? []),
+        ];
 
-        return $common($programs($one), $programs($two)) && $common((array) ($one['year_levels'] ?? []), (array) ($two['year_levels'] ?? []));
+        foreach (array_intersect($programs($one), $programs($two)) as $programId) {
+            if (Sections::sharedLevels($programId, $groups($one), $groups($two)) !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

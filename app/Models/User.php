@@ -331,8 +331,9 @@ class User extends Authenticatable
      * - a past one: their enrollment in it; without one, the program of the enrollment before it (unless they dropped or
      *   graduated), or of their first one when their account is from then
      * - no enrollments at all: their program now
+     * section_id: their section in that semester (enrollments.program_section_id), only with the year level of an enrollment in it.
      *
-     * @return array{program_id: ?int, year_level: ?int}|null
+     * @return array{program_id: ?int, year_level: ?int, section_id: ?int}|null
      */
     public function standingIn(?int $semesterId): ?array
     {
@@ -340,20 +341,20 @@ class User extends Authenticatable
         $own = $this->enrollments->firstWhere('semester_id', $semesterId);
 
         if ($semesterId === null || $semesterId === $periods->last()['id'] || $this->enrollments->isEmpty()) {
-            return ['program_id' => $this->program_id, 'year_level' => $own?->year_level];
+            return ['program_id' => $this->program_id, 'year_level' => $own?->year_level, 'section_id' => $own?->sectionId()];
         }
         if ($own) {
-            return ['program_id' => (int) $own->program_id, 'year_level' => $own->year_level];
+            return ['program_id' => (int) $own->program_id, 'year_level' => $own->year_level, 'section_id' => $own->sectionId()];
         }
 
         // newest first: the latest of the semesters before it
         $before = $this->enrollments->whereIn('semester_id', $periods->takeUntil(fn (array $period) => $period['id'] === $semesterId)->pluck('id'))->first();
         if ($before) {
-            return $before->status === 'enrolled' ? ['program_id' => (int) $before->program_id, 'year_level' => null] : null;
+            return $before->status === 'enrolled' ? ['program_id' => (int) $before->program_id, 'year_level' => null, 'section_id' => null] : null;
         }
 
         return $this->created_at?->toDateString() <= $periods->firstWhere('id', $semesterId)['to']
-            ? ['program_id' => (int) $this->enrollments->last()->program_id, 'year_level' => null]
+            ? ['program_id' => (int) $this->enrollments->last()->program_id, 'year_level' => null, 'section_id' => null]
             : null;
     }
 

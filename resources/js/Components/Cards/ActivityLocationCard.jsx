@@ -113,8 +113,8 @@ export default function ActivityLocationCard({ activities, maxGpsAccuracy = 100,
                     <TextField
                         select
                         size="small"
-                        label="Activity"
                         value={activity?.id ?? ''}
+                        slotProps={{ select: { inputProps: { 'aria-label': 'Activity' } } }}
                         onChange={(event) => setSelectedId(event.target.value)}
                         sx={{ width: { xs: '100%', sm: 240 } }}
                     >

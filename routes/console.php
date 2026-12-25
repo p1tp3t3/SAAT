@@ -66,6 +66,18 @@ Schedule::command('maintenance:check')->everyMinute()->withoutOverlapping();
 
 Schedule::command('notifications:upcoming')->everyFifteenMinutes()->withoutOverlapping();
 
+// students whose rolling average fell below the threshold: their program heads are told, once each time
+Artisan::command('notifications:attendance-alerts', function () {
+    $this->info(Notifications::attendanceAlerts().' student(s) alerted of.');
+})->purpose('Tell program heads about students who fell below the attendance threshold');
+Schedule::command('notifications:attendance-alerts')->dailyAt('07:00')->withoutOverlapping();
+
+// old notifications: read ones after 60 days, every one after 180 (Notifications::prune)
+Artisan::command('notifications:prune', function () {
+    $this->info(Notifications::prune().' old notification(s) deleted.');
+})->purpose('Delete old notifications');
+Schedule::command('notifications:prune')->daily();
+
 // The notifications table as Laravel's notification system made it (notifiable_type / notifiable_id, a JSON data column):
 // made again as SAAT's own (App\Models\Notification: user_id, type, title, body, href, read_at). The old
 // notifications are not kept (they are only the bell's messages).

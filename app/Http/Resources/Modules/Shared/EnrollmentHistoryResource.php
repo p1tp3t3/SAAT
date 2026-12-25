@@ -22,6 +22,7 @@ class EnrollmentHistoryResource extends Resource
             'is_current' => (bool) $this->semester?->isCurrent(),
             'program' => $this->program?->abbreviation,
             'year_level' => Enrollment::yearLevelLabel($this->year_level),
+            'section' => $this->section?->name,
             'status' => $this->status,
         ];
     }

@@ -127,6 +127,8 @@ export default function Profile({ student, enrollments, attendanceLog = null, an
                             <AboutList>
                                 <AboutRow label="Program">{student.program ? `${student.program_name} (${student.program})` : null}</AboutRow>
                                 <AboutRow label="Year level">{student.year_level}</AboutRow>
+                                {/* a program divided into sections */}
+                                {student.section && <AboutRow label="Section">{student.section}</AboutRow>}
                                 <AboutRow label="Contact number">{student.contact_number}</AboutRow>
                                 <AboutRow label="Member since">{student.joined}</AboutRow>
                             </AboutList>

@@ -45,6 +45,9 @@ class UserResource extends Resource
             // a student's year level in the current semester
             'year_level' => $enrollmentLoaded ? $this->currentEnrollment?->year_level : null,
             'year_level_label' => $enrollmentLoaded ? Enrollment::yearLevelLabel($this->currentEnrollment?->year_level) : null,
+            // and their section in it (a program divided into sections)
+            'section_id' => $enrollmentLoaded ? $this->currentEnrollment?->sectionId() : null,
+            'section' => $enrollmentLoaded ? $this->currentEnrollment?->section?->name : null,
             // programs a Program Head holds (empty for everyone else)
             'program_ids' => $isHead ? $this->headedProgramIds() : [],
             'headed_programs' => $isHead ? $this->headedPrograms->pluck('abbreviation')->values()->all() : [],

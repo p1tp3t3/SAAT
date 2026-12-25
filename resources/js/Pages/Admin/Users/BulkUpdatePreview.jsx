@@ -1,7 +1,7 @@
 import BackButton from '@/Components/Buttons/BackButton';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
-import MetricTile from '@/Components/Cards/MetricTile';
+import StatCard from '@/Components/Cards/StatCard';
 import DataTable from '@/Components/Lists/DataTable';
 import { useConfirm } from '@/Providers/ConfirmProvider';
 import PageHeader from '@/Components/Others/PageHeader';
@@ -28,15 +28,17 @@ const FILTERS = [
 
 const STATUS = { ready: ['Ready', 'success'], unchanged: ['No change', 'info'], invalid: ['Invalid', 'error'] };
 
-/** "BSIT · 1st Year" → "BSIT · 2nd Year", the part that changes in bold. */
+/** "BSIT · 1st Year · A" → "BSIT · 2nd Year · B", the part that changes in bold (no section given: theirs, when it still fits). */
 function Change({ row }) {
     const programChanges = row.current_program !== row.program;
     const yearChanges = Number(row.current_year_level) !== Number(row.year_level);
+    const sectionChanges = Boolean(row.section) && row.section !== row.current_section;
 
     return (
         <Box sx={{ fontSize: '0.875rem' }}>
             <Typography component="span" variant="body2" sx={{ color: 'text.secondary' }}>
                 {row.current_program ?? '—'} · {yearText(row.current_year_level)}
+                {row.current_section ? ` · Section ${row.current_section}` : ''}
             </Typography>
             <Typography component="span" variant="body2" sx={{ mx: 0.75, color: 'text.secondary' }}>
                 →
@@ -50,6 +52,11 @@ function Change({ row }) {
             <Typography component="span" variant="body2" sx={{ fontWeight: yearChanges ? 700 : 400 }}>
                 {yearText(row.year_level)}
             </Typography>
+            {row.section && (
+                <Typography component="span" variant="body2" sx={{ fontWeight: sectionChanges ? 700 : 400 }}>
+                    {` · Section ${row.section}`}
+                </Typography>
+            )}
         </Box>
     );
 }
@@ -117,10 +124,10 @@ export default function BulkUpdatePreview({ token, fileName, rows, counts, expir
             />
 
             <Box sx={{ mb: 3, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' } }}>
-                <MetricTile label="Rows" value={counts.total} />
-                <MetricTile label="Ready" value={counts.ready} color="success" />
-                <MetricTile label="No change" value={counts.unchanged} color="info" />
-                <MetricTile label="Invalid" value={counts.invalid} color="error" />
+                <StatCard label="Rows" value={counts.total} icon="list" description="Rows in the file" />
+                <StatCard label="Ready" value={counts.ready} icon="checkCircle" description="Rows that change a student and can be saved" />
+                <StatCard label="No change" value={counts.unchanged} icon="info" description="Rows that match the student already" />
+                <StatCard label="Invalid" value={counts.invalid} icon="warning" description="Rows with a problem to fix first" />
             </Box>
 
             {errors.rows && (

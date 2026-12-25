@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\Hash;
 
 /**
  * 100 test student accounts (Students), spread over the seven default programs and the four year levels,
- * each enrolled in the current semester.
+ * each enrolled in the current semester. BSN is divided into sections (A and B in each year level): its students are
+ * put in them in turn.
  *
  *   php artisan db:seed --class=StudentSeeder
  *
@@ -39,6 +40,11 @@ class StudentSeeder extends Seeder
     /** Order the students are spread over (100 / 7: the first two get 15, the rest 14). */
     private const PROGRAMS = ['BSIT', 'BSN', 'BEED', 'BLIS', 'BSHM', 'BSTM', 'BSBA'];
 
+    /** The program divided into sections, and the sections of each of its year levels. */
+    private const SECTIONED = 'BSN';
+
+    private const SECTIONS = ['A', 'B'];
+
     public function run(EnrollmentService $enrollments): void
     {
         $semester = Semester::current();
@@ -49,6 +55,14 @@ class StudentSeeder extends Seeder
 
             return;
         }
+
+        // its sections, by year level: [1 => [id of A, id of B], ...]
+        $sectioned = $programs[self::SECTIONED];
+        $sectioned->update(['has_sections' => true]);
+        $sections = collect(range(1, 4))->mapWithKeys(fn (int $level) => [$level => collect(self::SECTIONS)
+            ->map(fn (string $name) => $sectioned->sections()->firstOrCreate(['year_level' => $level, 'name' => $name])->id)
+            ->all()])->all();
+        $placed = [];
 
         fake()->seed(self::SEED);
         $password = Hash::make(self::PASSWORD);
@@ -84,7 +98,9 @@ class StudentSeeder extends Seeder
                 $user->update(['password' => $user->resetPassword()]);
             }
             $user->addRole('Student');
-            $enrollments->enroll($user, $semester, $program->id, $yearLevel);
+            // in a program with sections: A, B, A, ... in each year level
+            $section = $program->is($sectioned) ? $sections[$yearLevel][($placed[$yearLevel] = ($placed[$yearLevel] ?? -1) + 1) % count(self::SECTIONS)] : null;
+            $enrollments->enroll($user, $semester, $program->id, $yearLevel, sectionId: $section);
             $created++;
         }
 

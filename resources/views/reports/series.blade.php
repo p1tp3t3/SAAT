@@ -25,7 +25,7 @@
 
 <h2>By Schedule</h2>
 <table class="records">
-    <thead><tr><th>Schedule</th><th>Schedule no.</th><th>Date</th><th>Status</th><th class="right">Expected</th><th class="right">Attended</th><th class="right">Absent</th><th class="right">Rate</th></tr></thead>
+    <thead><tr><th>Schedule</th><th>Schedule no.</th><th>Date</th><th>Status</th><th class="right">Expected</th><th class="right">Attended</th><th class="right">Absent</th><th style="width: 22%"></th><th class="right">Rate</th></tr></thead>
     <tbody>
         @forelse ($schedules as $row)
             <tr>
@@ -36,28 +36,53 @@
                 <td class="right">{{ $row['held'] ? $row['expected'] : '—' }}</td>
                 <td class="right">{{ $row['held'] ? $row['attended'] : '—' }}</td>
                 <td class="right">{{ $row['absent'] ?? '—' }}</td>
+                <td>@include('reports.partials.bar', ['value' => $row['held'] ? $row['attendance_rate'] : null])</td>
                 <td class="right">{{ $row['held'] ? $rate($row['attendance_rate']) : 'Not held yet' }}</td>
             </tr>
         @empty
-            <tr><td colspan="8" class="muted">No schedules.</td></tr>
+            <tr><td colspan="9" class="muted">No schedules.</td></tr>
         @endforelse
     </tbody>
 </table>
 
 <h2>By Program</h2>
 <table class="records">
-    <thead><tr><th>Program</th><th class="right">Expected</th><th class="right">Attended</th><th class="right">Rate</th></tr></thead>
+    <thead><tr><th>Program</th><th class="right">Expected</th><th class="right">Attended</th><th style="width: 35%"></th><th class="right">Rate</th></tr></thead>
     <tbody>
         @forelse ($programs as $row)
             <tr>
                 <td>{{ $row['program'] }}</td>
                 <td class="right">{{ $row['expected'] }}</td>
                 <td class="right">{{ $row['attended'] }}</td>
+                <td>@include('reports.partials.bar', ['value' => $row['attendance_rate']])</td>
                 <td class="right">{{ $rate($row['attendance_rate']) }}</td>
             </tr>
         @empty
-            <tr><td colspan="4" class="muted">No schedule has been held yet.</td></tr>
+            <tr><td colspan="5" class="muted">No schedule has been held yet.</td></tr>
         @endforelse
     </tbody>
 </table>
+{{-- each year level, then each section (of programs divided into sections) --}}
+@foreach (['Year Level' => ['year_level', $yearLevels ?? collect()], 'Section' => ['section', $sections ?? collect()]] as $group => [$key, $list])
+    @if ($group === 'Year Level' || collect($list)->isNotEmpty())
+    <h2>By {{ $group }}</h2>
+    <table class="records">
+        <thead><tr><th>{{ $group }}</th><th class="right">Expected</th><th class="right">Attended</th><th style="width: 35%"></th><th class="right">Rate</th></tr></thead>
+        <tbody>
+            @forelse ($list as $row)
+                <tr>
+                    <td>{{ $row[$key] }}</td>
+                    <td class="right">{{ $row['expected'] }}</td>
+                    <td class="right">{{ $row['attended'] }}</td>
+                    <td>@include('reports.partials.bar', ['value' => $row['attendance_rate']])</td>
+                <td class="right">{{ $rate($row['attendance_rate']) }}</td>
+                </tr>
+            @empty
+                <tr><td colspan="5" class="muted">No schedule has been held yet.</td></tr>
+            @endforelse
+        </tbody>
+    </table>
+    @endif
+@endforeach
+<p class="note">Bars: @include('reports.partials.bar-key')</p>
 @endsection

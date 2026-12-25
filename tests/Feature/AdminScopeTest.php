@@ -289,8 +289,10 @@ it('keeps the name and the ID number when an account is edited', function () {
         'program_id' => $student->program_id, 'year_level' => 1,
     ])->assertSessionHasNoErrors();
 
-    // a student always has a program
-    $this->put(route('admin.users.update', $student), ['email' => 'student-new@campustrack.test', 'role' => 'Student'])
+    // a student already: no program needed here (it is changed with Add Enrollment); made a student here: one is chosen
+    $this->put(route('admin.users.update', $student), ['email' => 'student-new@campustrack.test', 'role' => 'Student'])->assertSessionHasNoErrors();
+    $organizer = User::where('email', 'organizer@campustrack.test')->first();
+    $this->put(route('admin.users.update', $organizer), ['email' => $organizer->email, 'role' => 'Student'])
         ->assertSessionHasErrors(['program_id' => 'Choose the program of this student.']);
 
     $fresh = $student->fresh();

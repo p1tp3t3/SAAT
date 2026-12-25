@@ -4,7 +4,7 @@ import { useConfirm } from '@/Providers/ConfirmProvider';
 import { useNotice } from '@/Providers/NoticeProvider';
 import PrimaryButton from '@/Components/Buttons/PrimaryButton';
 import SecondaryButton from '@/Components/Buttons/SecondaryButton';
-import MetricTile from '@/Components/Cards/MetricTile';
+import StatCard from '@/Components/Cards/StatCard';
 import ImportPreviewTable from '@/Components/Lists/ImportPreviewTable';
 import PageHeader from '@/Components/Others/PageHeader';
 import { router, usePage } from '@inertiajs/react';
@@ -134,9 +134,9 @@ export default function ImportPreview({ token, fileName, programs, yearLevels, r
                         Accounts get the Student role and the password <code>{defaultPassword}</code>.
                     </Typography>
                 </Paper>
-                <MetricTile label="Ready" value={counts.ready} color="success" />
-                <MetricTile label="Duplicates" value={counts.duplicate} color="warning" />
-                <MetricTile label="Invalid" value={counts.invalid} color="error" />
+                <StatCard label="Ready" value={counts.ready} icon="checkCircle" description="Rows that can be created" />
+                <StatCard label="Duplicates" value={counts.duplicate} icon="copy" description="Rows of an account that already exists" />
+                <StatCard label="Invalid" value={counts.invalid} icon="warning" description="Rows with a problem to fix first" />
             </Box>
 
             <Box sx={{ mb: 1.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }}>

@@ -27,6 +27,7 @@ class MyProfileResource extends Resource
             'program' => $this->program?->program_name,
             'program_abbreviation' => $this->program?->abbreviation,
             'year_level' => Enrollment::yearLevelLabel($this->currentEnrollment?->year_level),
+            'section' => $this->currentEnrollment?->section?->name,
             'member_since' => Present::date($this->created_at, 'F d, Y'),
         ];
     }
