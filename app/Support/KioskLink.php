@@ -44,7 +44,7 @@ class KioskLink
      */
     public static function submitUrl(Kiosk $kiosk, ActivitySchedule $activity): string
     {
-        return URL::signedRoute('kiosk.submit', ['activity' => $activity, 'kiosk' => $kiosk->id]);
+        return URL::signedRoute('kiosk.submit', ['activity' => $activity, 'kiosk' => $kiosk->getRouteKey()]);
     }
 
     /** A check-in photo on it (type: in | out): only for a day, the feed gives new ones. */
@@ -64,6 +64,6 @@ class KioskLink
 
     private static function of(string $route, Kiosk $kiosk): string
     {
-        return URL::signedRoute($route, ['kiosk' => $kiosk->id]);
+        return URL::signedRoute($route, ['kiosk' => $kiosk]);
     }
 }

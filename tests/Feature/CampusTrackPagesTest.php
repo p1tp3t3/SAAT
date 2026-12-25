@@ -38,6 +38,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
@@ -212,6 +213,11 @@ it('opens the kiosk without signing in by its signed link only, which its organi
         ->where('channel', KioskLink::channel($this->organizer->id)));
     $feed = KioskLink::feedUrl($kiosk);
     $this->getJson($feed)->assertOk()->assertJsonStructure(['attendances']);
+
+    // its address carries the encrypted id, not the number, and the number does not open it
+    expect($link)->not->toContain("terminals/{$kiosk->id}?")->toContain('terminals/'.$kiosk->getRouteKey().'?')
+        ->and(KioskLink::submitUrl($kiosk, $this->activity))->not->toContain("kiosk={$kiosk->id}&");
+    $this->get(URL::signedRoute('kiosk.show', ['kiosk' => (string) $kiosk->id]))->assertNotFound();
 
     // without the signature, or with a made-up one: nothing
     $this->get(route('kiosk.show', $kiosk))->assertForbidden();

@@ -175,7 +175,7 @@ class KioskController extends Controller
             $shown = $activity->dayOfSlot($request->validated('slot'))?->setRelation('activity', $activity);
             $day = $shown?->forStudent($student, $at);
             $activity = $day?->activity ?? $activity;
-            if ($day !== $shown && $refusal = $day->refusalAt($request->integer('kiosk'))) {
+            if ($day !== $shown && $refusal = $day->refusalAt(Kiosk::idOf($request->query('kiosk')))) {
                 return $refuse($refusal);
             }
             if ($activity->isArchived() || ! $day || $day->status === 'cancelled') {
@@ -201,7 +201,7 @@ class KioskController extends Controller
                 'client_id' => $clientId,
                 'activity_day_id' => $day->id,
                 'user_id' => $student->id,
-                'kiosk_id' => $activity->kiosks->find($request->integer('kiosk'))?->id,
+                'kiosk_id' => $activity->kiosks->find(Kiosk::idOf($request->query('kiosk')))?->id,
                 'mode' => $mode,
                 'submitted_at' => $at,
             ]);

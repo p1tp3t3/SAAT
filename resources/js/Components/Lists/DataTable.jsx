@@ -14,6 +14,8 @@ import TableRow from '@mui/material/TableRow';
 import TableSortLabel from '@mui/material/TableSortLabel';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import { useTheme } from '@mui/material/styles';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { useEffect, useMemo, useState } from 'react';
 
 /** Every text / number in a row (and one level of nested objects), lower-cased, for the search box. */
@@ -68,6 +70,8 @@ export const numberCellSx = { width: 56, color: 'text.secondary', fontVariantNum
  * bare:    no Paper (when the table sits inside another card).
  * rowProps(row): extra props for a <TableRow> (sx, onClick...).
  * numbered: the "#" column (default on).
+ * stackBelow: a breakpoint ('sm', 'md'); on screens narrower than it each row is a card instead (a phone): the first
+ *          column as its title, the 'actions' column beside it, every other column a label and its value under it.
  */
 export default function DataTable({
     columns,
@@ -88,8 +92,11 @@ export default function DataTable({
     size = 'medium',
     rowProps,
     numbered = true,
+    stackBelow,
     sx,
 }) {
+    const theme = useTheme();
+    const stacked = useMediaQuery(theme.breakpoints.down(stackBelow ?? 'xs'), { noSsr: true }) && Boolean(stackBelow);
     const [term, setTerm] = useState('');
     const [page, setPage] = useState(0);
     const [perPage, setPerPage] = useState(pageSize);
@@ -165,43 +172,85 @@ export default function DataTable({
         </Box>
     );
 
+    const [first, ...others] = columns;
+    const actions = others.find((column) => column.key === 'actions');
+    const cell = (column, row) => (column.render ? column.render(row) : (row[column.key] ?? '—'));
+    const cards = (
+        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {visible.length === 0 ? (
+                <Box component="li" sx={{ py: 5, px: 2, textAlign: 'center', color: 'text.secondary' }}>
+                    {query ? `No results for "${term.trim()}".` : empty}
+                </Box>
+            ) : (
+                visible.map((row) => (
+                    <Box component="li" key={getRowKey(row)} sx={{ px: 2, py: 1.75, borderBottom: 1, borderColor: 'divider', '&:last-of-type': { borderBottom: 0 } }}>
+                        <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
+                            <Box sx={{ minWidth: 0, ...first.cellSx }}>{cell(first, row)}</Box>
+                            {actions && <Box sx={{ flexShrink: 0 }}>{cell(actions, row)}</Box>}
+                        </Box>
+                        <Box sx={{ mt: 1, display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 2, rowGap: 0.75, alignItems: 'center' }}>
+                            {others
+                                .filter((column) => column !== actions)
+                                .map((column) => (
+                                    <Box key={column.key} sx={{ display: 'contents' }}>
+                                        <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>
+                                            {column.label}
+                                        </Typography>
+                                        <Box sx={{ minWidth: 0, typography: 'body2', ...column.cellSx, whiteSpace: 'normal' }}>{cell(column, row)}</Box>
+                                    </Box>
+                                ))}
+                        </Box>
+                    </Box>
+                ))
+            )}
+        </Box>
+    );
+
     const table = (
         <>
             {toolbar}
-            <TableContainer sx={{ maxHeight }}>
-                <Table size={size} stickyHeader={Boolean(maxHeight)}>
-                    <TableHead>
-                        <TableRow>
-                            {numbered && <TableCell sx={numberHeadSx}>#</TableCell>}
-                            {columns.map((column) => (
-                                <TableCell key={column.key} sortDirection={orderBy === column.key ? order : false} sx={{ width: column.width, whiteSpace: 'nowrap', ...column.sx }}>
-                                    <SortHeading column={column} orderBy={orderBy} order={order} onSort={toggle} />
-                                </TableCell>
-                            ))}
-                        </TableRow>
-                    </TableHead>
-                    <TableBody>
-                        {visible.length === 0 ? (
+            {stacked ? (
+                cards
+            ) : (
+                <TableContainer sx={{ maxHeight }}>
+                    <Table size={size} stickyHeader={Boolean(maxHeight)}>
+                        <TableHead>
                             <TableRow>
-                                <TableCell colSpan={columns.length + (numbered ? 1 : 0)} align="center" sx={{ py: 5, color: 'text.secondary' }}>
-                                    {query ? `No results for "${term.trim()}".` : empty}
-                                </TableCell>
+                                {numbered && <TableCell sx={numberHeadSx}>#</TableCell>}
+                                {columns.map((column) => (
+                                    <TableCell
+                                        key={column.key}
+                                        sortDirection={orderBy === column.key ? order : false}
+                                        sx={{ width: column.width, whiteSpace: 'nowrap', ...column.sx }}
+                                    >
+                                        <SortHeading column={column} orderBy={orderBy} order={order} onSort={toggle} />
+                                    </TableCell>
+                                ))}
                             </TableRow>
-                        ) : (
-                            visible.map((row, index) => (
-                                <TableRow key={getRowKey(row)} hover {...(rowProps ? rowProps(row) : {})}>
-                                    {numbered && <TableCell sx={numberCellSx}>{offset + index + 1}</TableCell>}
-                                    {columns.map((column) => (
-                                        <TableCell key={column.key} sx={column.cellSx}>
-                                            {column.render ? column.render(row) : (row[column.key] ?? '—')}
-                                        </TableCell>
-                                    ))}
+                        </TableHead>
+                        <TableBody>
+                            {visible.length === 0 ? (
+                                <TableRow>
+                                    <TableCell colSpan={columns.length + (numbered ? 1 : 0)} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+                                        {query ? `No results for "${term.trim()}".` : empty}
+                                    </TableCell>
                                 </TableRow>
-                            ))
-                        )}
-                    </TableBody>
-                </Table>
-            </TableContainer>
+                            ) : (
+                                visible.map((row, index) => (
+                                    <TableRow key={getRowKey(row)} hover {...(rowProps ? rowProps(row) : {})}>
+                                        {numbered && <TableCell sx={numberCellSx}>{offset + index + 1}</TableCell>}
+                                        {columns.map((column) => (
+                                            <TableCell key={column.key} sx={column.cellSx}>
+                                                {column.render ? column.render(row) : (row[column.key] ?? '—')}
+                                            </TableCell>
+                                        ))}
+                                    </TableRow>
+                                ))
+                            )}
+                        </TableBody>
+                    </Table>
+                </TableContainer>
+            )}
             {paginated && filtered.length > 0 && (
                 <TablePagination
                     component="div"

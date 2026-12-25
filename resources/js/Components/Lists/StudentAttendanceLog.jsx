@@ -54,12 +54,17 @@ function ActivityLink({ record, activityHref }) {
     );
 }
 
+/** Beside the text, or under it on a phone (rowSx): the line's status, and its buttons. */
+const textSx = { flex: '1 1 240px', minWidth: 0, my: 0.5 };
+const sideSx = { display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0, ml: 'auto' };
+const rowSx = { flexWrap: 'wrap', columnGap: 2 };
+
 /** On the right of a check-in: its status, and the map of where it was made (when the phone gave a location). */
 function RecordActions({ record, onLocate, activityHref }) {
     const located = record.latitude !== null && record.latitude !== undefined;
 
     return (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Box sx={sideSx}>
             {record.status ? <StatusChip status={record.status} /> : null}
             {activityHref && <ActivityLink record={record} activityHref={activityHref} />}
             {located && (
@@ -162,18 +167,14 @@ export default function StudentAttendanceLog({ list, title = 'Attendance Log', s
                         if (group.records.length === 1) {
                             const record = group.records[0];
                             return (
-                                <ListItem
-                                    key={group.key}
-                                    divider
-                                    sx={{ px: { xs: 2, sm: 3 }, py: 1.25, gap: 2 }}
-                                    secondaryAction={<RecordActions record={record} onLocate={setLocated} activityHref={activityHref} />}
-                                >
+                                <ListItem key={group.key} divider sx={{ px: { xs: 2, sm: 3 }, py: 1.25, ...rowSx }}>
                                     <ListItemText
                                         primary={group.title}
                                         secondary={[record.location, record.date, details(record)].filter(Boolean).join(' · ')}
                                         slotProps={{ primary: { sx: { fontWeight: 600 } } }}
-                                        sx={{ pr: 16 }}
+                                        sx={textSx}
                                     />
+                                    <RecordActions record={record} onLocate={setLocated} activityHref={activityHref} />
                                 </ListItem>
                             );
                         }
@@ -186,7 +187,7 @@ export default function StudentAttendanceLog({ list, title = 'Attendance Log', s
 
                         return (
                             <Fragment key={group.key}>
-                                <ListItemButton divider onClick={() => toggle(group.key)} aria-expanded={expanded} sx={{ px: { xs: 2, sm: 3 }, py: 1.25, gap: 2 }}>
+                                <ListItemButton divider onClick={() => toggle(group.key)} aria-expanded={expanded} sx={{ px: { xs: 2, sm: 3 }, py: 1.25, ...rowSx }}>
                                     <ListItemText
                                         primary={group.title}
                                         secondary={
@@ -195,31 +196,30 @@ export default function StudentAttendanceLog({ list, title = 'Attendance Log', s
                                                 : `${new Set(group.records.map((record) => record.date_value)).size} days · ${first.date} – ${last.date}`
                                         }
                                         slotProps={{ primary: { sx: { fontWeight: 600 } } }}
+                                        sx={textSx}
                                     />
-                                    <StatusChip label={late ? `${group.records.length - late} present · ${late} late` : 'Present'} tone={late ? 'warning' : 'success'} />
-                                    {activityHref && <ActivityLink record={first} activityHref={activityHref} />}
-                                    <Box
-                                        component="span"
-                                        sx={{ display: 'flex', color: 'text.secondary', transition: 'transform 0.2s', transform: expanded ? 'rotate(180deg)' : 'none' }}
-                                    >
-                                        <Icon name="chevronDown" className="h-5 w-5" />
+                                    <Box sx={sideSx}>
+                                        <StatusChip label={late ? `${group.records.length - late} present · ${late} late` : 'Present'} tone={late ? 'warning' : 'success'} />
+                                        {activityHref && <ActivityLink record={first} activityHref={activityHref} />}
+                                        <Box
+                                            component="span"
+                                            sx={{ display: 'flex', color: 'text.secondary', transition: 'transform 0.2s', transform: expanded ? 'rotate(180deg)' : 'none' }}
+                                        >
+                                            <Icon name="chevronDown" className="h-5 w-5" />
+                                        </Box>
                                     </Box>
                                 </ListItemButton>
                                 <Collapse in={expanded} unmountOnExit>
                                     <List disablePadding sx={{ bgcolor: 'action.hover' }}>
                                         {group.records.map((record, index) => (
-                                            <ListItem
-                                                key={record.id}
-                                                divider
-                                                sx={{ pl: { xs: 4, sm: 6 }, pr: { xs: 2, sm: 3 }, py: 1 }}
-                                                secondaryAction={<RecordActions record={record} onLocate={setLocated} activityHref={activityHref} />}
-                                            >
+                                            <ListItem key={record.id} divider sx={{ pl: { xs: 4, sm: 6 }, pr: { xs: 2, sm: 3 }, py: 1, ...rowSx }}>
                                                 <ListItemText
                                                     primary={`${record.day_label ?? `Day ${index + 1}`} · ${record.date}`}
                                                     secondary={[record.location, details(record)].filter(Boolean).join(' · ')}
                                                     slotProps={{ primary: { sx: { fontSize: '0.875rem', fontWeight: 500 } } }}
-                                                    sx={{ pr: 16 }}
+                                                    sx={textSx}
                                                 />
+                                                <RecordActions record={record} onLocate={setLocated} activityHref={activityHref} />
                                             </ListItem>
                                         ))}
                                     </List>

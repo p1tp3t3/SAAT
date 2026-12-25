@@ -59,13 +59,13 @@ export default function Index({ kiosks, today, place, seesAttendance }) {
     const disconnect = async (kiosk) => {
         const message = 'It stops on its device, and another device can start it.';
         if (await confirm({ title: `Disconnect ${kiosk.name}?`, message, confirmLabel: 'Disconnect', tone: 'danger' })) {
-            run(() => attendanceService.disconnectKiosk(kiosk.id));
+            run(() => attendanceService.disconnectKiosk(kiosk.key));
         }
     };
 
     const remove = async (kiosk) => {
         if (await confirm({ title: `Delete ${kiosk.name}?`, message: 'Its link stops working.', confirmLabel: 'Delete', tone: 'danger' })) {
-            run(() => attendanceService.deleteKiosk(kiosk.id));
+            run(() => attendanceService.deleteKiosk(kiosk.key));
         }
     };
 

@@ -30,7 +30,7 @@ export default function KioskAttendanceModal({ kiosk, onClose }) {
         setLoading(true);
         setError(null);
         attendanceService
-            .fetchKioskAttendance(kiosk.id, activity)
+            .fetchKioskAttendance(kiosk.key, activity)
             .then((result) => current && setData(result))
             .catch((failure) => current && setError(failure.message))
             .finally(() => current && setLoading(false));

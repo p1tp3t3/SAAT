@@ -18,9 +18,9 @@ const dayState = (day) => DAY_STATES[day.status] ?? DAY_STATES.pending;
 /**
  * The days an activity runs (ActivityResource `schedule`), each with its own time, as a table.
  * Attendance is taken on each day; when registration opens is shown if it differs between them. showLocation: a Location column (days held at different places);
- * showAudience: Programs and Year Levels columns (days with their own students).
+ * showAudience: Programs and Year Levels columns (days with their own students). stackBelow: cards on narrow screens (DataTable).
  */
-export default function ActivityScheduleTable({ list = [], showLocation = false, showAudience = false }) {
+export default function ActivityScheduleTable({ list = [], showLocation = false, showAudience = false, stackBelow }) {
     // dates with several time slots: each is named ("Day 1 Morning")
     const severalSlots = datesOf(list).length < list.length;
 
@@ -67,6 +67,7 @@ export default function ActivityScheduleTable({ list = [], showLocation = false,
             ].filter(Boolean)}
             rows={list}
             getRowKey={(day) => day.slot}
+            stackBelow={stackBelow}
             searchable={false}
             paginated={false}
             empty="No days scheduled."

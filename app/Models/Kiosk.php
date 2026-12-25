@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Events\KioskScanEvent;
+use App\Support\RouteKey;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -45,6 +46,26 @@ class Kiosk extends Model
     protected $hidden = ['device_hash'];
 
     protected $casts = ['qr_version' => 'integer', 'qr_used' => 'boolean', 'last_seen_at' => 'datetime', 'latitude' => 'float', 'longitude' => 'float', 'accuracy' => 'float', 'located_at' => 'datetime'];
+
+    /** Addresses carry the encrypted id (/kiosk/terminals/{key}, /kiosks/{key}), not the number (App\Support\RouteKey). */
+    public function getRouteKey(): string
+    {
+        return RouteKey::encode((int) $this->getKey(), 'kiosk');
+    }
+
+    /** {kiosk} in a route: the encrypted id; a plain number or a changed key is "not found". */
+    public function resolveRouteBinding($value, $field = null): ?self
+    {
+        $id = $field === null ? self::idOf($value) : null;
+
+        return $id === null ? null : $this->newQuery()->whereKey($id)->first();
+    }
+
+    /** The id inside an encrypted kiosk key, or null. */
+    public static function idOf(mixed $key): ?int
+    {
+        return is_string($key) ? RouteKey::decode($key, 'kiosk') : null;
+    }
 
     /** A new one gets its kiosk code and its color. */
     protected static function booted(): void

@@ -7,6 +7,8 @@ import BottomNav from '@/Components/Others/BottomNav';
 import useQrCheckIn from '@/Hooks/useQrCheckIn';
 import { usePage } from '@inertiajs/react';
 import Box from '@mui/material/Box';
+import { useTheme } from '@mui/material/styles';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { useState } from 'react';
 
 /**
@@ -18,6 +20,8 @@ export default function Dashboard({ activities, maxGpsAccuracy, stats }) {
     // a scanned activity QR checks the student in right here
     const checkIn = useQrCheckIn({ activities, maxGpsAccuracy });
     const firstName = auth.user.name.split(' ')[0];
+    // two tiles a row on a phone: "Attendance Rate" would be cut off
+    const phone = useMediaQuery(useTheme().breakpoints.down('sm'), { noSsr: true });
 
     return (
         <>
@@ -35,7 +39,7 @@ export default function Dashboard({ activities, maxGpsAccuracy, stats }) {
                     />
                     <StatCard label="Upcoming" href={route('student.activities.index')} value={stats.upcoming} icon="calendar" description="Open and incoming activities for you" />
                     <StatCard
-                        label="Attendance Rate"
+                        label={phone ? 'Attendance' : 'Attendance Rate'}
                         href={route('student.history')}
                         value={stats.rate === null ? '—' : `${stats.rate}%`}
                         icon="chart"

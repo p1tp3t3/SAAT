@@ -60,6 +60,7 @@ export default function StudentActivityTable({ list }) {
                 },
             ]}
             rows={list}
+            stackBelow="md"
             searchPlaceholder="Search activities..."
             empty="No activities yet. Check back soon for upcoming events."
         />

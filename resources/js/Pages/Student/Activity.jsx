@@ -9,6 +9,7 @@ import AttendanceResultDialog from '@/Components/Modals/AttendanceResultDialog';
 import FaceCaptureModal from '@/Components/Modals/FaceCaptureModal';
 import CheckInPayload from '@/Payloads/Attendance/CheckInPayload';
 import LocationFailedDialog from '@/Components/Modals/LocationFailedDialog';
+import BottomNav from '@/Components/Others/BottomNav';
 import Icon from '@/Components/Others/Icon';
 import StatusChip from '@/Components/Others/StatusChip';
 import { usePage } from '@inertiajs/react';
@@ -336,6 +337,8 @@ export default function Activity({ activity, maxGpsAccuracy }) {
                     gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 2fr) minmax(0, 1fr)' },
                     gridTemplateAreas: { xs: '"details" "images" "checkin"', lg: '"details images" "checkin images"' },
                     gridTemplateRows: { lg: 'auto 1fr' },
+                    // room for the bottom bar on phones
+                    pb: { xs: 12, lg: 0 },
                 }}
             >
                 <SectionCard title="Details" sx={{ gridArea: 'details' }}>
@@ -370,7 +373,7 @@ export default function Activity({ activity, maxGpsAccuracy }) {
                             <Typography variant="body2" sx={{ color: 'text.secondary', mt: 2.5, mb: 0.5 }}>
                                 Schedule · check in {eachDay(activity.schedule) === 'each day' ? 'on each day' : 'at each time slot'}
                             </Typography>
-                            <ActivityScheduleTable list={activity.schedule} showLocation={activity.separate_locations} />
+                            <ActivityScheduleTable list={activity.schedule} showLocation={activity.separate_locations} stackBelow="sm" />
                         </>
                     )}
                 </SectionCard>
@@ -427,6 +430,7 @@ export default function Activity({ activity, maxGpsAccuracy }) {
             <FaceCaptureModal show={faceOpen} label={activity.title} location={activity.location ?? ''} onConfirm={submitWithPhoto} onCancel={cancelCapture} />
             <LocationFailedDialog message={feedback} />
             <AttendanceResultDialog result={success} doneHref={route('student.history')} />
+            <BottomNav hideFrom="lg" />
         </>
     );
 }

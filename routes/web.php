@@ -47,7 +47,7 @@ Route::prefix('maintenance')->group(function () {
 // its organizer gets it from Kiosk Management; it cannot be guessed)
 Route::middleware('signed')->prefix('kiosk')->name('kiosk.')->group(function () {
     // a kiosk: its screen, starting it on a device, its feed
-    Route::prefix('terminals/{kiosk}')->whereNumber('kiosk')->group(function () {
+    Route::prefix('terminals/{kiosk}')->group(function () {
         Route::get('/', [KioskController::class, 'show'])->name('show');
         Route::post('/', [KioskController::class, 'start'])->name('start');
         Route::get('feed', [KioskController::class, 'feed'])->middleware('throttle:live-feeds')->name('feed');
@@ -185,9 +185,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('can:viewOrganizerAccess')->prefix('kiosks')->name('kiosks.')->group(function () {
         Route::get('/', [KioskManagementController::class, 'index'])->name('index');
         Route::post('/', [KioskManagementController::class, 'store'])->name('store');
-        Route::get('{kiosk}/attendance', [KioskManagementController::class, 'attendance'])->whereNumber('kiosk')->name('attendance');
-        Route::post('{kiosk}/disconnect', [KioskManagementController::class, 'disconnect'])->whereNumber('kiosk')->name('disconnect');
-        Route::delete('{kiosk}', [KioskManagementController::class, 'destroy'])->whereNumber('kiosk')->name('destroy');
+        Route::get('{kiosk}/attendance', [KioskManagementController::class, 'attendance'])->name('attendance');
+        Route::post('{kiosk}/disconnect', [KioskManagementController::class, 'disconnect'])->name('disconnect');
+        Route::delete('{kiosk}', [KioskManagementController::class, 'destroy'])->name('destroy');
     });
 
     // the attendance sent at the kiosk by ID number: approved, or rejected with a reason (organizers; the controller checks)

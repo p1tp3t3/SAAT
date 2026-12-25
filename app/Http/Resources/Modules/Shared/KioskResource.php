@@ -19,6 +19,8 @@ class KioskResource extends Resource
     {
         return [
             'id' => $this->id,
+            // the encrypted id, for its addresses (/kiosks/{key}/...)
+            'key' => $this->getRouteKey(),
             'code' => $this->kiosk_code,
             'color' => $this->color,
             'name' => $this->name,
